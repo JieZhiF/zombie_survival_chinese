@@ -1,0 +1,748 @@
+-- Double-load guard (standalone addon + embedded ZS module may both try to load this file).
+if D3bot and D3bot._ULXLoaded then return end
+if D3bot then D3bot._ULXLoaded = true else
+	if _G.D3bot_ULXLoadedEarly then return end
+	_G.D3bot_ULXLoadedEarly = true
+end
+
+-- Console-safe reply: RCON / server console callers are not valid entities.
+local function reply(caller, msg)
+	if IsValid(caller) then
+		caller:ChatPrint(msg)
+	else
+		print(msg)
+	end
+end
+
+-- Commands that need a physical player (position / eye trace).
+local function requirePlayer(caller)
+	if IsValid(caller) and caller:IsPlayer() then return true end
+	print("This command can only be used by an in-game player.")
+	return false
+end
+if engine.ActiveGamemode() == "zombiesurvival" then
+	hook.Add("PlayerSpawn", "!human info", function(pl)
+		if not D3bot.IsEnabledCached or not D3bot.IsSelfRedeemEnabled or pl:Team() ~= TEAM_UNDEAD or LASTHUMAN or GAMEMODE.ZombieEscape or GAMEMODE:GetWave() > D3bot.SelfRedeemWaveMax then return end
+		local hint = translate.ClientFormat(pl, "D3bot_redeemwave", D3bot.SelfRedeemWaveMax + 1)
+		pl:PrintMessage(HUD_PRINTCENTER, hint)
+		pl:ChatPrint(hint)
+	end)
+	
+	function ulx.giveHumanLoadout(pl)
+		pl:Give("weapon_zs_fists")
+		pl:Give("weapon_zs_peashooter")
+		pl:GiveAmmo(50, "pistol")
+	end
+	
+	function ulx.tryBringToHumans(pl)
+		local potSpawnTgts = team.GetPlayers(TEAM_HUMAN)
+		for i = 1, 5 do
+			local potSpawnTgtOrNil = table.Random(potSpawnTgts)
+			if IsValid(potSpawnTgtOrNil) and not util.TraceHull{
+				start = potSpawnTgtOrNil:GetPos(),
+				endpos = potSpawnTgtOrNil:GetPos(),
+				mins = pl:OBBMins(),
+				maxs = pl:OBBMaxs(),
+				filter = potSpawnTgts,
+				mask = MASK_PLAYERSOLID }.Hit then
+				pl:SetPos(potSpawnTgtOrNil:GetPos())
+				break
+			end
+		end
+	end
+	
+	-- Keyed by SteamID64 (UniqueID as fallback), so reconnecting can't reset cooldown and tier.
+	local nextByKey = {}
+	local tierByKey = {}
+	local function getPlKey(pl)
+		return pl:SteamID64() or tostring(pl:UniqueID())
+	end
+	hook.Add("PreRestartRound", "D3bot_ULX_HumanCooldownReset", function()
+		nextByKey = {}
+		tierByKey = {}
+	end)
+	function ulx.human(pl)
+		if not IsValid(pl) then print("!human can only be used by an in-game player.") return end
+		local plKey = getPlKey(pl)
+		if not D3bot.IsEnabledCached then
+			local response = translate.ClientGet(pl, "D3bot_botmapsonly")
+			pl:ChatPrint(response)
+			pl:PrintMessage(HUD_PRINTCENTER, response)
+			return
+		end
+		if not D3bot.IsSelfRedeemEnabled then
+			local response = translate.ClientGet(pl, "D3bot_selfredeemdisabled")
+			pl:ChatPrint(response)
+			pl:PrintMessage(HUD_PRINTCENTER, response)
+			return
+		end
+		if GAMEMODE:GetWave() > D3bot.SelfRedeemWaveMax then
+			local response = translate.ClientFormat(pl, "D3bot_toolate", D3bot.SelfRedeemWaveMax + 1)
+			pl:ChatPrint(response)
+			pl:PrintMessage(HUD_PRINTCENTER, response)
+			return
+		end
+		if pl:Team() == TEAM_HUMAN then
+			local response = translate.ClientGet(pl, "D3bot_alreadyhum")
+			pl:ChatPrint(response)
+			pl:PrintMessage(HUD_PRINTCENTER, response)
+			return
+		end
+		local remainingTime = (nextByKey[plKey] or 0) - CurTime()
+		if remainingTime > 0 then
+			local response = translate.ClientFormat(pl, "D3bot_selfredeemrecenty", math.ceil(remainingTime))
+			pl:ChatPrint(response)
+			pl:PrintMessage(HUD_PRINTCENTER, response)
+			return
+		end
+		if LASTHUMAN and not GAMEMODE.RoundEnded then
+			local response = translate.ClientGet(pl, "D3bot_noredeemlasthuman")
+			pl:ChatPrint(response)
+			pl:PrintMessage(HUD_PRINTCENTER, response)
+			return
+		end
+		if GAMEMODE.ZombieEscape then
+			local response = translate.ClientGet(pl, "D3bot_noredeemzombieescape")
+			pl:ChatPrint(response)
+			pl:PrintMessage(HUD_PRINTCENTER, response)
+			return
+		end
+		local nextTier = (tierByKey[plKey] or 0) + 1
+		tierByKey[plKey] = nextTier
+		local cooldown = nextTier * 30
+		nextByKey[plKey] = CurTime() + cooldown
+		local response = translate.ClientFormat(pl, "D3bot_selfredeemcooldown", math.ceil(cooldown))
+		pl:ChatPrint(response)
+		pl:PrintMessage(HUD_PRINTCENTER, response)
+		pl:ChangeTeam(TEAM_HUMAN)
+		pl:SetDeaths(0)
+		pl:SetPoints(0)
+		pl:DoHulls()
+		pl:UnSpectateAndSpawn()
+		pl:StripWeapons()
+		pl:StripAmmo()
+		ulx.giveHumanLoadout(pl)
+		ulx.tryBringToHumans(pl)
+	end
+	local cmd = ulx.command("Zombie Survival", "ulx human", ulx.human, "!human", true)
+	cmd:defaultAccess(ULib.ACCESS_ALL)
+	cmd:help("If you're a zombie, you can use this command to instantly respawn as a human with a default loadout.")
+
+	function ulx.killnests(caller)
+		local nests = ents.FindByClass("prop_creepernest")
+		local killedCount = 0
+
+		for _, nest in ipairs(nests) do
+			if IsValid(nest) then
+				nest:Remove()
+				killedCount = killedCount + 1
+			end
+		end
+
+		if killedCount > 0 then
+			if IsValid(caller) then
+				reply(caller, "Removed " .. killedCount .. " zombie nest(s).")
+			else
+				print("Removed " .. killedCount .. " zombie nest(s).")
+			end
+			-- Notify all players
+			for _, pl in ipairs(player.GetAll()) do
+				if not pl:IsBot() then
+					pl:PrintMessage(HUD_PRINTTALK, "[ADMIN] " .. killedCount .. " zombie nest(s) destroyed.")
+				end
+			end
+		else
+			if IsValid(caller) then
+				reply(caller, "No zombie nests found.")
+			else
+				print("No zombie nests found.")
+			end
+		end
+	end
+	local killnests = ulx.command("ZS ULX Commands", "ulx killnests", ulx.killnests, "!killnests")
+	killnests:defaultAccess(ULib.ACCESS_ADMIN)
+	killnests:help("Removes all zombie nests from the map.")
+
+	---------------------------------
+	-- ZS ULX Commands
+	---------------------------------
+
+	-- Extend the current wave to 100 hours from now
+	function ulx.waveduration100h(caller)
+		-- Check if we're in a wave
+		local currentWave = GAMEMODE:GetWave()
+		if currentWave < 1 then
+			local msg = "Cannot extend wave duration - no wave is active yet (still in wave 0 preparation)."
+			if IsValid(caller) then
+				reply(caller, msg)
+			else
+				print(msg)
+			end
+			return
+		end
+
+		-- Set wave end to 100 hours from now (360000 seconds)
+		local duration = 360000
+		local newEndTime = CurTime() + duration
+
+		-- Use the gamemode's SetWaveEnd function
+		GAMEMODE:SetWaveEnd(newEndTime)
+
+		local message = "Wave " .. currentWave .. " extended to 100 hours from now."
+		if IsValid(caller) then
+			reply(caller, message)
+		else
+			print(message)
+		end
+
+		-- Notify all players
+		for _, pl in ipairs(player.GetAll()) do
+			if not pl:IsBot() and pl ~= caller then
+				pl:PrintMessage(HUD_PRINTTALK, "[ADMIN] " .. message)
+			end
+		end
+	end
+	local waveduration100h = ulx.command("ZS ULX Commands", "ulx waveduration100h", ulx.waveduration100h, "!waveduration100h")
+	waveduration100h:defaultAccess(ULib.ACCESS_ADMIN)
+	waveduration100h:help("Extends the current wave to 100 hours from now.")
+end
+
+local function registerCmd(camelCaseName, access, ...)
+	local func
+	local params = {}
+	for idx, arg in ipairs{ ... } do
+		if istable(arg) then
+			table.insert(params, arg)
+		elseif isfunction(arg) then
+			func = arg
+			break
+		else
+			break
+		end
+	end
+	ulx["d3bot" .. camelCaseName] = func
+	local cmdStr = (access == ULib.ACCESS_SUPERADMIN and "d3bot " or "") .. camelCaseName:lower()
+	local chatStr = (access == ULib.ACCESS_SUPERADMIN and "bot " or "") .. camelCaseName:lower()
+	local cmd = ulx.command("D3bot", cmdStr, func, "!" .. chatStr)
+	for i, param in ipairs(params) do cmd:addParam(param) end
+	cmd:defaultAccess(access)
+end
+local function registerSuperadminCmd(camelCaseName, ...) registerCmd(camelCaseName, ULib.ACCESS_SUPERADMIN, ...) end
+local function registerAdminCmd(camelCaseName, ...) registerCmd(camelCaseName, ULib.ACCESS_ADMIN, ...) end
+
+local plsParam = { type = ULib.cmds.PlayersArg }
+local numParam = { type = ULib.cmds.NumArg }
+local strParam = { type = ULib.cmds.StringArg }
+local strRestParam = { type = ULib.cmds.StringArg, ULib.cmds.takeRestOfLine }
+local optionalStrParam = { type = ULib.cmds.StringArg, ULib.cmds.optional }
+
+registerAdminCmd("BotMod", numParam, function(caller, num)
+	local formerZombiesCountAddition = D3bot.ZombiesCountAddition
+	D3bot.ZombiesCountAddition = math.Round(num)
+	local function format(num) return "[formula + (" .. num .. ")]" end
+	if IsValid(caller) then
+		reply(caller, "Zombies count changed from " .. format(formerZombiesCountAddition) .. " to " .. format(D3bot.ZombiesCountAddition) .. ".")
+	else
+		-- If 'botmod' is set via console (or the caller is invalid?), it won't throw an error
+		print("Zombies count changed from " .. format(formerZombiesCountAddition) .. " to " .. format(D3bot.ZombiesCountAddition) .. ".")
+	end
+end)
+
+registerSuperadminCmd("ViewMesh", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.SetMapNavMeshUiSubscription(pl, "view") end end)
+registerSuperadminCmd("EditMesh", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.SetMapNavMeshUiSubscription(pl, "edit") end end)
+registerSuperadminCmd("ViewMeshSpec", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.SetMapNavMeshUiSubscription(pl, "view", true) end end)
+registerSuperadminCmd("EditMeshSpec", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.SetMapNavMeshUiSubscription(pl, "edit", true) end end)
+registerSuperadminCmd("HideMesh", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.SetMapNavMeshUiSubscription(pl, nil) end end)
+
+registerSuperadminCmd("SaveMesh", function(caller)
+	D3bot.SaveMapNavMesh()
+	reply(caller, "Saved.")
+end)
+registerSuperadminCmd("ReloadMesh", function(caller)
+	D3bot.LoadMapNavMesh()
+	D3bot.UpdateMapNavMeshUiSubscribers()
+	reply(caller, "Reloaded.")
+end)
+registerSuperadminCmd("GenerateMesh", function(caller)
+	if not requirePlayer(caller) then return end
+	D3bot.GenerateAndConvertNavmesh(caller:GetPos(), caller:IsOnGround(), function()
+		D3bot.UpdateMapNavMeshUiSubscribers()
+	end)
+end)
+registerSuperadminCmd("RefreshMeshView", function(caller)
+	D3bot.UpdateMapNavMeshUiSubscribers()
+	reply(caller, "Refreshed.")
+end)
+
+registerSuperadminCmd("SetParam", strParam, strParam, optionalStrParam, function(caller, id, name, serializedNumOrStrOrEmpty)
+	D3bot.TryCatch(function()
+		local draft = D3bot.GetDraftMapNavMesh()
+		draft.ItemById[D3bot.DeserializeNavMeshItemId(id)]:SetParam(name, serializedNumOrStrOrEmpty)
+		if IsValid(caller) and D3bot.SetLastMapNavMeshParam then
+			D3bot.SetLastMapNavMeshParam(caller, name, serializedNumOrStrOrEmpty)
+		end
+		draft:InvalidateCache()
+		D3bot.UpdateMapNavMeshUiSubscribers()
+	end, function(errorMsg)
+		reply(caller, "Error. Re-check your parameters.")
+	end)
+end)
+
+registerSuperadminCmd("SetMapParam", strParam, optionalStrParam, function(caller, name, serializedNumOrStrOrEmpty)
+	D3bot.TryCatch(function()
+		D3bot.GetDraftMapNavMesh():SetParam(name, serializedNumOrStrOrEmpty)
+		D3bot.SaveMapNavMeshParams()
+		if D3bot.SyncMapParamToLive then D3bot.SyncMapParamToLive(name, serializedNumOrStrOrEmpty) end
+		if string.lower(name) == "botmod" then
+			if D3bot and D3bot.EnsureForcedCadeBots then
+				D3bot.EnsureForcedCadeBots()
+			end
+		end
+	end, function(errorMsg)
+		reply(caller, "Error. Re-check your parameters.")
+	end)
+end)
+
+registerSuperadminCmd("ViewPath", plsParam, strParam, strParam, function(caller, pls, startNodeId, endNodeId)
+	if D3bot.UsingSourceNav then
+		reply(caller, "This command is not available when using source navmeshes.")
+		return
+	end
+
+	local startId = D3bot.DeserializeNavMeshItemId(startNodeId)
+	local endId = D3bot.DeserializeNavMeshItemId(endNodeId)
+	local abilities = {Walk = true, Jump = 250, Height = 72}
+	local shown = 0
+	for k, pl in pairs(pls) do
+		-- Each target sees the mesh it is subscribed to: editors see the draft, everybody else the live mesh.
+		local isEditor = D3bot.IsMapNavMeshEditor and D3bot.IsMapNavMeshEditor(pl)
+		local nodeById = (isEditor and D3bot.GetDraftMapNavMesh() or D3bot.GetLiveMapNavMesh()).NodeById
+		local startNode = nodeById[startId]
+		local endNode = nodeById[endId]
+		if not startNode or not endNode then
+			reply(caller, "Not all specified nodes exist (for " .. tostring(pl:Nick()) .. ").")
+		else
+			local path = D3bot.GetBestMeshPathOrNil(startNode, endNode, nil, nil, abilities)
+			if not path then
+				reply(caller, "Couldn't find any path for the two specified nodes (for " .. tostring(pl:Nick()) .. ").")
+			else
+				D3bot.ShowMapNavMeshPath(pl, path)
+				shown = shown + 1
+			end
+		end
+	end
+end)
+
+registerSuperadminCmd("DebugPath", plsParam, optionalStrParam, function(caller, pls, serializedEntIdxOrEmpty)
+	if D3bot.UsingSourceNav then
+		reply(caller, "This command is not available when using source navmeshes.")
+		return
+	end
+
+	if serializedEntIdxOrEmpty == "" and not requirePlayer(caller) then return end
+	local ent = serializedEntIdxOrEmpty == "" and caller:GetEyeTrace().Entity or Entity(tonumber(serializedEntIdxOrEmpty) or -1)
+	if not IsValid(ent) then
+		reply(caller, "No entity cursored or invalid entity index specified.")
+		return
+	end
+	reply(caller, "Debugging path from player to " .. tostring(ent) .. ".")
+	for k, pl in pairs(pls) do D3bot.ShowMapNavMeshPath(pl, pl, ent) end
+end)
+
+registerSuperadminCmd("ResetPath", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.HideMapNavMeshPath(pl) end end)
+
+registerSuperadminCmd("KickBot", strRestParam, function(caller, botName)
+	local targetBot = nil
+	for _, pl in ipairs(player.GetAll()) do
+		if pl:IsBot() and string.find(string.lower(pl:Nick()), string.lower(botName), 1, true) then
+			targetBot = pl
+			break
+		end
+	end
+
+	if targetBot then
+		local botNick = targetBot:Nick()
+		local botTeam = targetBot:Team() == TEAM_HUMAN and "Human" or (targetBot:Team() == TEAM_UNDEAD and "Zombie" or "Spectator")
+		targetBot:Kick("Kicked by admin (!bot kickbot)")
+
+		if IsValid(caller) then
+			reply(caller, "Kicked bot: " .. botNick .. " (" .. botTeam .. " team)")
+		else
+			print("Kicked bot: " .. botNick .. " (" .. botTeam .. " team)")
+		end
+	else
+		if IsValid(caller) then
+			reply(caller, "No bot found matching name: " .. botName)
+		else
+			print("No bot found matching name: " .. botName)
+		end
+	end
+end)
+
+registerSuperadminCmd("KickZombies", function(caller)
+	local kickedCount = 0
+	for _, pl in ipairs(player.GetAll()) do
+		if pl:IsBot() and pl:Team() == TEAM_UNDEAD then
+			pl:Kick("Kicked by admin (!bot kickzombies)")
+			kickedCount = kickedCount + 1
+		end
+	end
+
+	if kickedCount > 0 then
+		if IsValid(caller) then
+			reply(caller, "Kicked " .. kickedCount .. " zombie bot(s).")
+		else
+			print("Kicked " .. kickedCount .. " zombie bot(s).")
+		end
+		-- Notify all players
+		for _, pl in ipairs(player.GetAll()) do
+			if not pl:IsBot() then
+				pl:PrintMessage(HUD_PRINTTALK, "[ADMIN] " .. kickedCount .. " zombie bot(s) kicked from server.")
+			end
+		end
+	else
+		if IsValid(caller) then
+			reply(caller, "No zombie bots found to kick.")
+		else
+			print("No zombie bots found to kick.")
+		end
+	end
+end)
+
+registerSuperadminCmd("KickAllBots", function(caller)
+	local kickedCount = 0
+	for _, pl in ipairs(player.GetAll()) do
+		if pl:IsBot() then
+			pl:Kick("Kicked by admin (!bot kickallbots)")
+			kickedCount = kickedCount + 1
+		end
+	end
+
+	if kickedCount > 0 then
+		if IsValid(caller) then
+			reply(caller, "Kicked " .. kickedCount .. " bot(s) from all teams.")
+		else
+			print("Kicked " .. kickedCount .. " bot(s) from all teams.")
+		end
+		-- Notify all players
+		for _, pl in ipairs(player.GetAll()) do
+			if not pl:IsBot() then
+				pl:PrintMessage(HUD_PRINTTALK, "[ADMIN] All bots kicked from server (" .. kickedCount .. " total).")
+			end
+		end
+	else
+		if IsValid(caller) then
+			reply(caller, "No bots found to kick.")
+		else
+			print("No bots found to kick.")
+		end
+	end
+end)
+
+registerSuperadminCmd("ProtectBot", strRestParam, function(caller, botName)
+	local targetBot = nil
+	for _, pl in ipairs(player.GetAll()) do
+		if pl:IsBot() and string.find(string.lower(pl:Nick()), string.lower(botName), 1, true) then
+			targetBot = pl
+			break
+		end
+	end
+
+	if targetBot then
+		local botNick = targetBot:Nick()
+		targetBot.D3bot_Protected = true
+
+		if IsValid(caller) then
+			reply(caller, "Protected bot from auto-kick: " .. botNick)
+		else
+			print("Protected bot from auto-kick: " .. botNick)
+		end
+	else
+		if IsValid(caller) then
+			reply(caller, "No bot found matching name: " .. botName)
+		else
+			print("No bot found matching name: " .. botName)
+		end
+	end
+end)
+
+registerSuperadminCmd("UnprotectBot", strRestParam, function(caller, botName)
+	local targetBot = nil
+	for _, pl in ipairs(player.GetAll()) do
+		if pl:IsBot() and string.find(string.lower(pl:Nick()), string.lower(botName), 1, true) then
+			targetBot = pl
+			break
+		end
+	end
+
+	if targetBot then
+		local botNick = targetBot:Nick()
+		targetBot.D3bot_Protected = false
+
+		if IsValid(caller) then
+			reply(caller, "Unprotected bot (can be auto-kicked): " .. botNick)
+		else
+			print("Unprotected bot (can be auto-kicked): " .. botNick)
+		end
+	else
+		if IsValid(caller) then
+			reply(caller, "No bot found matching name: " .. botName)
+		else
+			print("No bot found matching name: " .. botName)
+		end
+	end
+end)
+
+registerSuperadminCmd("ListProtected", function(caller)
+	local protectedBots = {}
+	for _, pl in ipairs(player.GetAll()) do
+		if pl:IsBot() and pl.D3bot_Protected then
+			local teamName = pl:Team() == TEAM_HUMAN and "Human" or (pl:Team() == TEAM_UNDEAD and "Zombie" or "Spec")
+			table.insert(protectedBots, pl:Nick() .. " (" .. teamName .. ")")
+		end
+	end
+
+	if #protectedBots > 0 then
+		if IsValid(caller) then
+			reply(caller, "Protected bots (" .. #protectedBots .. "):")
+			for _, info in ipairs(protectedBots) do
+				reply(caller, "  - " .. info)
+			end
+		else
+			print("Protected bots (" .. #protectedBots .. "):")
+			for _, info in ipairs(protectedBots) do
+				print("  - " .. info)
+			end
+		end
+	else
+		if IsValid(caller) then
+			reply(caller, "No protected bots found.")
+		else
+			print("No protected bots found.")
+		end
+	end
+end)
+
+local modelOrNilByShortModel = {
+	pole = "models/props_c17/signpole001.mdl",
+	crate = "models/props_junk/wood_crate001a.mdl",
+	barrel = "models/props_c17/oildrum001.mdl",
+	oil = "models/props_c17/oildrum001_explosive.mdl",
+	chair = "models/props_wasteland/controlroom_chair001a.mdl",
+	couch = "models/props_c17/FurnitureCouch001a.mdl",
+	bench = "models/props_c17/bench01a.mdl",
+	cart = "models/props_junk/PushCart01a.mdl",
+	bomb = "models/Combine_Helicopter/helicopter_bomb01.mdl",
+	propane = "models/props_junk/propane_tank001a.mdl",
+	saw = "models/props_junk/sawblade001a.mdl",
+	bin = "models/props_junk/TrashBin01a.mdl",
+	soda = "models/props_interiors/VendingMachineSoda01a.mdl",
+	bucket = "models/props_junk/MetalBucket01a.mdl",
+	paint = "models/props_junk/metal_paintcan001a.mdl",
+	cabinet = "models/props_wasteland/controlroom_filecabinet002a.mdl",
+	longbench = "models/props_wasteland/cafeteria_bench001a.mdl",
+	longtable = "models/props_wasteland/cafeteria_table001a.mdl",
+	container = "models/props_wasteland/cargo_container01.mdl",
+	opencontainer = "models/props_wasteland/cargo_container01b.mdl",
+	tub = "models/props_wasteland/laundry_cart001.mdl",
+	ushelf = "models/props_wasteland/kitchen_shelf002a.mdl",
+	shelf = "models/props_wasteland/kitchen_shelf001a.mdl",
+	gas = "models/props_junk/gascan001a.mdl",
+	skull = "models/Gibs/HGIBS.mdl",
+	hula = "models/props_lab/huladoll.mdl",
+	sign = "models/props_lab/bewaredog.mdl",
+	ravenholm = "models/props_junk/ravenholmsign.mdl",
+	can = "models/props_junk/PopCan01a.mdl",
+	plasticcrate = "models/props_junk/PlasticCrate01a.mdl",
+	tire = "models/props_vehicles/carparts_tire01a.mdl",
+	register = "models/props_c17/cashregister01a.mdl",
+	horse = "models/props_c17/statue_horse.mdl",
+	bust = "models/props_combine/breenbust.mdl",
+	battery = "models/items/car_battery01.mdl",
+	desk = "models/props_interiors/Furniture_Desk01a.mdl",
+	ovalbucket = "models/props_junk/MetalBucket02a.mdl",
+	blastdoor = "models/props_lab/blastdoor001a.mdl",
+	board = "models/props_junk/TrashDumpster02b.mdl",
+	bed = "models/props_wasteland/prison_bedframe001b.mdl",
+	door = "models/props_doors/door03_slotted_left.mdl",
+	pallet = "models/props_junk/wood_pallet001a.mdl",
+	square = "models/props_phx/construct/metal_plate1.mdl",
+	rectangle = "models/props_phx/construct/metal_plate1x2.mdl",
+	beam = "models/hunter/blocks/cube025x2x025.mdl",
+	cube = "models/hunter/blocks/cube05x05x05.mdl",
+	ball = "models/XQM/Rails/trackball_1.mdl",
+	mine = "models/Roller.mdl",
+	why = "models/props_c17/furniturearmchair001a.mdl",
+	grate = "models/props_wasteland/prison_celldoor001b.mdl",
+	fence = "models/props_c17/fence01b.mdl",
+	laundry = "models/props_wasteland/laundry_cart002.mdl",
+	heavy = "models/props_c17/Lockers001a.mdl",
+	fridge = "models/props_c17/FurnitureFridge001a.mdl",
+	wood = "models/props_debris/wood_board07a.mdl",
+	shoe = "models/props_junk/Shoe001a.mdl",
+	post = "models/props_trainstation/trainstation_post001.mdl" }
+local MAX_SPAWNED_PROPS = 64
+local spawnedPropSet = {}
+local function countSpawnedProps()
+	local n = 0
+	for ent in pairs(spawnedPropSet) do
+		if IsValid(ent) then n = n + 1 else spawnedPropSet[ent] = nil end
+	end
+	return n
+end
+registerAdminCmd("SpawnProp", strParam, function(caller, modelOrShortModel)
+	if not requirePlayer(caller) then return end
+	local requested = tostring(modelOrShortModel or "")
+	if requested == "" or #requested > 200 or requested:find("[;,%c]") then
+		reply(caller, "Invalid model string.")
+		return
+	end
+	local model = modelOrNilByShortModel[requested:lower()] or requested
+	if not model:lower():find("%.mdl$") or model:find("..", 1, true) or not util.IsValidModel(model) then
+		reply(caller, "Invalid or unknown model.")
+		return
+	end
+	if countSpawnedProps() >= MAX_SPAWNED_PROPS then
+		reply(caller, "Spawned prop limit reached (" .. MAX_SPAWNED_PROPS .. ").")
+		return
+	end
+	local prop = ents.Create("prop_physics")
+	if not IsValid(prop) then reply(caller, "Failed to create prop.") return end
+	prop:SetModel(model)
+	local cursoredPosOrNil = caller:GetEyeTrace().HitPos
+	if cursoredPosOrNil then prop:SetPos(cursoredPosOrNil + Vector(0, 0, 10)) end
+	prop:SetAngles(Angle(0, caller:EyeAngles().y, 0))
+	prop:Spawn()
+	spawnedPropSet[prop] = true
+	if GAMEMODE.SetupProps then gamemode.Call("SetupProps") end
+end)
+local function getEyeEntity(pl) return pl:GetEyeTrace().Entity end
+local function getNiceName(ent) return IsValid(ent) and "entity #" .. ent:EntIndex() .. " '" .. (ent:GetClass() == "prop_physics" and ent:GetModel() or ent:GetClass()) .. "'" or "invalid entity" end
+registerAdminCmd("GetModel", function(caller)
+	if not requirePlayer(caller) then return end
+	reply(caller, getNiceName(getEyeEntity(caller)))
+end)
+
+-- Entity removal: never worlds, players or map entities. Admins may only remove props spawned with SpawnProp
+-- or extra props, superadmins may remove any other non-map entity.
+local removeeByKey = {}
+local function getCallerKey(caller) return caller:SteamID64() or tostring(caller:UniqueID()) end
+local function canRemove(caller, ent)
+	if not IsValid(ent) then return false, "Invalid entity." end
+	if ent:IsWorld() or ent:IsPlayer() then return false, "That entity can't be removed." end
+	if ent:CreatedByMap() then return false, "Map entities can't be removed." end
+	if spawnedPropSet[ent] or (D3bot.GetIsExtraProp and D3bot.GetIsExtraProp(ent)) then return true end
+	if caller:IsSuperAdmin() then return true end
+	return false, "Only props spawned with SpawnProp or extra props can be removed (superadmin required otherwise)."
+end
+registerAdminCmd("Remove", function(caller)
+	if not requirePlayer(caller) then return end
+	local ent = getEyeEntity(caller)
+	local ok, err = canRemove(caller, ent)
+	if not ok then
+		removeeByKey[getCallerKey(caller)] = nil
+		reply(caller, err)
+		return
+	end
+	removeeByKey[getCallerKey(caller)] = ent
+	reply(caller, "Are you sure you want to remove " .. getNiceName(ent) .. "? Use ConfirmRemove (WARNING: some may break game) to remove it or use Remove to change entity.")
+end)
+registerAdminCmd("ConfirmRemove", function(caller)
+	if not requirePlayer(caller) then return end
+	local key = getCallerKey(caller)
+	local ent = removeeByKey[key]
+	removeeByKey[key] = nil
+	local ok, err = canRemove(caller, ent)
+	if not ok then
+		reply(caller, err == "Invalid entity." and "Nothing to remove, use Remove first." or err)
+		return
+	end
+	if D3bot.TryUnsetExtraProp then D3bot.TryUnsetExtraProp(ent) end
+	spawnedPropSet[ent] = nil
+	ent:Remove()
+	reply(caller, "Removed.")
+end)
+hook.Add("PlayerDisconnected", "D3bot_ULX_RemoveeCleanup", function(pl)
+	if IsValid(pl) and not pl:IsBot() then removeeByKey[getCallerKey(pl)] = nil end
+end)
+registerAdminCmd("PropList", function(caller) for shortModel, model in pairs(modelOrNilByShortModel) do reply(caller, shortModel .. ": " .. model) end end)
+registerAdminCmd("IsExtraProp", function(caller)
+	if not requirePlayer(caller) then return end
+	local ent = getEyeEntity(caller)
+	reply(caller, tostring(D3bot.GetIsExtraProp(ent)) .. " (" .. getNiceName(ent) .. ")")
+end)
+registerAdminCmd("ExtraProp", function(caller)
+	if not requirePlayer(caller) then return end
+	local ent = getEyeEntity(caller)
+	reply(caller, getNiceName(ent) .. ":")
+	if D3bot.GetIsExtraProp(ent) then
+		reply(caller, "It's already an extra prop.")
+		return
+	end
+	reply(caller, D3bot.TrySetExtraProp(ent) and "It's an extra prop now." or "Failed to make it an extra prop.")
+end)
+registerAdminCmd("UnextraProp", function(caller)
+	if not requirePlayer(caller) then return end
+	local ent = getEyeEntity(caller)
+	reply(caller, getNiceName(ent) .. ":")
+	reply(caller, D3bot.TryUnsetExtraProp(ent) and "It's not an extra prop anymore." or "Wasn't an extra prop anyway.")
+end)
+registerAdminCmd("SaveExtraProps", function(caller)
+	D3bot.SaveExtraProps()
+	reply(caller, "Saved.")
+end)
+registerAdminCmd("ReloadExtraProps", function(caller)
+	D3bot.ReloadExtraProps()
+	reply(caller, "Reloaded.")
+end)
+
+if engine.ActiveGamemode() == "zombiesurvival" then
+	registerAdminCmd("ForceClass", strRestParam, function(caller, className)
+		for classKey, class in ipairs(GAMEMODE.ZombieClasses) do
+			if class.Name:lower() == className:lower() then
+				for _, bot in ipairs(player.GetBots()) do
+					if bot:Team() == TEAM_UNDEAD and bot:GetZombieClassTable().Index ~= class.Index then
+						bot:Kill()
+						bot.DeathClass = class.Index
+					end
+				end
+				break
+			end
+		end
+	end)
+
+	registerSuperadminCmd("Control", plsParam, function(caller, pls) for k, pl in pairs(pls) do pl:D3bot_InitializeOrReset() end end)
+	registerSuperadminCmd("Uncontrol", plsParam, function(caller, pls) for k, pl in pairs(pls) do pl:D3bot_Deinitialize() end end)
+end
+
+-- TODO: Add user command to check the version of D3bot
+
+-- Credits for the ULX fix to C0nw0nk https://github.com/C0nw0nk/Garrys-Mod-Fake-Players/blob/f9561c3f8c3dc06dddedac92dfaf437af21a9d83/addons/fakeplayers/lua/autorun/server/sv_fakeplayers.lua#L217
+if (ULib and ULib.bans) then
+	--ULX has some strange bug / issue with NextBot's and Player Authentication.
+	--[[
+	[ERROR] Unauthed player
+	  1. query - [C]:-1
+	   2. fn - addons/ulx-v3_70/lua/ulx/modules/slots.lua:44
+		3. unknown - addons/ulib-v2_60/lua/ulib/shared/hook.lua:110
+	]]
+	--Fix above error by adding acception for bots to the ulxSlotsDisconnect hook.
+	-- Do NOT replace the ULX hook: human players still need ULX's reserved slots handling.
+	-- Wrap the original so only bots are short-circuited.
+	local function wrapUlxSlots()
+		local playerDisconnectedHooks = hook.GetTable()["PlayerDisconnected"]
+		local current = playerDisconnectedHooks and playerDisconnectedHooks["ulxSlotsDisconnect"]
+		if current == nil or current == D3bot_ULXSlotsWrapper then return end
+		local wrapper
+		wrapper = function(ply, ...)
+			if IsValid(ply) and ply:IsBot() then return end
+			return current(ply, ...)
+		end
+		D3bot_ULXSlotsWrapper = wrapper
+		hook.Add("PlayerDisconnected", "ulxSlotsDisconnect", wrapper)
+	end
+	wrapUlxSlots()
+	-- ULX slots may be loaded after this module.
+	hook.Add("InitPostEntity", "D3bot_ULX_WrapSlots", wrapUlxSlots)
+	timer.Simple(0, wrapUlxSlots)
+end

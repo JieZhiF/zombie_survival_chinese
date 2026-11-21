@@ -1,0 +1,425 @@
+-- ============================================================================
+-- sv_flowfield.lua — Multi-Source Reverse Dijkstra Distance Field
+-- Computes exact graph distances from ALL navmesh nodes to:
+--   1. The nearest living human survivor (`GetDistToHuman`, `GetNearestHumanNode`)
+--   2. The nearest uncorrupted sigil (`GetDistToSigil`)
+-- Refreshes every ~2.0s via `D3bot.Scheduler` (or synchronous fallback).
+-- Pure Lua 5.1 / LuaJIT compliant.
+-- ============================================================================
+
+local mathHuge = math.huge
+local mathMax = math.max
+local mathSqrt = math.sqrt
+
+D3bot.FlowField = D3bot.FlowField or {}
+local FlowField = D3bot.FlowField
+
+local REFRESH_INTERVAL = 2.0
+local SCHEDULER_KEY = "D3bot_FlowField_Rebuild"
+
+-- Active published snapshot (read in O(1) by Director, SmartSpawn, FleshCreeper, etc.)
+local humanDistByNode = {}
+local nearestHumanNodeByNode = {}
+local sigilDistByNode = {}
+
+local lastRebuildTime = -1
+local lastBuildDurationMs = 0
+local lastHumanSeedCount = 0
+local lastSigilSeedCount = 0
+local lastVisitedNodes = 0
+local isDirty = true
+
+local function vecDist(posA, posB)
+	if not posA or not posB then return 0 end
+	if posA.Distance then
+		return posA:Distance(posB)
+	end
+	local dx = (posA.x or 0) - (posB.x or 0)
+	local dy = (posA.y or 0) - (posB.y or 0)
+	local dz = (posA.z or 0) - (posB.z or 0)
+	return mathSqrt(dx * dx + dy * dy + dz * dz)
+end
+
+local function isVectorLike(v)
+	if not v then return false end
+	local t = type(v)
+	if t == "Vector" then return true end
+	if t == "table" and v.x ~= nil and v.y ~= nil and v.z ~= nil and not v.Type and not v.LinkByLinkedNode then
+		return true
+	end
+	return false
+end
+
+local function resolveNode(posOrNode)
+	if not posOrNode then return nil end
+	if isVectorLike(posOrNode) then
+		if D3bot.NavGraph and D3bot.NavGraph.GetNearestNode then
+			return D3bot.NavGraph.GetNearestNode(posOrNode)
+		end
+		local liveMesh = D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh()
+		if liveMesh and liveMesh.GetNearestNodeOrNil then
+			return liveMesh:GetNearestNodeOrNil(posOrNode)
+		end
+		return nil
+	end
+	return posOrNode
+end
+
+local function getCurrentWave()
+	if GAMEMODE and GAMEMODE.GetWave then
+		return GAMEMODE:GetWave() or 0
+	end
+	return 0
+end
+
+local function collectHumanSeedNodes()
+	local seeds = {}
+	local seen = {}
+	local teamHuman = TEAM_HUMAN or 3
+	local obsNone = OBS_MODE_NONE or 0
+	local flNoTarget = FL_NOTARGET or 65536
+
+	local humans = (team and team.GetPlayers and team.GetPlayers(teamHuman)) or (player and player.GetAll and player.GetAll()) or {}
+	for _, ply in ipairs(humans) do
+		if IsValid(ply)
+			and (not ply.Team or ply:Team() == teamHuman)
+			and (not ply.Alive or ply:Alive())
+			and (not ply.GetObserverMode or ply:GetObserverMode() == obsNone)
+			and (not ply.IsFlagSet or not ply:IsFlagSet(flNoTarget)) then
+			local pos = ply.GetPos and ply:GetPos()
+			local node = resolveNode(pos)
+			if node and not seen[node] then
+				seen[node] = true
+				seeds[#seeds + 1] = node
+			end
+		end
+	end
+	return seeds
+end
+
+local function collectSigilSeedNodes()
+	local seeds = {}
+	local seen = {}
+
+	local sigils
+	if D3bot.WorldCache and D3bot.WorldCache.GetSigils then
+		sigils = D3bot.WorldCache.GetSigils(true)
+	elseif ents and ents.FindByClass then
+		sigils = ents.FindByClass("prop_obj_sigil")
+	else
+		sigils = {}
+	end
+
+	for _, sigil in ipairs(sigils or {}) do
+		if IsValid(sigil) then
+			local corrupted = sigil.GetSigilCorrupted and sigil:GetSigilCorrupted() or false
+			local healthOk = (not sigil.GetSigilHealthBase) or (sigil:GetSigilHealthBase() > 0)
+			if not corrupted and healthOk then
+				local pos = sigil.GetPos and sigil:GetPos()
+				local node = resolveNode(pos)
+				if node and not seen[node] then
+					seen[node] = true
+					seeds[#seeds + 1] = node
+				end
+			end
+		end
+	end
+	return seeds
+end
+
+---Checks whether a bot can traverse FROM `fromNode` TO `toNode` across `link`
+---(used when relaxing backwards from `toNode` -> `fromNode` in Reverse Dijkstra).
+local function canTraverseForward(fromNode, toNode, link, wave)
+	local navGraph = D3bot.NavGraph
+	if navGraph then
+		if navGraph.IsEdgeBlacklisted(fromNode, toNode) then return false end
+		if navGraph.IsNodeBlocked(fromNode, wave) then return false end
+	end
+
+	if istable(link) and link.Params then
+		local dir = link.Params.Direction
+		if dir == "Forward" and link.Nodes and link.Nodes[1] ~= fromNode then
+			return false
+		end
+		if dir == "Backward" and link.Nodes and link.Nodes[2] ~= fromNode then
+			return false
+		end
+		if D3bot.BlacklistedLinks and D3bot.BlacklistedLinks[link] then
+			return false
+		end
+	end
+
+	return true
+end
+
+local function getStepCost(fromNode, toNode, link)
+	local edgeDist
+	if istable(link) then
+		edgeDist = link.CachedDist
+		if not edgeDist then
+			edgeDist = vecDist(fromNode.Pos, toNode.Pos)
+			link.CachedDist = edgeDist
+		end
+		local extra = (tonumber(toNode.Params and toNode.Params.Cost) or 0)
+			+ (tonumber(link.Params and link.Params.Cost) or 0)
+		return mathMax(edgeDist + extra, 1)
+	end
+
+	local posA = D3bot.NavGraph and D3bot.NavGraph.GetNodePos(fromNode)
+	local posB = D3bot.NavGraph and D3bot.NavGraph.GetNodePos(toNode)
+	return mathMax(vecDist(posA, posB), 1)
+end
+
+---Runs one multi-source reverse Dijkstra pass over the navgraph.
+---When `allowYield` is true and running inside a coroutine with `D3bot.Scheduler`,
+---cooperatively yields when over the frame budget.
+local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
+	local startSys = SysTime and SysTime() or os.clock()
+	local wave = getCurrentWave()
+	local scheduler = allowYield and D3bot.Scheduler
+	local canYield = scheduler and scheduler.YieldIfOverBudget and coroutine.running() ~= nil
+
+	local newHumanDist = {}
+	local newNearestHuman = {}
+	local newSigilDist = {}
+
+	-- Combined queue entry or two queues sharing a single pass:
+	-- Using a single Indexed Min-Heap keyed by `math.min(humanDist, sigilDist)`
+	-- lets us relax both human and sigil distance labels in ONE reverse Dijkstra pass!
+	local minKeyByNode = {}
+	local queue = D3bot.NewSortedQueue(function(nodeA, nodeB)
+		return (minKeyByNode[nodeA] or mathHuge) > (minKeyByNode[nodeB] or mathHuge)
+	end)
+
+	for i = 1, #humanSeeds do
+		local seed = humanSeeds[i]
+		if seed then
+			newHumanDist[seed] = 0
+			newNearestHuman[seed] = seed
+			minKeyByNode[seed] = 0
+			queue:Enqueue(seed)
+		end
+	end
+
+	for i = 1, #sigilSeeds do
+		local seed = sigilSeeds[i]
+		if seed then
+			newSigilDist[seed] = 0
+			minKeyByNode[seed] = 0
+			queue:Enqueue(seed)
+		end
+	end
+
+	local visitedCount = 0
+	local navGraph = D3bot.NavGraph
+
+	while true do
+		local curr = queue:Dequeue()
+		if not curr then break end
+
+		visitedCount = visitedCount + 1
+		local currHumanDist = newHumanDist[curr] or mathHuge
+		local currHumanRoot = newNearestHuman[curr]
+		local currSigilDist = newSigilDist[curr] or mathHuge
+
+		if istable(curr) and curr.LinkByLinkedNode then
+			for prevNode, link in pairs(curr.LinkByLinkedNode) do
+				if canTraverseForward(prevNode, curr, link, wave) then
+					local stepCost = getStepCost(prevNode, curr, link)
+					local updated = false
+
+					if currHumanDist < mathHuge then
+						local candHuman = currHumanDist + stepCost
+						if candHuman < (newHumanDist[prevNode] or mathHuge) then
+							newHumanDist[prevNode] = candHuman
+							newNearestHuman[prevNode] = currHumanRoot
+							updated = true
+						end
+					end
+
+					if currSigilDist < mathHuge then
+						local candSigil = currSigilDist + stepCost
+						if candSigil < (newSigilDist[prevNode] or mathHuge) then
+							newSigilDist[prevNode] = candSigil
+							updated = true
+						end
+					end
+
+					if updated then
+						local bestH = newHumanDist[prevNode] or mathHuge
+						local bestS = newSigilDist[prevNode] or mathHuge
+						minKeyByNode[prevNode] = bestH < bestS and bestH or bestS
+						queue:Enqueue(prevNode)
+					end
+				end
+			end
+		elseif navGraph and navGraph.GetNeighbors then
+			for _, edge in ipairs(navGraph.GetNeighbors(curr)) do
+				local prevNode = edge.node
+				local link = edge.link
+				if prevNode and canTraverseForward(prevNode, curr, link, wave) then
+					local stepCost = getStepCost(prevNode, curr, link)
+					local updated = false
+
+					if currHumanDist < mathHuge then
+						local candHuman = currHumanDist + stepCost
+						if candHuman < (newHumanDist[prevNode] or mathHuge) then
+							newHumanDist[prevNode] = candHuman
+							newNearestHuman[prevNode] = currHumanRoot
+							updated = true
+						end
+					end
+
+					if currSigilDist < mathHuge then
+						local candSigil = currSigilDist + stepCost
+						if candSigil < (newSigilDist[prevNode] or mathHuge) then
+							newSigilDist[prevNode] = candSigil
+							updated = true
+						end
+					end
+
+					if updated then
+						local bestH = newHumanDist[prevNode] or mathHuge
+						local bestS = newSigilDist[prevNode] or mathHuge
+						minKeyByNode[prevNode] = bestH < bestS and bestH or bestS
+						queue:Enqueue(prevNode)
+					end
+				end
+			end
+		end
+
+		if canYield and (visitedCount % 32) == 0 then
+			scheduler.YieldIfOverBudget()
+		end
+	end
+
+	-- Publish completed snapshot atomically.
+	humanDistByNode = newHumanDist
+	nearestHumanNodeByNode = newNearestHuman
+	sigilDistByNode = newSigilDist
+
+	local endSys = SysTime and SysTime() or os.clock()
+	lastRebuildTime = CurTime and CurTime() or 0
+	lastBuildDurationMs = (endSys - startSys) * 1000
+	lastHumanSeedCount = #humanSeeds
+	lastSigilSeedCount = #sigilSeeds
+	lastVisitedNodes = visitedCount
+	isDirty = false
+end
+
+---Synchronously rebuilds the FlowField right now.
+---@param humanSeedsOverride table|nil
+---@param sigilSeedsOverride table|nil
+function FlowField.RebuildNow(humanSeedsOverride, sigilSeedsOverride)
+	if D3bot.Scheduler and D3bot.Scheduler.Cancel then
+		D3bot.Scheduler.Cancel(SCHEDULER_KEY)
+	end
+	local humanSeeds = humanSeedsOverride or collectHumanSeedNodes()
+	local sigilSeeds = sigilSeedsOverride or collectSigilSeedNodes()
+	runReverseDijkstra(humanSeeds, sigilSeeds, false)
+end
+
+---Marks the FlowField dirty so the next check triggers a refresh.
+function FlowField.Invalidate()
+	isDirty = true
+end
+
+local function ensureFresh(requireImmediate)
+	local now = CurTime and CurTime() or 0
+	local needsRefresh = isDirty or lastRebuildTime < 0 or (now - lastRebuildTime) >= REFRESH_INTERVAL
+	if not needsRefresh then return end
+
+	if requireImmediate and lastRebuildTime < 0 then
+		FlowField.RebuildNow()
+		return
+	end
+
+	if D3bot.Scheduler and D3bot.Scheduler.Run then
+		if not (D3bot.Scheduler.IsRunning and D3bot.Scheduler.IsRunning(SCHEDULER_KEY)) then
+			D3bot.Scheduler.Run(SCHEDULER_KEY, function()
+				local humanSeeds = collectHumanSeedNodes()
+				local sigilSeeds = collectSigilSeedNodes()
+				runReverseDijkstra(humanSeeds, sigilSeeds, true)
+			end)
+		end
+	else
+		FlowField.RebuildNow()
+	end
+end
+
+---Returns the exact graph distance from `posOrNode` to the nearest living human,
+---or `math.huge` if unreachable / no humans exist.
+---@param posOrNode any
+---@return number
+function FlowField.GetDistToHuman(posOrNode)
+	if not posOrNode then return mathHuge end
+	ensureFresh(true)
+	local node = resolveNode(posOrNode)
+	if not node then return mathHuge end
+	local dist = humanDistByNode[node]
+	if not dist then return mathHuge end
+	if isVectorLike(posOrNode) then
+		local nodePos = D3bot.NavGraph and D3bot.NavGraph.GetNodePos(node) or node.Pos
+		if nodePos then
+			dist = dist + vecDist(posOrNode, nodePos)
+		end
+	end
+	return dist
+end
+
+---Returns the exact graph distance from `posOrNode` to the nearest uncorrupted sigil,
+---or `math.huge` if unreachable / no uncorrupted sigils exist.
+---@param posOrNode any
+---@return number
+function FlowField.GetDistToSigil(posOrNode)
+	if not posOrNode then return mathHuge end
+	ensureFresh(true)
+	local node = resolveNode(posOrNode)
+	if not node then return mathHuge end
+	local dist = sigilDistByNode[node]
+	if not dist then return mathHuge end
+	if isVectorLike(posOrNode) then
+		local nodePos = D3bot.NavGraph and D3bot.NavGraph.GetNodePos(node) or node.Pos
+		if nodePos then
+			dist = dist + vecDist(posOrNode, nodePos)
+		end
+	end
+	return dist
+end
+
+---Returns the navmesh node of the nearest reachable living human from `posOrNode`, or nil.
+---@param posOrNode any
+---@return any|nil
+function FlowField.GetNearestHumanNode(posOrNode)
+	if not posOrNode then return nil end
+	ensureFresh(true)
+	local node = resolveNode(posOrNode)
+	if not node then return nil end
+	return nearestHumanNodeByNode[node]
+end
+
+---Returns diagnostic statistics for the most recent FlowField build.
+---@return table
+function FlowField.GetStats()
+	return {
+		lastRebuildTime = lastRebuildTime,
+		lastBuildDurationMs = lastBuildDurationMs,
+		humanSeeds = lastHumanSeedCount,
+		sigilSeeds = lastSigilSeedCount,
+		visitedNodes = lastVisitedNodes,
+		isDirty = isDirty,
+	}
+end
+
+if timer and timer.Create then
+	timer.Create("D3bot_FlowField_Periodic", REFRESH_INTERVAL, 0, function()
+		if not D3bot.IsEnabledCached then return end
+		ensureFresh(false)
+	end)
+end
+
+if hook and hook.Add then
+	hook.Add("PreRestartRound", "D3bot_FlowField_Reset", function()
+		FlowField.Invalidate()
+	end)
+end
