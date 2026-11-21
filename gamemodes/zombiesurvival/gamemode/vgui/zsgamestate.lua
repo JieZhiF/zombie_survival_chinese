@@ -68,6 +68,8 @@ end
 -- PerformLayout - 布局队伍计数器和文本标签
 -- ============================================================================
 function PANEL:PerformLayout()
+	-- 面板尺寸由 cl_init 按 BetterScreenScale 指定，内边距同样要跟着缩放
+	local scale = BetterScreenScale()
 	local hs = self:GetTall() * 0.5
 	self.m_HumanCount:SetSize(hs, hs)
 	self.m_ZombieCount:SetSize(hs, hs)
@@ -75,16 +77,16 @@ function PANEL:PerformLayout()
 
 	self.m_Text1:SetWide(self:GetWide())
 	self.m_Text1:SizeToContentsY()
-	self.m_Text1:MoveRightOf(self.m_HumanCount, 12)
-	self.m_Text1:AlignTop(4)
+	self.m_Text1:MoveRightOf(self.m_HumanCount, 12 * scale)
+	self.m_Text1:AlignTop(4 * scale)
 	self.m_Text2:SetWide(self:GetWide())
 	self.m_Text2:SizeToContentsY()
-	self.m_Text2:MoveRightOf(self.m_HumanCount, 12)
+	self.m_Text2:MoveRightOf(self.m_HumanCount, 12 * scale)
 	self.m_Text2:CenterVertical()
 	self.m_Text3:SetWide(self:GetWide())
 	self.m_Text3:SizeToContentsY()
-	self.m_Text3:MoveRightOf(self.m_HumanCount, 12)
-	self.m_Text3:AlignBottom(4)
+	self.m_Text3:MoveRightOf(self.m_HumanCount, 12 * scale)
+	self.m_Text3:AlignBottom(4 * scale)
 end
 
 -- ============================================================================

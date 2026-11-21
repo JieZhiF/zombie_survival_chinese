@@ -1,0 +1,290 @@
+-- ============================================================================
+-- 04_smoke.lua — gamemode 冒烟测试：真的加载了吗？规则表健全吗？
+-- ============================================================================
+-- 这一组回答「gamemode 是不是真的活着」，是所有其它断言的前提。
+-- 全部只读，不改动任何游戏状态。
+-- ============================================================================
+
+if not SERVER then return end
+if not ZS_TEST then return end
+
+-- ============================================================================
+-- 第 1 组：gamemode 本体
+-- ============================================================================
+ZS_TEST.register("smoke/gamemode 已切换为 zombiesurvival", function()
+	local active = engine.ActiveGamemode and engine.ActiveGamemode() or nil
+	if active ~= "zombiesurvival" then
+		return false, string.format("engine.ActiveGamemode() = %s", tostring(active))
+	end
+
+	local gm = GAMEMODE
+	if not istable(gm) then return false, "GAMEMODE 不是 table" end
+
+	local folder = tostring(gm.FolderName)
+	if not folder:find("zombiesurvival", 1, true) then
+		return false, "GAMEMODE.FolderName = " .. folder
+	end
+
+	return true, string.format("%s (%s)", tostring(gm.Name), folder)
+end)
+
+ZS_TEST.register("smoke/gamemode 关键回调已定义", function()
+	local gm = GAMEMODE
+	if not istable(gm) then return false, "GAMEMODE 缺失" end
+
+	-- 取自 AGENTS.md 的 CODE MAP：这些是 gamemode 的主干，缺一个就说明 init.lua 挂了
+	local required = {
+		"Initialize", "Think", "EndRound", "PlayerSpawn", "EntityTakeDamage", "RestartRound",
+	}
+
+	local missing = {}
+	for _, name in ipairs(required) do
+		if type(gm[name]) ~= "function" then
+			missing[#missing + 1] = name
+		end
+	end
+
+	if #missing > 0 then
+		return false, "未定义: " .. table.concat(missing, ", ")
+	end
+
+	return true, string.format("%d 个主干回调就绪", #required)
+end)
+
+ZS_TEST.register("smoke/地图已加载且与启动参数一致", function()
+	local cur = game.GetMap()
+	if type(cur) ~= "string" or cur == "" then
+		return false, "game.GetMap() = " .. tostring(cur)
+	end
+
+	-- 注意：服务端没有 game.IsMapValid（那是客户端 API）。
+	-- 这里改用「地图文件是否在磁盘上」来判断，比调一个不存在的 API 可靠。
+	local prefix = (GAMEMODE and GAMEMODE.FolderName) or "zombiesurvival"
+	local mapOk = file.Exists("maps/" .. cur .. ".bsp", "GAME")
+
+	if not mapOk then
+		-- 换一种搜法，避免路径约定不同导致误报
+		local found = file.Find("maps/" .. cur .. ".bsp", "GAME")
+		mapOk = istable(found) and #found > 0
+	end
+
+	if not mapOk then
+		return false, string.format("地图 %s 的 .bsp 在 GAME 路径下找不到", cur)
+	end
+
+	return true, cur
+end)
+
+-- ============================================================================
+-- 第 2 组：共享规则表
+-- ============================================================================
+ZS_TEST.register("smoke/队伍常量与 TEAM 表一致", function()
+	local problems = {}
+
+	local human, undead = rawget(_G, "TEAM_HUMAN"), rawget(_G, "TEAM_UNDEAD")
+	if type(human) ~= "number" or type(undead) ~= "number" then
+		return false, string.format("TEAM_HUMAN=%s TEAM_UNDEAD=%s",
+			tostring(human), tostring(undead))
+	end
+
+	if human == undead then
+		problems[#problems + 1] = "TEAM_HUMAN 与 TEAM_UNDEAD 相同"
+	end
+
+	local t = team and team.GetName and team.GetName(human)
+	if type(t) ~= "string" or t == "" then
+		problems[#problems + 1] = "team.GetName(TEAM_HUMAN) 为空"
+	end
+
+	if #problems > 0 then return false, table.concat(problems, " | ") end
+	return true, string.format("HUMAN=%d(%s) UNDEAD=%d", human, tostring(t), undead)
+end)
+
+ZS_TEST.register("smoke/技能树注册表已加载且有技能定义", function()
+	local gm = GAMEMODE
+	if not istable(gm) then return false, "GAMEMODE 缺失" end
+
+	local skills = gm.Skills
+	if not istable(skills) then
+		return false, "GAMEMODE.Skills 不是 table（skillweb 未加载？）"
+	end
+
+	local n = 0
+	for _ in pairs(skills) do n = n + 1 end
+	if n == 0 then return false, "GAMEMODE.Skills 为空" end
+
+	return true, string.format("%d 个技能", n)
+end)
+
+ZS_TEST.register("smoke/僵尸职业表已加载", function()
+	local gm = GAMEMODE
+	if not istable(gm) then return false, "GAMEMODE 缺失" end
+
+	local zc = gm.ZombieClasses
+	if not istable(zc) then
+		return false, "GAMEMODE.ZombieClasses 不是 table（sh_zombieclasses.lua 未加载？）"
+	end
+
+	local n = 0
+	for _ in pairs(zc) do n = n + 1 end
+	if n == 0 then return false, "ZombieClasses 为空" end
+
+	return true, string.format("%d 个僵尸职业", n)
+end)
+
+ZS_TEST.register("smoke/自定义弹药已注册", function()
+	local ok, ammo = pcall(game.GetAmmoTypes)
+	if not ok or not istable(ammo) then
+		-- 老版本 API 可能叫别的名字；不算硬失败
+		return false, "SKIP"
+	end
+
+	local n = 0
+	for _ in pairs(ammo) do n = n + 1 end
+
+	if n == 0 then return false, "没有任何弹药类型" end
+	return true, string.format("%d 种弹药", n)
+end)
+
+-- ============================================================================
+-- 第 3 组：翻译系统
+-- ============================================================================
+ZS_TEST.register("smoke/translate 系统可用（中英双语）", function()
+	local tr = rawget(_G, "translate")
+	if not istable(tr) then return false, "translate 全局缺失" end
+	if type(tr.Get) ~= "function" then return false, "translate.Get 缺失" end
+
+	-- 未知 key 必须安全回落，不能返回 nil（否则界面直接报错）
+	local ok, res = pcall(tr.Get, "zs_test_definitely_missing_key_12345")
+	if not ok then
+		return false, "translate.Get 对未知 key 抛异常: " .. tostring(res)
+	end
+
+	if res == nil then
+		return false, "translate.Get 对未知 key 返回 nil"
+	end
+
+	return true, "未知 key 回落为 " .. tostring(res)
+end)
+
+ZS_TEST.register("smoke/中文字体资源存在", function()
+	-- 验收标准之一：界面中文不能变方块 → 字体文件必须在
+	local candidates = {
+		"resource/fonts/HarmonyOS_Sans_SC_Regular.ttf",
+		"resource/fonts/HarmonyOS_Sans_SC.ttf",
+	}
+
+	local found
+	for _, path in ipairs(candidates) do
+		if file.Exists(path, "GAME") then
+			found = path
+			break
+		end
+	end
+
+	if not found then
+		-- 换一种搜法：列出 fonts 目录看看实际有什么
+		local files = file.Find("resource/fonts/*", "GAME")
+		local list = istable(files) and table.concat(files, ", ") or "目录不可读"
+		return false, "未找到 HarmonyOS 字体；实际内容: " .. list
+	end
+
+	return true, found
+end)
+
+-- ============================================================================
+-- 第 4 组：网络消息表健全性
+-- ============================================================================
+ZS_TEST.register("smoke/NET_MSG 表已被 init.lua 全量注册", function()
+	local msgs = rawget(_G, "NET_MSG")
+	if not istable(msgs) then return false, "NET_MSG 缺失" end
+
+	local problems = {}
+	local checked, skipped = 0, 0
+
+	for key, name in pairs(msgs) do
+		if type(name) == "string" then
+			-- 只抽查 ZS 自己的（zs_ 前缀）；第三方 addon 的字符串不归我们管
+			if name:sub(1, 3) == "zs_" then
+				checked = checked + 1
+				-- 只查注册池，不调用 net.Start：net.Start 不 Send 会留下未发送的消息，
+				-- 后续所有 net.Start 都会报 "already started" 并打印堆栈（实测会卡死套件）。
+				if util.NetworkStringToID(name) == 0 then
+					problems[#problems + 1] = string.format("%s(%s)", tostring(key), name)
+				end
+			else
+				skipped = skipped + 1
+			end
+		end
+	end
+
+	if #problems > 0 then
+		return false, string.format("%d/%d 个 zs_ 消息未注册: %s",
+			#problems, checked, table.concat(problems, " | ", 1, math.min(#problems, 6)))
+	end
+
+	return true, string.format("%d 个 zs_ 消息全部已注册（%d 个非 zs_ 已跳过）", checked, skipped)
+end)
+
+-- ============================================================================
+-- 第 5 组：本次会话改动面 —— skillweb 拆分后的加载链
+-- ============================================================================
+ZS_TEST.register("smoke/skillweb 拆分文件全部生效", function()
+	local gm = GAMEMODE
+	if not istable(gm) then return false, "GAMEMODE 缺失" end
+
+	-- registry.lua 是兼容层，内部按固定顺序 include 这些文件
+	local expected = {
+		"registry_core.lua", "registry_consts.lua", "registry_mods.lua",
+		"skillweb_health.lua", "skillweb_speed.lua", "skillweb_support.lua",
+		"skillweb_building.lua", "skillweb_gun.lua", "skillweb_melee.lua",
+		"skillweb_custom.lua",
+	}
+
+	local FolderName = (gm.FolderName) or "zombiesurvival"
+	local prefix = "gamemodes/" .. FolderName
+	if not file.Exists(prefix .. "/gamemode/skillweb/registry.lua", "LUA") then
+		prefix = FolderName
+	end
+
+	local missing = {}
+	for _, f in ipairs(expected) do
+		if not file.Exists(prefix .. "/gamemode/skillweb/" .. f, "LUA") then
+			missing[#missing + 1] = f
+		end
+	end
+
+	if #missing > 0 then
+		return false, "缺失: " .. table.concat(missing, ", ")
+	end
+
+	if not istable(gm.Skills) then
+		return false, "文件都在，但 GAMEMODE.Skills 未建立（加载顺序问题？）"
+	end
+
+	return true, string.format("%d 个拆分文件齐备", #expected)
+end)
+
+ZS_TEST.register("smoke/武器注册表非空（SWEP 目录已加载）", function()
+	local n = 0
+	local problems = {}
+	local checked = 0
+
+	-- weapons.GetStored 在 server 上可用；抽查 base 类是否就位
+	for _, class in ipairs({ "weapon_zs_base", "weapon_zs_basemelee" }) do
+		checked = checked + 1
+		local ok, swep = pcall(weapons.GetStored, class)
+		if not ok or not istable(swep) then
+			problems[#problems + 1] = class .. " 未注册"
+		end
+	end
+
+	-- 数一下真正注册了多少 SWEP
+	local all = weapons.GetList and weapons.GetList() or nil
+	if istable(all) then
+		for _ in pairs(all) do n = n + 1 end
+	end
+
+	if #problems > 0 then return false, table.concat(problems, " | ") end
+	return true, string.format("基础类 %d 个就位，共注册 %d 个 SWEP", checked, n)
+end)

@@ -14,12 +14,20 @@ EFFECT.LifeTime = 0.2
 EFFECT.LifeTime2 = 0.2
 EFFECT.DieTime = 0
 EFFECT.Color = Color(255, 255, 255)
-EFFECT.Speed = 15000
+EFFECT.Speed = 15000 -- ARC9 默认兜底；实际优先用 effectdata:SetScale（PolyArms 为 5000）
 EFFECT.Size = 1
 
-local head = Material("effects/whiteflare")
-local tracer = Material("arc9/tracer")
-local smoke = Material("effects/fas_smoke_beam")
+-- [防御] 客户端还没下载到材质时，error 材质会被 DrawBeam 画成黑色粗条。
+-- 缺图时退回 vgui/white，至少先能看见轨迹；资源下载齐全后自动恢复原贴图。
+local function safeMat(name, fallback)
+	local m = Material(name)
+	if m and not m:IsError() then return m end
+	return Material(fallback)
+end
+
+local head = safeMat("effects/whiteflare", "vgui/white")
+local tracer = safeMat("arc9/tracer", "vgui/white")
+local smoke = safeMat("effects/fas_smoke_beam", "vgui/white")
 local smoker, smoked = Color(155, 155, 155, 155), Color(155, 155, 155, 0)
 
 function EFFECT:Init(data)
@@ -29,8 +37,13 @@ function EFFECT:Init(data)
 	if not IsValid(wep) then return end
 
 	-- 起点：武器实体优先走基座锚点解析（防御非 Vector 返回），非武器实体
-	-- （引擎可能传玩家）回退引擎传入的枪口点
-	if wep.GetTracerOrigin then
+	-- （引擎可能传玩家）回退引擎传入的枪口点。
+	-- 优先 GetSafeTracerOrigin：它与枪口焰共用同一套合理性守卫，两边拿到
+	-- 同一个锚点；守卫判为不可信时退回 FireBulletsLua 传的 src。
+	if wep.GetSafeTracerOrigin then
+		local o = wep:GetSafeTracerOrigin()
+		if isvector(o) then self.StartPos = o end
+	elseif wep.GetTracerOrigin then
 		local o = wep:GetTracerOrigin()
 		if isvector(o) then self.StartPos = o end
 	end
@@ -50,7 +63,14 @@ function EFFECT:Init(data)
 		self.EndPos = hit
 	end
 
-	self.Speed = wep.TracerSpeed or self.Speed
+	-- ARC9/PolyArms 用 FireBullets 的 effectdata scale 做速度（FireBulletsLua 固定 5000）；
+	-- 没有 scale 时才退回 SWEP.TracerSpeed。
+	local scale = data:GetScale()
+	if scale and scale > 0 then
+		self.Speed = scale
+	else
+		self.Speed = wep.TracerSpeed or self.Speed
+	end
 
 	self.LifeTime = (hit - start):Length() / self.Speed
 	self.StartTime = UnPredictedCurTime()
@@ -84,7 +104,10 @@ function EFFECT:Render()
 	local d2 = (UnPredictedCurTime() - self.StartTime) / self.LifeTime2
 	local startpos = self.StartPos + (d * 0.1 * (self.EndPos - self.StartPos))
 	local endpos = self.StartPos + (d * (self.EndPos - self.StartPos))
-	local size = self.Size * math.Clamp(math.log(EyePos():DistToSqr(endpos) - math.pow(256, 2)), 0, math.huge)
+	-- [临时测试] 原式 log(dist²-256²) 在 256 单位内是 log(负数)=NaN，近距直接不画。
+	-- 这里改成 2*log(max(dist,256))：远距观感基本一致，近距不会变 NaN。
+	local eyeDist = math.sqrt(EyePos():DistToSqr(endpos))
+	local size = self.Size * math.Clamp(2 * math.log(math.max(eyeDist, 256)), 0, math.huge)
 
 	local col = self.Color
 	local col2 = LerpColor(d2, smoker, smoked)
@@ -98,6 +121,7 @@ function EFFECT:Render()
 	render.DrawSprite(endpos, headsize, headsize, col)
 
 	-- 高亮短尾迹 + 渐消烟带（后段随时间淡出）
+	-- ARC9/PolyArms 原式：尾部长度 = Speed/25（5000 时 ≈200 单位）
 	local tail = self.Dir * math.min(self.Speed / 25, 512, (endpos - startpos):Length() - 64)
 	render.SetMaterial(tracer)
 	render.DrawBeam(endpos, endpos - tail, size * 0.75, 1, 0, col)

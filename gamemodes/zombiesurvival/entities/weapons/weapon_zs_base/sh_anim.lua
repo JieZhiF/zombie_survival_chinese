@@ -85,8 +85,16 @@ end
 -- ============================================================================
 -- 动画框架（ARC9 子集移植）
 -- ============================================================================
-
+--[[
 SWEP.Animations = SWEP.Animations or {}
+]]
+SWEP.Animations = {
+	fire = { Activity = ACT_VM_PRIMARYATTACK },
+	-- [升级位] 模型添加 "fire_sights"（或 "fire_iron"）序列并在此声明后，
+	-- 开镜开火自动优先播专用动画，且优先生效于下方 [2/4] 的抑制开关：
+	-- fire_sights = { Source = "fire_sights", Time = 0.06 },
+}
+
 
 -- [兜底层①] idle/fire 恒真：即使模型没有对应资源也允许进入统一流程（ARC9 alwayshave）
 local alwayshave = {
@@ -96,7 +104,7 @@ local alwayshave = {
 
 -- fire 系动画才做引擎序列名直查（见文件头 [框架说明]②）
 local function IsFireFamily(seq)
-    return seq == "fire" or string.sub(seq, 1, 5) == "fire_"
+    return seq == "fire" or string.StartsWith(seq, "fire_")
 end
 
 -- ==== HasAnimation - 动画存在性判定 ====
@@ -360,28 +368,96 @@ local function CacheViewFXAtts(self, vm)
 	self.m_fxShellAtt = (eject and eject > 0) and eject or self.m_fxMuzzleAtt
 end
 
+-- ==== ResolveShellOrigin - 弹壳抛出点（eject 锚点）====
+-- 优先级：QCAs.eject / 模型表 eject（数据锚点）→ 引擎 "eject" 附件 → 枪口。
+-- [为什么需要] CS:S 与 ARC9 枪模普遍没有名为 "eject" 的附件，
+-- 旧路径会静默回退到枪口，弹壳就从枪管口飞出来——位置是错的。
+-- 模型表里已按 24 个 CS:S 枪模实测登记了抛壳窗坐标，这里优先生效。
+-- 返回 pos（Vector）或 nil；无锚点且无附件时由调用方决定是否用枪口兜底。
+local function ResolveShellOrigin(self, owner)
+	if not IsValid(owner) then return nil end
+
+	-- 数据锚点优先
+	if self.GetQCAForFX then
+		local p, _, declared = self:GetQCAForFX("eject", false)
+		if declared and isvector(p) then return p end
+	elseif self.GetQCA then
+		local p, _, declared = self:GetQCA("eject", false)
+		if declared and isvector(p) then return p end
+	end
+
+	-- 引擎命名附件
+	local vm = owner:GetViewModel()
+	if IsValid(vm) then
+		local att = vm:LookupAttachment("eject")
+		if att and att > 0 then
+			local r1, r2 = vm:GetAttachment(att)
+			local p
+			if isvector(r1) then p = r1
+			elseif istable(r1) and isvector(r1.Pos) then p = r1.Pos end
+			if p then return p, att end
+		end
+	end
+
+	return nil
+end
+
+-- 枪口点兜底前推距离（避开主视角近裁剪面）
+local MUZZLE_FALLBACK_FWD = 24
+-- 低于此距离平方的枪口点视为"贴脸"，必须前推：粒子落进主视角近裁剪面后
+-- 会整体不可见（第一人称表现为"开枪没火焰"）
+local MUZZLE_MIN_DIST_SQR = 10 * 10
+-- 与 sh_qca.lua 的 GetSafeTracerOrigin 守卫保持一致：QCA 锚点超出此范围
+-- 同样判为不可信（多半是骨骼缺失的兜底值，坐标为模型原点）
+local MUZZLE_MAX_DIST_SQR = 128 * 128
+
+-- ==== ResolveMuzzlePos - 枪口点解析（服务端广播与视模型兜底共用）====
+-- 解析交给 SWEP:GetSafeTracerOrigin（sh_qca.lua）：它与曳光弹用同一套
+-- 合理性守卫（离眼位过远 / 在身后一律弃用），保证同一次开火的两个特效
+-- 系统拿到同一个锚点。两道兜底：
+--   ① 守卫判为不可信 → 眼位沿视线前推
+--   ② 守卫放行但点贴脸（零点/眼位重合）→ 同样前推，否则落进近裁剪面
+local function ResolveMuzzlePos(self, owner)
+	local eyePos = owner:GetShootPos()
+	local eyeAng = owner:EyeAngles()
+
+	local pos, ang
+	if self.GetSafeTracerOrigin then
+		pos, ang = self:GetSafeTracerOrigin()
+	else
+		pos, ang = self:GetTracerOrigin()
+	end
+
+	-- [相机规避] 贴脸点沿视线前推，与不可信点共用同一兜底形态
+	if not isvector(pos) or pos:DistToSqr(eyePos) < MUZZLE_MIN_DIST_SQR then
+		return eyePos + eyeAng:Forward() * MUZZLE_FALLBACK_FWD, eyeAng
+	end
+
+	return pos, ang or eyeAng
+end
+
 -- ==== SpawnMuzzleFX - 框架开火的统一枪口焰生成 ====
 -- 序列内嵌的引擎枪口焰事件（5001~5003）被 sh_shoot 的 FireAnimationEvent
 -- 屏蔽后，由本方法在每次框架开火时替代生成 zs_muzzleflash。
 -- 仅客户端本视角生成（IsFirstTimePredicted 防预测回放重复）
 function SWEP:SpawnMuzzleFX()
 	if not IsFirstTimePredicted() then return end
+
+	-- [自检] 逐发打印原版/ARC9 路径与资源状态（cl_muzzlefx_debug.lua；zs_muzzlefx_debug 0 可关）
+	if CLIENT and ZSMuzzleFXDebug then
+		ZSMuzzleFXDebug.OnSpawnMuzzleFX(self)
+	end
+
 	if self.MuzzleFlashEffect == false then return end
 
 	local owner = self:GetOwner()
 	if not IsValid(owner) then return end
 
 	-- [服务器广播] 纯世界坐标枪口焰：覆盖远端观察者与本地第三人称视角。
-	-- 不锚定武器实体附件——本地玩家第一人称下其世界模型骨骼可能未更新，
-	-- 附件解析会得到陈旧/零点位置导致特效消失；GetTracerOrigin 恒有兜底
+	-- 位置经 ResolveMuzzlePos 守卫：世界模型附件离眼位过远或在身后时弃用，
+	-- 退回眼位前推点——这是第三人称火焰不再偏移的关键
 	if SERVER then
-		local pos, ang = self:GetTracerOrigin()
-		pos = pos or owner:GetShootPos()
-		ang = ang or owner:EyeAngles()
-		-- [相机规避] 兜底位置（眼位）会落进近平面导致不可见，沿视线前推
-		if pos:DistToSqr(owner:GetShootPos()) < 100 then
-			pos = pos + ang:Forward() * 24
-		end
+		local pos, ang = ResolveMuzzlePos(self, owner)
 		local ed = EffectData()
 		ed:SetEntity(self) -- [身份标识] 仅供特效端去重判定归属，位置以 Origin 为准
 		ed:SetOrigin(pos)
@@ -407,17 +483,39 @@ function SWEP:SpawnMuzzleFX()
 	ed:SetEntity(vm)
 	ed:SetScale(1)
 
-	-- 模型连一个附件都没有的极端情况：退化为位置直传（曳光锚点同源；
-	-- 兜底点贴近眼位时沿视线前推——与服务器广播分支的相机规避同款，
-	-- 防止特效落进主视角近裁剪面整体不可见）
-	if not self.m_fxMuzzleAtt or self.m_fxMuzzleAtt <= 0
-		or not vm:GetAttachment(self.m_fxMuzzleAtt) then
-		local pos, ang = self:GetTracerOrigin()
-		pos = pos or owner:GetShootPos()
-		ang = ang or owner:EyeAngles()
-		if pos:DistToSqr(owner:GetShootPos()) < 100 then
-			pos = pos + ang:Forward() * 24
+	-- [QCA 优先] 武器声明 QCAs.muzzle 时，第一人称枪口焰也改走数据锚点：
+	-- 锚点换算到视模型系（wm=false），位置/朝向由作者控制，同时决定动态光位置。
+	-- 特效端以世界坐标一次性生成（不走附件），因此模型没有 muzzle 附件也能
+	-- 精确对齐；未声明 QCA 时维持原行为：挂 QC 附件（PATTACH_POINT_FOLLOW）
+	-- 必须看 declared：GetQCA 在骨骼缺失时会回退模型根坐标，若只看返回值非空，
+	-- 每一把没声明 QCA 的枪都会误入 QCA 路径、枪口焰跑到枪根
+	local qpos, qang, qdeclared
+	if self.GetQCAForFX then
+		-- FX 版本会按 ViewModelFlip 修正 roll（镜像视模型下特效翻滚角才对）
+		qpos, qang, qdeclared = self:GetQCAForFX("muzzle", false)
+	elseif self.GetQCA then
+		qpos, qang, qdeclared = self:GetQCA("muzzle", false)
+	end
+
+	-- 方向守卫：锚点若落在眼位后方（多半是兜底值或朝向填反），同样不可信
+	if qdeclared and isvector(qpos) then
+		local eyePos = owner:GetShootPos()
+		if qpos:DistToSqr(eyePos) > MUZZLE_MAX_DIST_SQR
+			or (qpos - eyePos):Dot(owner:EyeAngles():Forward()) < 0 then
+			qdeclared = false
 		end
+	end
+
+	if qdeclared and isvector(qpos) then
+		ed:SetOrigin(qpos)
+		ed:SetAngles(qang or owner:EyeAngles())
+		ed:SetAttachment(0) -- 明确告知特效端：位置以 Origin 为准，不走附件
+	elseif not self.m_fxMuzzleAtt or self.m_fxMuzzleAtt <= 0
+		or not vm:GetAttachment(self.m_fxMuzzleAtt) then
+		-- 模型连一个附件都没有的极端情况：退化为位置直传（曳光锚点同源；
+		-- 兜底点贴近眼位时沿视线前推——与服务器广播分支的相机规避同款，
+		-- 防止特效落进主视角近裁剪面整体不可见）
+		local pos, ang = ResolveMuzzlePos(self, owner)
 		ed:SetOrigin(pos)
 		ed:SetAngles(ang)
 	else
@@ -439,11 +537,22 @@ function SWEP:SpawnSuppressedFireFX()
 
 	CacheViewFXAtts(self, vm)
 
-	if not self.m_fxShellAtt or self.m_fxShellAtt <= 0 then return end
-
 	local sed = EffectData()
 	sed:SetEntity(vm)
-	sed:SetAttachment(self.m_fxShellAtt)
+
+	-- [eject 锚点优先] 有数据锚点或命名附件时按真实抛壳窗生成；
+	-- 两者都没有才退回旧的枪口附件（位置不理想，但至少可见）
+	local shellPos, shellAtt = ResolveShellOrigin(self, owner)
+	if shellPos then
+		sed:SetOrigin(shellPos)
+	elseif shellAtt and shellAtt > 0 then
+		sed:SetAttachment(shellAtt)
+	elseif self.m_fxShellAtt and self.m_fxShellAtt > 0 then
+		sed:SetAttachment(self.m_fxShellAtt)
+	else
+		return
+	end
+
 	util.Effect("ShellEject", sed)
 end
 

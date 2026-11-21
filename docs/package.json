@@ -1,0 +1,15 @@
+{
+  "name": "zs-dev-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview",
+    "filemap": "node scripts/gen-filemap.mjs"
+  },
+  "devDependencies": {
+    "mermaid": "^12.2.0",
+    "vitepress": "^1.6.4"
+  }
+}

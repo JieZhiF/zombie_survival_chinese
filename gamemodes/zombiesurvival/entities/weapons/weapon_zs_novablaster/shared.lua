@@ -23,7 +23,7 @@ SWEP.UseHands = true
 -- 不使用 CS 风格枪口闪光
 SWEP.CSMuzzleFlashes = false
 
--- 左键开火：单发伤害 46、每次 1 发、0.65 秒射击间隔
+-- 左键开火：单发伤害 92、每次 1 发、0.65 秒射击间隔
 SWEP.Primary.Sound = Sound("Weapon_357.Single")
 SWEP.Primary.Delay = 0.65
 SWEP.Primary.Damage = 92

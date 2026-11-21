@@ -53,13 +53,6 @@ function ENT:OnRemove()
 	util.Effect("hit_tithonus", effectdata)
 end
 
--- ==== PhysicsCollide - 物理碰撞回调：记录碰撞数据待 Think 处理 ====
-function ENT:PhysicsCollide(data, phys)
-	if self.HitData then return end
-	self.HitData = data
-	self:NextThink(CurTime())
-end
-
 -- ==== Think - 每帧结算：射线命中僵尸则造成伤害，物理碰撞则直接移除 ====
 function ENT:Think()
 	local owner = self:GetOwner()
@@ -77,9 +70,9 @@ function ENT:Think()
 		end
 		-- 对命中目标造成 77 点投射物伤害
 		self:DealProjectileTraceDamage(self.ProjDamage or 77, tr, owner)
-		-- 命中玩家时额外施加 5.5 点腿部伤害与脉冲减速
+		-- 命中玩家时额外施加 5.5 点腿部伤害与脉冲减速（伤害来源与上一行保持同一套归因）
 		if tr.Entity:IsPlayer() then
-			tr.Entity:AddLegDamageExt(5.5, owner, source, SLOWTYPE_PULSE)
+			tr.Entity:AddLegDamageExt(5.5, owner, self:ProjectileDamageSource(), SLOWTYPE_PULSE)
 		end
 		-- 结算结束，清除得分倍率
 		if self.PointsMultiplier then

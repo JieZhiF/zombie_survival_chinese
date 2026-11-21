@@ -144,9 +144,9 @@ function SWEP:SecondaryAttack()
 
     self.IdleAnimation = CurTime() + self:SequenceDuration()
 
-    -- 设置 140 秒冷却时间
+    -- 设置 75 秒冷却时间
     self.NextOverheat = CurTime() + 75
 
-    -- 设置 180 秒内伤害降低
+    -- 设置 60 秒内伤害降低（降为 50%）
     self.WeakenUntil = CurTime() + 60
 end

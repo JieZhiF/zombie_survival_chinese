@@ -67,7 +67,12 @@ SWEP.VElements = {
 	["body+"] = { type = "Model", model = "models/props_c17/oildrum001.mdl", bone = "v_weapon.MP5_Parent", rel = "body", pos = Vector(0, -1.275, -12.216), angle = Angle(0, 0, 0), size = Vector(0.039, 0.043, 0.361), color = Color(123, 123, 123, 255), surpresslightning = false, material = "silly/sillymaterialfix", skin = 0, bodygroup = {} },
 	["scope"] = { type = "Model", model = "models/hunter/tubes/tube1x1x1.mdl", bone = "v_weapon.MP5_Parent", rel = "scope thing", pos = Vector(0, -1.614, -1.558), angle = Angle(0, 0, 0), size = Vector(0.027, 0.027, 0.067), color = Color(123, 123, 123, 255), surpresslightning = false, material = "silly/sillymaterialfix", skin = 0, bodygroup = {} },
 	["barrel+"] = { type = "Model", model = "models/props_borealis/bluebarrel001.mdl", bone = "v_weapon.MP5_Parent", rel = "body", pos = Vector(0, -0.482, -20.553), angle = Angle(0, 0, 0), size = Vector(0.059, 0.059, 0.207), color = Color(85, 85, 85, 255), surpresslightning = false, material = "silly/sillymaterialfix", skin = 0, bodygroup = {} },
-	["scope quad screen display"] = { type = "Quad", bone = "ValveBiped.Bip01_Spine4", rel = "scope quad", pos = Vector(0.564, 0.264, -0.151), angle = Angle(0, 90, 90), size = 0.025, draw_func = nil},
+	["scope quad screen display"] = { type = "Quad", bone = "ValveBiped.Bip01_Spine4", rel = "scope quad", pos = Vector(0.564, 0.264, -0.151), angle = Angle(0, 90, 90), size = 0.025,
+		-- [挂件回调一次声明] 弹药数绘制（旧版在 Think 里每帧重写本回调，已收敛为声明；
+		-- cl_model 以武器实例为参调用 draw_func(self)，闭包不捕获实例即可一次声明）
+		draw_func = function(wep)
+			draw.SimpleText(wep:Clip1(), "DefaultFont", 0, 0, Color(127,255,0,255), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+		end},
 	["scope quad"] = { type = "Model", model = "models/props_lab/reciever01c.mdl", bone = "v_weapon.MP5_Parent", rel = "scope", pos = Vector(0, -0.801, 2.617), angle = Angle(90, -90, 0), size = Vector(0.094, 0.094, 0.094), color = Color(123, 123, 123, 255), surpresslightning = false, material = "", skin = 0, bodygroup = {} },
 	["ironsight dots+"] = { type = "Model", model = "models/dav0r/hoverball.mdl", bone = "v_weapon.MP5_Parent", rel = "ironsight++", pos = Vector(-0.327, 1.001, 0), angle = Angle(0, 0, 0), size = Vector(0.016, 0.016, 0.016), color = Color(255, 255, 255, 255), surpresslightning = true, material = "models/debug/debugwhite", skin = 0, bodygroup = {} },
 	["scope thing++"] = { type = "Model", model = "models/hunter/blocks/cube025x025x025.mdl", bone = "v_weapon.MP5_Parent", rel = "body", pos = Vector(0, -2.724, -1.596), angle = Angle(0, 0, 0), size = Vector(0.025, 0.025, 0.025), color = Color(255, 255, 255, 255), surpresslightning = false, material = "silly/sillymaterialfix", skin = 0, bodygroup = {} },
@@ -162,14 +167,8 @@ SWEP.IronSights = {
 	Ang = Angle(0, 0, 0),
 }
 
-function SWEP:Think()
-	self.BaseClass.Think(self)
-	if CLIENT then
-		self.VElements["scope quad screen display"].draw_func = function( weapon )
-		draw.SimpleText(self.Weapon:Clip1(), "DefaultFont", 0, 0, Color(127,255,0,255), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
-		end
-	end
-end
+-- （镜面弹药数回调已一次声明进上方 VElements 条目；旧版 Think 每帧重写已删除，
+-- Think 链由基座统一驱动）
 
 GAMEMODE:AttachWeaponModifier(SWEP, WEAPON_MODIFIER_RELOAD_SPEED, 0.1)
 GAMEMODE:AddNewRemantleBranch(SWEP, 1, ""..translate.Get("weapon_zs_smg_r1"), ""..translate.Get("weapon_zs_smg_r1_description"), function(wept)

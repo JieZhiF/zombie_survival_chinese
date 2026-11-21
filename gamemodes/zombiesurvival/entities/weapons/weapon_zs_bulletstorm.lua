@@ -93,23 +93,25 @@ SWEP.IronSights = {
 -- 附加武器强化修改器：换弹速度 +0.1
 GAMEMODE:AttachWeaponModifier(SWEP, WEAPON_MODIFIER_RELOAD_SPEED, 0.1)
 
--- ==== PrimaryAttack - 开火（机瞄时为"弹幕模式"） ====
-function SWEP:PrimaryAttack()
-	if not self:CanPrimaryAttack() then return end
-	-- 是否处于机瞄状态
-	local ironsights = self:GetIronsights()
-
+-- ============================================================================
+-- [pipeline 声明 · sh_pipeline.lua 契约] 弹幕模式（旧 PrimaryAttack 覆写已收敛）：
+-- 机瞄时射速降低 25%（延迟 ×1.3333），单发伤害降至 2/3、弹丸数翻倍；
+-- 开火成本走旧语义 TakeAmmo（未声明 FireCost）
+-- ============================================================================
+SWEP.FireRate = function(self)
 	-- 机瞄时射速降低 25%（延迟 x1.3333），换取双倍弹丸
-	self:SetNextPrimaryFire(CurTime() + self:GetFireDelay() * (ironsights and 1.3333 or 1))
-
-	-- 播放开火音效并消耗弹药
-	self:EmitFireSound()
-	self:TakeAmmo()
-	-- 机瞄时：单发伤害降至 2/3、弹丸数翻倍（弹幕扫射）
-	self:ShootBullets(self.Primary.Damage * (ironsights and 0.6666 or 1), self.Primary.NumShots * (ironsights and 2 or 1), self:GetCone())
-	-- 记录开火动画时长，到时播放待机动画
-	self.IdleAnimation = CurTime() + self:SequenceDuration()
+	return self:GetIronsights() and 1.3333 or 1
 end
+
+SWEP.FirePayload = function(self)
+	-- 机瞄时：单发伤害降至 2/3、弹丸数翻倍（弹幕扫射）
+	local ironsights = self:GetIronsights()
+	return self.Primary.Damage * (ironsights and 0.6666 or 1),
+		self.Primary.NumShots * (ironsights and 2 or 1),
+		self:GetCone()
+end
+
+SWEP.AutoReloadOnEmpty = false -- 空仓走空枪音冷却（保持旧覆写行为）
 
 -- ==== SetIronsights - 切换机瞄（带音效反馈） ====
 function SWEP:SetIronsights(b)

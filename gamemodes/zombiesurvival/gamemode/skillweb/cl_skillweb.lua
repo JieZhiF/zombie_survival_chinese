@@ -1409,7 +1409,7 @@ function PANEL:Paint(w, h)
 			self.SkillName:SetText(skill.Name)
 			self.SkillName:SizeToContents()
 
-			desc = string.Explode("\n", skill.Description)
+			desc = string.Split(skill.Description, "\n")
 			local txt, colid
 			for i=1, 5 do
 				txt = desc[i] or " "

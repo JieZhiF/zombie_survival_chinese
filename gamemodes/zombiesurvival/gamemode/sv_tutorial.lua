@@ -6,7 +6,7 @@
 
 GM.TutorialFolder = "zstutorial"
 
-util.AddNetworkString("zs_tutorial_done")
+util.AddNetworkString(NET_MSG.TUTORIAL_DONE)
 
 -- ============================================================================
 -- 获取玩家教程数据文件路径

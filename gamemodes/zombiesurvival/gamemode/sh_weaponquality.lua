@@ -17,32 +17,43 @@ GM.WeaponQualityModifiers = {}
 -- ============================================================================
 -- 全局数组: weapon qualities (品质等级定义)
 -- 定义三个品质等级: 坚固 (Sturdy), 磨练 (Honed), 完美 (Perfected)
--- 每个条目: {品质名称, 基础伤害乘数, 分支品质修饰词}
--- 索引 1 = 1级 (Sturdy), 索引 2 = 2级 (Honed), 索引 3 = 3级 (Perfected)
+-- 每个条目为命名字段表: Name=品质名称, DamageMult=基础伤害乘数, BranchSuffix=分支品质修饰词
+-- （命名字段是唯一形态：历史位置镜像 [1]/[2]/[3] 已随 module 外读点迁移命名访问一并退役）
+-- 数组索引 1 = 1级 (Sturdy), 索引 2 = 2级 (Honed), 索引 3 = 3级 (Perfected)
 -- ============================================================================
 GM.WeaponQualities = {
     -- 品质等级1: 坚固 - 1.09x 基础伤害, 修饰词为"调校"
-    {translate.Get("weapon_quality_sturdy"), 1.09, translate.Get("weapon_quality_tuned")},
+    {Name = translate.Get("weapon_quality_sturdy"), DamageMult = 1.09, BranchSuffix = translate.Get("weapon_quality_tuned")},
     -- 品质等级2: 磨练 - 1.19x 基础伤害, 修饰词为"改装"
-    {translate.Get("weapon_quality_honed"), 1.19, translate.Get("weapon_quality_modified")},
+    {Name = translate.Get("weapon_quality_honed"), DamageMult = 1.19, BranchSuffix = translate.Get("weapon_quality_modified")},
     -- 品质等级3: 完美 - 1.35x 基础伤害, 修饰词为"改造"
-    {translate.Get("weapon_quality_perfected"), 1.35, translate.Get("weapon_quality_reformed")}
+    {Name = translate.Get("weapon_quality_perfected"), DamageMult = 1.35, BranchSuffix = translate.Get("weapon_quality_reformed")}
 }
 
 -- ============================================================================
 -- 全局数组: weapon quality colors (品质颜色定义)
 -- 用于品质武器的 UI 显示和击杀图标着色
--- 每个条目: {主颜色(用于UI), 击杀图标颜色}
--- 索引对应品质等级 1, 2, 3
+-- 每个条目为命名字段表: Main=UI 主颜色, Killicon=击杀图标颜色
+-- （命名字段是唯一形态：历史位置镜像 [1]/[2] 已随 module 外读点迁移命名访问一并退役）
+-- 数组索引对应品质等级 1, 2, 3
 -- ============================================================================
 GM.WeaponQualityColors = {
     -- 品质1: 淡黄色 / 黄绿色
-    {Color(235, 235, 115), Color(172, 219, 105)},
+    {Main = Color(235, 235, 115), Killicon = Color(172, 219, 105)},
     -- 品质2: 深蓝色 / 青蓝色
-    {Color(50, 90, 175), Color(35, 110, 145)},
+    {Main = Color(50, 90, 175), Killicon = Color(35, 110, 145)},
     -- 品质3: 紫色 / 红色
-    {Color(160, 95, 235), Color(252, 100, 100)}
+    {Main = Color(160, 95, 235), Killicon = Color(252, 100, 100)}
 }
+
+-- ============================================================================
+-- GM:GetBranchQualityName(branch, tier)
+-- 功能: 命名读取分支自定义品质名（原裸索引 branch.NewNames[tier] 的唯一取值点）
+-- 说明: NewNames 是武器文件声明的每档名字表（schema 归武器组），此处只做命名化收口
+-- ============================================================================
+function GM:GetBranchQualityName(branch, tier)
+    return branch and branch.NewNames and branch.NewNames[tier] or nil
+end
 
 -- ============================================================================
 -- 修饰器 ID 常量
@@ -302,6 +313,21 @@ local function ApplyWeaponModifier(modinfo, wept, datatab, remantledescs, i)
 end
 
 -- ============================================================================
+-- GM:GetBranchKilliconColor(qualitytier, branchno)
+-- 命名取色（魔法索引清理）：历史槽位映射「b and b+1 or 1」原样收口为命名方法——
+-- 无分支（b=nil）或 b=0 → Main 色；b=1 → Killicon 色；b≥2 → 越界 nil
+-- （分支号 ≥2 取越界位得 nil、击杀图标保持原色是旧实现既有表现，此处原样保留，勿"修复"；
+--   暴露为 GM 方法是为了让纯测（pure/12_quality_naming.lua）直接锁定该语义）
+-- ============================================================================
+function GM:GetBranchKilliconColor(qualitytier, branchno)
+    local row = self.WeaponQualityColors[qualitytier]
+    if not row then return nil end
+
+    local slot = branchno and branchno + 1 or 1
+    return slot == 1 and row.Main or slot == 2 and row.Killicon or nil
+end
+
+-- ============================================================================
 -- 内部函数: CreateQualityKillicon(oldc, newc, i, b, cols)
 -- 功能: 为品质武器创建带有颜色的击杀图标
 -- 参数:
@@ -322,9 +348,8 @@ local function CreateQualityKillicon(oldc, newc, i, b, cols)
         -- 复制原始图标表
         local nkitbl = table.Copy(kitbl)
         -- 替换颜色为品质等级对应的颜色:
-        -- 优先使用分支自定义颜色 cols, 否则使用全局 GM.WeaponQualityColors
-        -- 分支颜色索引: b 存在时使用 b+1, 否则使用 1 (主颜色)
-        nkitbl[#kitbl] = cols and cols[i] or GAMEMODE.WeaponQualityColors[i][b and b+1 or 1]
+        -- 优先使用分支自定义颜色 cols, 否则使用全局 GM.WeaponQualityColors（命名取色）
+        nkitbl[#kitbl] = cols and cols[i] or GAMEMODE:GetBranchKilliconColor(i, b)
         -- 用新颜色注册品质武器的击杀图标
         kifunc(newc, unpack(nkitbl))
     end
@@ -370,7 +395,7 @@ function GM:CreateWeaponOfQuality(i, orig, quality, classname, branch)
 
     -- 修改武器显示名称: 前缀为品质名 + 分支名 + 原始武器名
     if wept.PrintName then
-        wept.PrintName = (branch and branch.NewNames and branch.NewNames[i] or branch and quality[3] or quality[1]).." "..(branch and branch.PrintName or wept.PrintName)
+        wept.PrintName = (self:GetBranchQualityName(branch, i) or branch and quality.BranchSuffix or quality.Name).." "..(branch and branch.PrintName or wept.PrintName)
     end
 
     -- ================================================================
@@ -385,15 +410,15 @@ function GM:CreateWeaponOfQuality(i, orig, quality, classname, branch)
         -- 武器没有自定义主要修饰器, 使用默认的伤害乘数系统
         -- 应用品质伤害乘数到 Primary.Damage
         if wept.Primary and wept.Primary.Damage then
-            wept.Primary.Damage = wept.Primary.Damage * quality[2]
+            wept.Primary.Damage = wept.Primary.Damage * quality.DamageMult
         end
         -- 应用品质伤害乘数到 MeleeDamage (近战伤害)
         if wept.MeleeDamage then
-            wept.MeleeDamage = wept.MeleeDamage * quality[2]
+            wept.MeleeDamage = wept.MeleeDamage * quality.DamageMult
         end
 
         -- 生成伤害加成的描述文本
-        table.insert(remantledescs, "+" .. ((quality[2]-1) * 100) .. "% " .. "Damage")
+        table.insert(remantledescs, "+" .. ((quality.DamageMult-1) * 100) .. "% " .. "Damage")
     end
 
     -- ================================================================
@@ -469,7 +494,7 @@ function GM:CreateWeaponOfQuality(i, orig, quality, classname, branch)
 
             -- 如果部署物在 DeployableInfo 表中有记录, 添加品质版本的信息
             if self.DeployableInfo[wept.DeployClass] then
-                self:AddDeployableInfo(newcl, quality[1].." "..self.DeployableInfo[wept.DeployClass].Name, "")
+                self:AddDeployableInfo(newcl, quality.Name.." "..self.DeployableInfo[wept.DeployClass].Name, "")
             end
         end)
 
@@ -661,4 +686,16 @@ end
 function GM:PointsToScrap(points)
     -- 点数 / (70/32) 等价于点数 * 32/70
     return points / (70 / 32)
+end
+
+-- ============================================================================
+-- GM:ScrapToPoints(scrap)
+-- 功能: GM:PointsToScrap 的逆运算 — 将废料 (Scrap) 数量换算为等值点数 (Points)
+-- 参数:
+--   scrap - 要换算的废料数量
+-- 返回值: 换算后的点数 (调用方按需向上取整)
+-- 换算率: 32 废料 = 70 点数, 即每废料 = 70/32 点数
+-- ============================================================================
+function GM:ScrapToPoints(scrap)
+    return scrap * (70 / 32)
 end

@@ -77,7 +77,7 @@ SWEP.IronSights = {
 -- 强化词条：换弹速度 +0.1 / 爆头倍率 +0.07
 GAMEMODE:AttachWeaponModifier(SWEP, WEAPON_MODIFIER_RELOAD_SPEED, 0.1, 1)
 GAMEMODE:AttachWeaponModifier(SWEP, WEAPON_MODIFIER_HEADSHOT_MULTI, 0.07)
--- 强化分支（成长武器）：扩散增大、换弹变慢、爆头倍率降低，但伤害随波次增长（每 15 波翻倍）
+-- 强化分支（成长武器）：扩散增大、换弹变慢、爆头倍率降低，但伤害随波次线性增长（每 15 波 +100%）
 GAMEMODE:AddNewRemantleBranch(SWEP, 1, ""..translate.Get("weapon_zs_eraser_r1"), ""..translate.Get("weapon_zs_eraser_r1_description"), function(wept)
 	wept.ConeMax = wept.ConeMax * 1.7
 	wept.ConeMin = wept.ConeMin * 2.1

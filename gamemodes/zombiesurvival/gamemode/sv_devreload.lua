@@ -9,7 +9,7 @@ if SERVER then
 
 	local vguiDir = "gamemodes/zombiesurvival/gamemode/vgui"
 	local ExtraFiles = {
-		"gamemodes/zombiesurvival/gamemode/cl_fontdlc.lua",
+		"gamemodes/zombiesurvival/gamemode/cl_font.lua",
 		"gamemodes/zombiesurvival/gamemode/cl_options.lua",
 	}
 
@@ -62,8 +62,8 @@ if SERVER then
 					-- 购买/查看器菜单开着时重建以应用新样式
 					BroadcastLua("if pWorth and pWorth:IsValid() then MakepWorth() end")
 					-- 字体定义文件重载后需重新应用字体
-					if path:EndsWith("cl_fontdlc.lua") then
-						BroadcastLua("ZSFontDLC.Initialize()")
+					if path:EndsWith("cl_font.lua") then
+						BroadcastLua("ZSFont.Initialize()")
 					end
 
 					print("[ZSDevReload] 已热重载 " .. path)

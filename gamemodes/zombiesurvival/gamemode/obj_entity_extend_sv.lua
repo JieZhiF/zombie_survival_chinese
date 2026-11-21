@@ -61,7 +61,9 @@ function meta:HealPlayer(pl, amount, pointmul, nobymsg, poisononly)
 	local poison = pl:GetPoisonDamage()
 	local bleed = pl:GetBleedDamage()
 
-	local healrec = (pl.HealingReceived or 1) - (pl:GetPhantomHealth() > 0.5 and 0.5 or 0) - (pl:GetStatus("sickness") and 0.5 or 0)
+	-- 幽灵血过半（超过最大生命 50%）才把治疗倍率 -0.5；与 weapon_zs_basefood 的进食回复同一口径
+	local phantomhalf = pl:GetMaxHealth() * 0.5
+	local healrec = (pl.HealingReceived or 1) - (pl:GetPhantomHealth() > phantomhalf and 0.5 or 0) - (pl:GetStatus("sickness") and 0.5 or 0)
 	local healmul = self.MedicHealMul or 1
 	local multiplier = healmul + healrec - 1
 	local regamount = healmul * amount
@@ -301,7 +303,7 @@ end
 -- value格式：实体名,输入,参数,延迟,重复次数
 function meta:AddOnOutput(key, value)
 	self[key] = self[key] or {}
-	local tab = string.Explode(",", value)
+	local tab = string.Split(value, ",")
 	table.insert(self[key], {entityname=tab[1], input=tab[2], args=tab[3], delay=tab[4], reps=tab[5]})
 end
 
@@ -468,7 +470,7 @@ end
 -- 用于追踪func_physbox的攻击者，以便正确归因伤害
 meta.OldSetPhysicsAttacker = meta.SetPhysicsAttacker
 function meta:SetPhysicsAttacker(ent)
-	if string.sub(self:GetClass(), 1, 12) == "func_physbox" and ent:IsValid() then
+	if string.StartsWith(self:GetClass(), "func_physbox") and ent:IsValid() then
 		self.PBAttacker = ent
 		self.NPBAttacker = CurTime() + 5
 	end

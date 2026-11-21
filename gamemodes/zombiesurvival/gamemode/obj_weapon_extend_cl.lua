@@ -28,9 +28,13 @@ local meta = FindMetaTable("Weapon")
 function meta:DrawWeaponCrosshair()
 	-- 检查控制台变量 crosshair 是否启用（值为 1）
 	if GetConVar("crosshair"):GetInt() ~= 1 then return end
-	-- 绘制十字准星线条
+	-- CS2 风格准星：样式/长度/间隙/粗细/描边/颜色/动态参数全部来自武器设置
+	if ZSCrosshair and ZSCrosshair.Draw then
+		ZSCrosshair.Draw(self)
+		return
+	end
+	-- 回退：旧版十字 + 中心点（cl_crosshair.lua 未装载时）
 	self:DrawCrosshairCross()
-	-- 绘制准星中心点
 	self:DrawCrosshairDot()
 end
 
@@ -64,6 +68,7 @@ local matGrad = Material("vgui/white")
 local function DrawLine(x, y, rot, alphamul)
 	alphamul = alphamul or 1
 	-- 获取准星线条粗细配置
+	local scale = BetterScreenScale()
 	local thickness = GAMEMODE.CrosshairThickness
 
 	-- 计算实际旋转角度（从默认朝上方向旋转）
@@ -72,10 +77,10 @@ local function DrawLine(x, y, rot, alphamul)
 	surface.SetMaterial(matGrad)
 	-- 先绘制黑色描边层（外圈）
 	surface.SetDrawColor(0, 0, 0, GAMEMODE.CrosshairColor.a * alphamul)
-	surface.DrawTexturedRectRotated(x, y, 14, math.max(4 * thickness, 2 + 2 * thickness), rot)
+	surface.DrawTexturedRectRotated(x, y, 14 * scale, math.max(4 * thickness, 2 + 2 * thickness) * scale, rot)
 	-- 再绘制主要颜色层（内圈）
 	surface.SetDrawColor(ColorAlpha(GAMEMODE.CrosshairColor, GAMEMODE.CrosshairColor.a * alphamul))
-	surface.DrawTexturedRectRotated(x, y, 12, 2 * thickness, rot)
+	surface.DrawTexturedRectRotated(x, y, 12 * scale, 2 * thickness * scale, rot)
 end
 
 -- ============================================================
@@ -128,8 +133,9 @@ function meta:DrawAnimatedRingCrosshair()
 
 	-- 应用整体缩放比例
 	local overall_scale = self.Crosshair_OverallScale or 1.0
-	-- 最终尺寸 = 基础尺寸 * 整体缩放 * 动态缩放（限制在 32~64 像素）
-	local final_size = math.Clamp(self.Crosshair_Size * overall_scale * dynamicScale, 32, 64)
+	-- 最终尺寸 = 基础尺寸 * 整体缩放 * 动态缩放（限制在 1080p 下的 32~64 像素，再按屏幕等比缩放）
+	local scale = BetterScreenScale()
+	local final_size = math.Clamp(self.Crosshair_Size * overall_scale * dynamicScale, 32, 64) * scale
 	local final_gap = self.SmoothedCrosshairGap * overall_scale * 0.8
 
 	-- === 绘制环形准星 ===
@@ -213,30 +219,23 @@ end
 -- 当越肩视角被阻挡时，额外显示红色圆圈提示
 -- ============================================================
 function meta:DrawCrosshairDot()
-	-- 获取屏幕中心坐标
-	local x = ScrW() * 0.5
-	local y = ScrH() * 0.5
-	-- 获取准星线条粗细
-	local thickness = GAMEMODE.CrosshairThickness
-	-- 计算中心点尺寸
-	local size = 5 * thickness
-	local hsize = size / 2
-	-- 机瞄过渡期间同步淡出
-	local ply = MySelf and MySelf:IsValid() and MySelf or LocalPlayer()
+	-- CS2 风格中心点（尺寸 = 线条粗细，颜色/描边走武器设置）
+	if ZSCrosshair and ZSCrosshair.DrawDot then
+		ZSCrosshair.DrawDot(self)
+	end
+
+	-- 越肩视角被阻挡时，额外显示红色提示圆圈（ZS 专有提示，不属于 CS2 准星）
+	if not GAMEMODE.LastOTSBlocked then return end
+
+	local ply = MySelf
+	if not IsValid(ply) or ply:Team() ~= TEAM_HUMAN or not GAMEMODE:UseOverTheShoulder() then return end
+
 	local alphamul = GetCrosshairAlphaMul(IsValid(ply) and ply:GetActiveWeapon() or NULL)
 	if alphamul <= 0.01 then return end
 
-	-- 绘制中心点（主要颜色）
-	surface.SetDrawColor(ColorAlpha(GAMEMODE.CrosshairColor2, GAMEMODE.CrosshairColor2.a * alphamul))
-	surface.DrawRect(x - hsize, y - hsize, size, size)
-	-- 绘制中心点黑色描边
-	surface.SetDrawColor(0, 0, 0, GAMEMODE.CrosshairColor2.a * alphamul)
-	surface.DrawOutlinedRect(x - hsize, y - hsize, size, size)
-
-	-- 处理越肩视角被阻挡的情况，显示红色提示圆圈
-	if GAMEMODE.LastOTSBlocked and MySelf:Team() == TEAM_HUMAN and GAMEMODE:UseOverTheShoulder() then
-		GAMEMODE:DrawCircle(x, y, 8, ColorAlpha(COLOR_RED, 255 * alphamul))
-	end
+	local scale = BetterScreenScale()
+	local x, y = math.Round(ScrW() * 0.5), math.Round(ScrH() * 0.5)
+	GAMEMODE:DrawCircle(x, y, 8 * scale, ColorAlpha(COLOR_RED, 255 * alphamul))
 end
 
 -- ============================================================
@@ -272,14 +271,22 @@ function meta:DrawRegularScope()
 	-- 纯黑不透明、极细线宽（随分辨率轻度缩放且保持奇数像素保证中心锐利），
 	-- 横竖两线直接贯穿到屏幕边缘——超出圆面的部分与黑边融为一体
 	local x, y = scrw / 2, scrh / 2
-	local line_thickness = math.max(1, math.floor(scrh / 1080))
-	if line_thickness % 2 == 0 then line_thickness = line_thickness + 1 end
+	-- [CS2 狙击镜线宽] zs_xh_sniper_width：像素值，按准星基准高度缩放；0 = 不画准星线
+	local widthcv = GetConVar("zs_xh_sniper_width")
+	local width = widthcv and widthcv:GetFloat() or 1
+	local refcv = GetConVar("zs_xh_screenheight")
+	local refh = math.max(240, (refcv and refcv:GetFloat()) or 1080)
+	local line_thickness = math.floor(width * (scrh / refh) + 0.5)
 
-	surface.SetDrawColor(0, 0, 0, 255)
-	-- 横线：全宽贯穿
-	surface.DrawRect(0, y - line_thickness / 2, scrw, line_thickness)
-	-- 竖线：全高贯穿
-	surface.DrawRect(x - line_thickness / 2, 0, line_thickness, scrh)
+	if line_thickness > 0 then
+		local ry = math.floor(y - (line_thickness - 1) * 0.5)
+		local rx = math.floor(x - (line_thickness - 1) * 0.5)
+		surface.SetDrawColor(0, 0, 0, 255)
+		-- 横线：全宽贯穿
+		surface.DrawRect(0, ry, scrw, line_thickness)
+		-- 竖线：全高贯穿
+		surface.DrawRect(rx, 0, line_thickness, scrh)
+	end
 end
 
 -- ============================================================

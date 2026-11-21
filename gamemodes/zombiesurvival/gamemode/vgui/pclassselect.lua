@@ -1,6 +1,6 @@
 -- ============================================================================
 -- PClassSelect - 僵尸职业选择界面（按 F3 打开）
--- 布局：标题 + 7 个分类标签页（普通僵尸/其他/变异/迷你BOSS/BOSS/超级BOSS/巨型BOSS）
+-- 布局：标题 + 4 个分类标签页（普通僵尸/迷你BOSS/BOSS/超级BOSS）
 --       + 左侧 3D 模型卡片网格 + 右侧详情面板
 -- 详情面板包含属性条（波次/生命/速度/点数/近战伤害/攻击距离/攻击判定）与职业描述
 -- 注册面板：
@@ -22,7 +22,7 @@
 --
 -- [区域] 分类标签页
 -- [位置] ClassSelectTab / SetCategory()
--- [作用] 7 个职业分类标签，选中白底+绿线
+-- [作用] 4 个职业分类标签（由 CLASS_TABS 决定），选中白底+绿线
 -- [常改] 标签字体、选中态样式
 --
 -- [区域] 职业卡片网格
@@ -104,8 +104,6 @@ local surface_DrawRect = surface.DrawRect
 local surface_DrawOutlinedRect = surface.DrawOutlinedRect
 local surface_SetMaterial = surface.SetMaterial
 local surface_DrawTexturedRect = surface.DrawTexturedRect
-local surface_SetTexture = surface.SetTexture
-local surface_DrawTexturedRect = surface.DrawTexturedRect
 local surface_SetFont = surface.SetFont
 local surface_GetTextSize = surface.GetTextSize
 local surface_GetScissorRect = surface.GetScissorRect
@@ -125,8 +123,8 @@ local math_pi = math.pi
 local draw_GetFontHeight = draw.GetFontHeight
 
 -- 渐变纹理
-local texUpEdge = surface.GetTextureID("gui/gradient_up")
-local texDownEdge = surface.GetTextureID("gui/gradient_down")
+local matUpEdge = Material("gui/gradient_up")
+local matDownEdge = Material("gui/gradient_down")
 
 -- 调试用：记录已打印过诊断的卡片数（避免刷屏）
 local CardDebugCount = 0
@@ -156,8 +154,7 @@ end
 local function ComputeClassStatMaxes()
 	local maxes = {Health = 1, Speed = 1, Points = 1, MeleeDamage = 1, MeleeRange = 1, MeleeSize = 1}
 
-	for i = 1, #GAMEMODE.ZombieClasses do
-		local classtab = GAMEMODE.ZombieClasses[i]
+	for _, classtab in ipairs(GAMEMODE.ZombieClasses) do
 		if classtab and not classtab.Disabled then
 			maxes.Health = math_max(maxes.Health, classtab.Health or 0)
 			maxes.Speed = math_max(maxes.Speed, classtab.Speed or 0)
@@ -1215,7 +1212,7 @@ PANEL = {}
 -- ApplyClassicFilter = true 时应用原版"普通职业"过滤（隐藏/目标图/CanUse 检查）
 -- ============================================================================
 local CLASS_TABS = {
-	-- 普通僵尸：非BOSS、非迷你BOSS、非超级BOSS、非巨型BOSS
+	-- 普通僵尸：非BOSS、非迷你BOSS、非超级BOSS
 	{Key = "zombieselect_Classes", ApplyClassicFilter = true, Filter = function(ct) 
 		return not ct.Boss 
 			and not ct.MiniBoss 
@@ -1257,7 +1254,7 @@ function PANEL:Init()
 		print("[PClassSelect] 僵尸选择界面已加载 (当前为修复版)")
 	end
 
-	-- 分类标签页（7 个）
+	-- 分类标签页（数量由 CLASS_TABS 决定，当前 4 个）
 	-- 容器最先创建：Derma 按创建顺序排 z 序，后创建的兄弟面板（关闭按钮等）在其上层，
 	-- 全窗口容器才不会拦截它们的鼠标事件；容器自身保持鼠标输入启用，标签子面板才能点击
 	self.TabsContainer = vgui.Create("DPanel", self)
@@ -1384,7 +1381,7 @@ function PANEL:BuildClassGrid()
 			local ok = filterfn(classtab)
 			if ok then
 				-- 仅"普通职业"分类保留原版隐藏/目标图过滤；
-				-- 其他分类（迷你BOSS/其他等）完全由分类过滤函数决定
+				-- 其他分类（迷你BOSS/BOSS/超级BOSS）完全由分类过滤函数决定
 				if applyclassic then
 					ok = (not classtab.Hidden or classtab.CanUse and classtab:CanUse(MySelf)) and
 						(not GAMEMODE.ObjectiveMap or classtab.Unlocked)
@@ -1506,7 +1503,7 @@ function PANEL:PerformLayout()
 	self.Scroll:SetPos(margin, contentY)
 	self.Scroll:SetSize(scrollW, contentH)
 
-	-- 预留滚动条宽度，避免第 4 列卡片被遮住（宽度随缩放实时应用）
+	-- 预留滚动条宽度，避免第 5 列卡片被遮住（宽度随缩放实时应用）
 	local vbarw = 16
 	local vbar = self.Scroll.GetVBar and self.Scroll:GetVBar()
 	if vbar and vbar:IsValid() then
@@ -1557,9 +1554,9 @@ function PANEL:Paint(w, h)
 	-- 主窗口背景（深色高不透明，与遮罩形成层级）
 	surface_SetDrawColor(20, 20, 20, 235)
 	surface_DrawRect(0, 0, w, h)
-	surface_SetTexture(texUpEdge)
+	surface_SetMaterial(matUpEdge)
 	surface_DrawTexturedRect(0, -edgesize, w, edgesize)
-	surface_SetTexture(texDownEdge)
+	surface_SetMaterial(matDownEdge)
 	surface_DrawTexturedRect(0, h, w, edgesize)
 	DisableClipping(false)
 

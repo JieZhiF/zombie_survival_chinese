@@ -1,5 +1,5 @@
 -- 本文件主要负责处理客户端的屏幕空间效果和视觉渲染，包括后期处理、颜色修正、特殊视觉模式（夜视、僵尸视觉）、玩家光环以及各种基于玩家状态（如受伤、恐惧、死亡）的视觉反馈。
--- GM:RenderScreenspaceEffects 预定义的空渲染钩子，实际逻辑在 RenderScreenspaceEffects 中。
+-- GM:RenderScreenspaceEffects 空占位（延迟激活前）由 cl_init.lua 的延迟 hook seam 统一安装与换回。
 -- zs_postprocessing 客户端控制台变量，用于开关所有后期处理效果。
 -- zs_filmgrain 客户端控制台变量，用于开关电影胶片颗粒效果。
 -- zs_filmgrainopacity 客户端控制台变量，用于设置电影胶片颗粒效果的不透明度。
@@ -21,9 +21,8 @@
 -- RenderWhiteOut 渲染白屏/闪光效果的内部函数。
 -- util.WhiteOut 触发一个白屏/闪光效果。
 
--- 预定义的空渲染钩子，实际逻辑由其他函数接管
-function GM:RenderScreenspaceEffects()
-end
+-- 延迟激活由 cl_init.lua 的延迟 hook seam（GM.DeferredHooks）统一管理：
+-- 占位安装与 LocalPlayerFound 换回都声明在那里，本文件只负责实现（_impl 归位到 seam）。
 
 -- 后期处理总开关控制变量（默认开启）
 GM.PostProcessingEnabled = CreateClientConVar("zs_postprocessing", 1, true, false):GetBool()

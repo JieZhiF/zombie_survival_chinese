@@ -221,7 +221,7 @@ cvars.AddChangeCallback("zs_interfacesize", function(cvar, oldvalue, newvalue)
 
 	GAMEMODE.InterfaceSize = math.Clamp(tonumber(newvalue) or 1, 0.7, 1.5)
 
-	GAMEMODE:CreateScalingFonts()
+	ZSFont.CreateScalingFonts()
 	GAMEMODE:EmptyCachedFontHeights()
 
 	local screenscale = BetterScreenScale()
@@ -254,6 +254,64 @@ RegisterClientConVar("zs_noironsights", "0", "NoIronsights", "禁用机械瞄准
 RegisterClientConVar("zs_nocrosshairrotate", "1", "NoCrosshairRotate", "禁用准星旋转", "bool")
 -- 准星圆圈效果开关（无回调，仅作为存储）
 CreateClientConVar("zs_crosshair_cicrle", "1", true, false)
+
+-- ============================================================================
+-- CS2 风格准星（2026-09 重做版口径：像素单位 / 分辨率无关）
+-- ============================================================================
+-- [默认值来源] 全部取自 sh_crosshaircode.lua 的 ZSCrosshairCode.DEFAULTS ——
+--   那是准星默认值的唯一来源。这里不再手写数字，避免"改了一处忘另一处"。
+--   若该模块尚未加载（加载顺序异常），退回 DEFAULT 表里的兜底值并打一条警告。
+--
+-- [设置项位置] F4 → 武器设置 → 准星与瞄准镜（CS2）
+-- [绘制位置]   cl_crosshair.lua（ZSCrosshair）
+-- ============================================================================
+local XH_DEFAULTS = (ZSCrosshairCode and ZSCrosshairCode.DEFAULTS) or nil
+
+local function XH_Default(key, fallback)
+	if XH_DEFAULTS and XH_DEFAULTS[key] ~= nil then return tostring(XH_DEFAULTS[key]) end
+	return tostring(fallback)
+end
+
+local function XH_DefaultColorChannel(block, ch, fallback)
+	if XH_DEFAULTS and XH_DEFAULTS[block] and XH_DEFAULTS[block][ch] ~= nil then
+		return tostring(XH_DEFAULTS[block][ch])
+	end
+	return tostring(fallback)
+end
+
+if not XH_DEFAULTS then
+	-- 正常流程下 sh_crosshaircode 先于本文件加载；走到这里说明顺序被人改动过
+	MsgN("[ZS] 准星默认值模块未加载，使用内置兜底值（请检查 sh_crosshaircode.lua 的加载顺序）")
+end
+
+-- 样式：0 动态十字 1 动态圆 2 经典动态 3 静态圆 4 静态十字
+--       5 静态十字(开火反馈) 6 仅圆点 7 动态四角 8 静态方框 9 静态四角
+CreateClientConVar("zs_xh_style", XH_Default("style", 4), true, false, "准星样式（0~9，对齐 CS2）")
+CreateClientConVar("zs_xh_length", XH_Default("length", 8), true, false, "线条长度（像素，基准高度下）")
+CreateClientConVar("zs_xh_gap", XH_Default("gap", 4), true, false, "线条与中心间隙（像素，0/1 都贴住中心）")
+CreateClientConVar("zs_xh_thickness", XH_Default("thickness", 2), true, false, "线条粗细（像素，同时是中心点尺寸）")
+CreateClientConVar("zs_xh_dot", XH_Default("dot", 0), true, false, "中心点开关")
+CreateClientConVar("zs_xh_t", XH_Default("t", 0), true, false, "T 形准星（去掉上臂）")
+CreateClientConVar("zs_xh_screenheight", XH_Default("screenheight", 1080), true, false, "像素基准屏幕高度（分辨率无关换算）")
+-- 描边：0 无 1 全描边 2 半描边（只描上、左）
+CreateClientConVar("zs_xh_outline", XH_Default("outline", 1), true, false, "描边模式（0 无 / 1 全 / 2 半）")
+CreateClientConVar("zs_xh_outline_r", XH_DefaultColorChannel("outline_color", "r", 0), true, false, "描边红色通道")
+CreateClientConVar("zs_xh_outline_g", XH_DefaultColorChannel("outline_color", "g", 0), true, false, "描边绿色通道")
+CreateClientConVar("zs_xh_outline_b", XH_DefaultColorChannel("outline_color", "b", 0), true, false, "描边蓝色通道")
+CreateClientConVar("zs_xh_outline_a", XH_DefaultColorChannel("outline_color", "a", 255), true, false, "描边不透明度")
+-- 准星颜色（RGBA，透明度并入颜色）
+CreateClientConVar("zs_xh_color_r", XH_DefaultColorChannel("color", "r", 0), true, false, "准星红色通道")
+CreateClientConVar("zs_xh_color_g", XH_DefaultColorChannel("color", "g", 255), true, false, "准星绿色通道")
+CreateClientConVar("zs_xh_color_b", XH_DefaultColorChannel("color", "b", 0), true, false, "准星蓝色通道")
+CreateClientConVar("zs_xh_color_a", XH_DefaultColorChannel("color", "a", 255), true, false, "准星不透明度")
+-- 动态参数（对齐 CS2 的 cl_crosshair_dynamic_*）
+CreateClientConVar("zs_xh_dynamic_spread_limit", XH_Default("dynamic_spread_limit", 255), true, false, "动态样式扩散上限（像素）")
+CreateClientConVar("zs_xh_dynamic_splitdist", XH_Default("dynamic_splitdist", 3), true, false, "经典动态分裂距离（像素）")
+CreateClientConVar("zs_xh_dynamic_splitalpha_innermod", XH_Default("dynamic_splitalpha_innermod", 0), true, false, "分裂内段透明度系数（0~1）")
+CreateClientConVar("zs_xh_dynamic_splitalpha_outermod", XH_Default("dynamic_splitalpha_outermod", 1), true, false, "分裂外段透明度系数（0.3~1）")
+CreateClientConVar("zs_xh_dynamic_maxdist_splitratio", XH_Default("dynamic_maxdist_splitratio", 1), true, false, "最大分裂比例 / 四角弧长比例（0~1）")
+-- 狙击镜线宽（CS2 cl_crosshair_sniper_width）：镜内十字线宽，像素@基准高度；0 = 不画
+CreateClientConVar("zs_xh_sniper_width", XH_Default("sniper_width", 1), true, false, "狙击镜线宽（0~20 像素）")
 
 -- 隐藏玩家第一人称手臂和武器模型
 RegisterClientConVar("zs_hideviewmodels", "0", "HideViewModels", "隐藏第一人称手臂和武器模型", "bool")

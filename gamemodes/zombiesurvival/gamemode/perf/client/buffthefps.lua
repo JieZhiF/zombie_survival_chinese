@@ -2,7 +2,7 @@
 -- perf/client/buffthefps.lua - 客户端绘制性能优化核心（BuffedFPS）
 -- 负责：以高性能实现重写 surface/draw 的部分绘制函数
 --       （draw.SimpleText/DrawText/RoundedBox/TextShadow 等），
---       并缓存字体高度、材质 ID 等结果，避免逐帧重复测量与查询。
+--       并缓存字体高度、材质等结果，避免逐帧重复测量与查询。
 -- 重要：本文件必须最先加载（位于 cl_init.lua 加载链最前），
 --       因为被重写的绘制函数不再返回有意义的值（除 GetFontHeight 外），
 --       后续所有代码都必须基于这一约定；服务端会直接跳过本文件。
@@ -38,17 +38,15 @@ local surface_GetTextSize = surface.GetTextSize
 local surface_SetTextPos = surface.SetTextPos
 local surface_SetTextColor = surface.SetTextColor
 local surface_DrawText = surface.DrawText
-local surface_SetTexture = surface.SetTexture
+local surface_SetMaterial = surface.SetMaterial
 local surface_SetDrawColor = surface.SetDrawColor
 local surface_DrawRect = surface.DrawRect
 local surface_DrawTexturedRect = surface.DrawTexturedRect
-local surface_DrawTexturedRectRotated = surface.DrawTexturedRectRotated
-local surface_GetTextureID = surface.GetTextureID
+local surface_DrawTexturedRectUV = surface.DrawTexturedRectUV
+local Material = Material
 
--- 预先获取材质ID
-local Tex_Corner8 = surface_GetTextureID( "gui/corner8" )
-local Tex_Corner16 = surface_GetTextureID( "gui/corner16" )
-local Tex_white = surface_GetTextureID( "vgui/white" )
+-- 预先获取材质（圆角纹理由 GMod 原版 RoundedBox 自己管理，这里只需纯白贴图）
+local Mat_White = Material("vgui/white")
 
 -- 字体高度缓存表：避免重复调用 surface.GetTextSize 测量文本高度
 local CachedFontHeights = {}
@@ -130,25 +128,93 @@ function draw.DrawText(text, font, x, y, colour, xalign)
 	end
 end
 
--- ==== draw.RoundedBox - 高性能圆角矩形 ====
--- 用四条矩形边 + 四角圆角纹理拼接，替代原版实现
-function draw.RoundedBox(bordersize, x, y, w, h, color)
-	if type(color) == "table" then
-		surface_SetDrawColor(color.r or 255, color.g or 255, color.b or 255, color.a or 255)
-	else
-		surface_SetDrawColor(color)
+-- ==== 圆角矩形：不再重写实现，只包一层原版 + 补 1px 垫底 ====
+-- [背景] 这里曾经重定义 draw.RoundedBox/draw.RoundedBoxEx 为"高性能版"，
+--   但实测（surface 调用计数）两者的绘制调用次数完全相同，都是
+--   3 次 DrawRect + 4 次 DrawTexturedRect = 7 次；真正的开销在 GPU，
+--   与 Lua 层怎么计算无关。那次"优化"唯一的效果是删掉了原版的三道保护
+--   （半径夹取 / 坐标取整 / 五档圆角纹理），引入矮控件退化成方框、
+--   角与边之间出现 1px 缝隙的 bug。
+--
+-- [现在的做法] 保留 GMod 原版实现（它已经正确处理了夹取、取整、纹理档位），
+--   只补一件原版没有的事：把四条边向角块方向多伸 1px 垫底。
+--   原因：gui/corner8 是 8x8 贴图，半径小于 8 时是缩小采样，双线性过滤会让
+--   角块最内侧那一列变成半透明；没有实色垫底就会透出背景色，视觉上就是
+--   "边与角之间有条缝"。
+--
+-- [为什么用 hook 而不是重定义] 原版函数在 includes/modules/draw.lua 里，
+--   这里拿不到它的内部变量；用 Hook 包裹可以保留原版全部行为，
+--   只在它画完之后补一层垫底色块，而垫底色块必须画在角块之前才有效——
+--   所以这里改为"先铺垫底、再让原版画上面"的顺序：
+--   先调用一次极简的垫底绘制，再调用原版完成其余部分。
+
+-- ============================================================================
+-- 圆角矩形：只包 RoundedBoxEx，draw.RoundedBox 直接交回原版
+-- ============================================================================
+-- [为什么不再重写实现] 这里曾经把 draw.RoundedBox/draw.RoundedBoxEx 重写成
+--   "高性能版"，但实测两者的 surface 调用次数完全相同（3 DrawRect + 4 圆角），
+--   真正的开销在 GPU，与 Lua 层怎么算无关。那次"优化"唯一的效果是删掉了原版的
+--   三道保护（半径夹取 / 坐标取整 / 五档圆角纹理），引入矮控件退化成方框、
+--   角与边之间出现 1px 缝隙的 bug。
+--
+-- [现在的做法] 保留 GMod 原版，只补一件原版没有的事：把四条边向角块方向
+--   多伸 1px 垫底。原因：gui/corner8 是 8x8 贴图，半径小于 8 时是缩小采样，
+--   双线性过滤会让角块最内侧那一列变成半透明；没有实色垫底就会透出背景色，
+--   视觉上就是"边与角之间有条缝"。
+--
+-- [调用关系] 原版 RoundedBox 内部是「return RoundedBoxEx(..., true,true,true,true)」，
+--   所以只需要包 RoundedBoxEx：RoundedBox 会自然经过这里，不必再包一次，
+--   否则垫底会执行两遍。
+--
+-- [防递归] 本文件被重复 include（开发期热重载）时，draw.RoundedBoxEx 已经是
+--   下面的包装函数，直接备份会形成自我调用。LuaJIT 的函数不能挂字段
+--   （会报 attempt to index），所以用弱引用表登记"哪个是本文件包出来的、内层是谁"。
+-- 用全局登记表而不是 local：本文件被重复 include 时会重新执行，
+-- local 表每次都是全新的空表，防递归会失效（表现为垫底被画两遍）。
+-- 全局表跨重载存活，才能认出"当前 draw.RoundedBoxEx 是本文件包出来的"。
+local WRAPPER_INNER = _G.ZS_DRAW_WRAPPER_INNER
+if not WRAPPER_INNER then
+	WRAPPER_INNER = setmetatable({}, { __mode = "k" })
+	_G.ZS_DRAW_WRAPPER_INNER = WRAPPER_INNER
+end
+
+local RoundedBoxEx_Stock = WRAPPER_INNER[draw.RoundedBoxEx] or draw.RoundedBoxEx
+
+-- 垫底向角块内侧延伸的像素数
+local OV = 1
+
+--- 画可独立开关四角的圆角矩形（GMod 原版行为 + 抗缝隙垫底）
+-- draw.RoundedBox 由原版转调到这里，因此两者都会被覆盖。
+function draw.RoundedBoxEx(bordersize, x, y, w, h, color, tl, tr, bl, br)
+	-- 只有"至少一个角是圆角"时才需要垫底；纯直角矩形没有缝隙问题
+	local anyCorner = tl or tr or bl or br
+
+	if type(color) == "table" and anyCorner then
+		-- 与原版一致的取整与夹取，只为算出垫底范围；
+		-- 真正的绘制仍由原版完成，这里不改它的任何行为
+		local rx = math.floor(x + 0.5)
+		local ry = math.floor(y + 0.5)
+		local rw = math.floor(w + 0.5)
+		local rh = math.floor(h + 0.5)
+		local r = math.floor(bordersize + 0.5)
+		r = math.min(r, math.floor(rw / 2), math.floor(rh / 2))
+
+		if r >= 2 and rw > 0 and rh > 0 then
+			surface_SetDrawColor(color.r or 255, color.g or 255, color.b or 255, color.a or 255)
+
+			-- 中间竖条：左右各向角块底下多伸 OV，纵向铺满整个高度
+			surface_DrawRect(rx + r - OV, ry, rw - (r - OV) * 2, rh)
+			-- 左右竖条：上下各向角块底下多伸 OV
+			surface_DrawRect(rx, ry + r - OV, r, rh - (r - OV) * 2)
+			surface_DrawRect(rx + rw - r, ry + r - OV, r, rh - (r - OV) * 2)
+		end
 	end
 
-	surface_DrawRect(x + bordersize, y, w - bordersize * 2, h)
-	surface_DrawRect(x, y + bordersize, bordersize, h - bordersize * 2)
-	surface_DrawRect(x + w - bordersize, y + bordersize, bordersize, h - bordersize * 2)
-
-	surface_SetTexture(bordersize > 8 and Tex_Corner16 or Tex_Corner8)
-	surface_DrawTexturedRectRotated( x + bordersize/2 , y + bordersize/2, bordersize, bordersize, 0 )
-	surface_DrawTexturedRectRotated( x + w - bordersize/2 , y + bordersize/2, bordersize, bordersize, 270 )
-	surface_DrawTexturedRectRotated( x + bordersize/2 , y + h -bordersize/2, bordersize, bordersize, 90 )
-	surface_DrawTexturedRectRotated( x + w - bordersize/2 , y + h - bordersize/2, bordersize, bordersize, 180 )
+	-- 原版负责圆角纹理、纹理档位、边界退化、四角开关等全部其余行为
+	return RoundedBoxEx_Stock(bordersize, x, y, w, h, color, tl, tr, bl, br)
 end
+
+WRAPPER_INNER[draw.RoundedBoxEx] = RoundedBoxEx_Stock
 
 -- ==== draw.Text - 表格参数版文本绘制 ====
 -- 按原版 draw.Text 的参数结构（tab 表）转调优化后的 draw.SimpleText
@@ -197,9 +263,14 @@ function draw.TextShadow( tab, distance, alpha )
 end
 
 -- ==== draw.TexturedQuad - 简化版贴图绘制 ====
--- 表格参数版：设置纹理与颜色后直接绘制矩形
+-- 表格参数版：设置材质与颜色后直接绘制矩形
+-- tab.material 传 IMaterial；旧调用传材质路径字符串仍可用（运行期 Material() 回退）
 function draw.TexturedQuad(tab)
-	surface_SetTexture(tab.texture)
+	local material = tab.material
+	if not material and type(tab.texture) == "string" then
+		material = Material(tab.texture)
+	end
+	surface_SetMaterial(material)
 	surface_SetDrawColor(tab.color or color_white)
 	surface_DrawTexturedRect(tab.x, tab.y, tab.w, tab.h)
 end
@@ -207,43 +278,7 @@ end
 -- ==== draw.NoTexture - 切换到纯白贴图 ====
 -- 用于绘制纯色矩形前取消贴图状态（白色纹理与任意颜色混合即得该颜色）
 function draw.NoTexture()
-	surface_SetTexture( Tex_white )
-end
-
--- ==== draw.RoundedBoxEx - 支持四角独立开关的圆角矩形 ====
--- a/b/c/d 分别控制 左上/右上/左下/右下 是否使用圆角纹理，为 false 时画直角
-function draw.RoundedBoxEx( bordersize, x, y, w, h, color, a, b, c, d )
-	surface_SetDrawColor(color)
-
-	surface_DrawRect(x + bordersize, y, w - bordersize * 2, h)
-	surface_DrawRect(x, y + bordersize, bordersize, h - bordersize * 2)
-	surface_DrawRect(x + w - bordersize, y + bordersize, bordersize, h - bordersize * 2)
-
-	surface_SetTexture(bordersize > 8 and Tex_Corner16 or Tex_Corner8)
-
-	if a then
-		surface_DrawTexturedRectRotated( x + bordersize/2 , y + bordersize/2, bordersize, bordersize, 0 )
-	else
-		surface_DrawRect( x, y, bordersize, bordersize )
-	end
-
-	if b then
-		surface_DrawTexturedRectRotated( x + w - bordersize/2 , y + bordersize/2, bordersize, bordersize, 270 )
-	else
-		surface_DrawRect( x + w - bordersize, y, bordersize, bordersize )
-	end
-
-	if c then
-		surface_DrawTexturedRectRotated( x + bordersize/2 , y + h -bordersize/2, bordersize, bordersize, 90 )
-	else
-		surface_DrawRect( x, y + h - bordersize, bordersize, bordersize )
-	end
-
-	if d then
-		surface_DrawTexturedRectRotated( x + w - bordersize/2 , y + h - bordersize/2, bordersize, bordersize, 180 )
-	else
-		surface_DrawRect( x + w - bordersize, y + h - bordersize, bordersize, bordersize )
-	end
+	surface_SetMaterial( Mat_White )
 end
 
 -- 【已修正】使用优化后的绘制方法，但修复了对齐逻辑

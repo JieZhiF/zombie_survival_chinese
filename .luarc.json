@@ -1,0 +1,9 @@
+{
+  "runtime.version": "LuaJIT",
+  "diagnostics.disable": [
+    "undefined-global",
+    "undefined-field",
+    "lowercase-global"
+  ],
+  "workspace.checkThirdParty": false
+}

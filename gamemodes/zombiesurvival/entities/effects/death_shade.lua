@@ -12,7 +12,7 @@ function EFFECT:Init(effectdata)
 	-- 主喷射方向（命中法线）
 	local normal = effectdata:GetNormal()
 
-	-- 生命周期状态：Alpha 从 255 衰减，Life 0 → 1 控制光晕收缩
+	-- 生命周期状态：Alpha 从 255 衰减，Life 0 → 1 控制光晕渐隐
 	self.Alpha = 255
 	self.Life = 0
 

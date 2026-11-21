@@ -11,16 +11,11 @@ SWEP.PrintName = ""..translate.Get("weapon_zs_noxiousghoul")
 -- 继承通用僵尸近战武器基底
 SWEP.Base = "weapon_zs_zombie"
 
--- 近战单次伤害（以毒伤结算）
-SWEP.MeleeDamage = 32
--- 近战对道具的伤害
-SWEP.MeleeDamageVsProps = 24
--- 近战击退力度倍率
-SWEP.MeleeForceScale = 0.5
--- 攻击时对持枪者的减速倍率
-SWEP.SlowDownScale = 0.25
--- 虚弱状态时长换算：每点伤害对应 10/32 秒（约 0.3125 秒）
-SWEP.EnfeebleDurationMul = 10 / SWEP.MeleeDamage
+-- [攻击档案 adapter · 工单 22] 攻击数据（近战伤害/攻速/吼叫）唯一声明处是职业
+-- gamemode/zombieclasses/noxious_ghoul.lua 的 CLASS.Attack；本武器只解析档案（薄 adapter）。
+-- 旧数据块与 MeleeHit/Reload/Play*Sound 样板已移入职业档案 + 基础武器配置行为
+SWEP.AttackFromClass = true
+SWEP.AlertOnReload = true -- 换弹键触发吼叫（基础武器配置行为）
 
 -- ==== ApplyMeleeDamage - 伤害结算：转换为毒性伤害，命中玩家附加虚弱状态 ====
 function SWEP:ApplyMeleeDamage(ent, trace, damage)
@@ -36,31 +31,8 @@ function SWEP:ApplyMeleeDamage(ent, trace, damage)
 	end
 end
 
--- ==== MeleeHit - 近战命中：命中非玩家实体时改用对道具伤害 ====
-function SWEP:MeleeHit(ent, trace, damage, forcescale)
-	if not ent:IsPlayer() then
-		damage = self.MeleeDamageVsProps
-	end
-
-	self.BaseClass.MeleeHit(self, ent, trace, damage, forcescale)
-end
-
--- ==== Reload - 换弹键触发：使用基底右键（扑击）技能 ====
-function SWEP:Reload()
-	self.BaseClass.SecondaryAttack(self)
-end
-
--- ==== PlayAlertSound - 警戒音效 ====
-function SWEP:PlayAlertSound()
-	self:GetOwner():EmitSound("npc/fast_zombie/fz_alert_close1.wav", 75, math.Rand(70, 80))
-end
--- 闲置吼叫复用警戒音效
-SWEP.PlayIdleSound = SWEP.PlayAlertSound
-
--- ==== PlayAttackSound - 攻击音效（快速僵尸扑击） ====
-function SWEP:PlayAttackSound()
-	self:EmitSound("npc/fast_zombie/leap1.wav", 74, math.Rand(110, 130))
-end
+-- （对道具伤害 → CLASS.Attack.damage_vs_props 由基础 MeleeHit 档案驱动；
+--   换弹吼叫 → SWEP.AlertOnReload；Play*Sound 样板 → CLASS.Attack.sounds，均已收敛）
 
 -- 喷吐的扇形散布模式（水平偏移角 + 垂直偏移角，从中心向两侧展开）
 local PoisonPattern = {

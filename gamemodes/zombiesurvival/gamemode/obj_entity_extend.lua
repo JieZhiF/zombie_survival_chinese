@@ -714,7 +714,7 @@ end
 
 -- 检查实体是否为物理道具（prop_physics），并可选择性地匹配模型
 function meta:IsPhysicsModel(mdl)
-	return string.sub(self:GetClass(), 1, 12) == "prop_physics" and (not mdl or string.lower(self:GetModel()) == string.lower(mdl))
+	return string.StartsWith(self:GetClass(), "prop_physics") and (not mdl or string.lower(self:GetModel()) == string.lower(mdl))
 end
 
 -- 检查实体是否为特定类型的武器（包括掉落的prop_weapon和正在持有的武器）

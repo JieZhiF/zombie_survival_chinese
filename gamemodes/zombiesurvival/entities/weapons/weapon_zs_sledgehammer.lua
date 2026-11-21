@@ -32,7 +32,7 @@ SWEP.WorldModel = "models/weapons/w_sledgehammer.mdl"
 -- 使用玩家手臂模型握持
 SWEP.UseHands = true
 
--- 近战伤害：基础 75 乘劳工时间倍率（与游戏进度相关）
+-- 近战伤害：基础 150 乘劳工时间倍率（与游戏进度相关）
 SWEP.MeleeDamage = 150 * GAMEMODE.LabourTime
 -- 近战攻击距离
 SWEP.MeleeRange = 64

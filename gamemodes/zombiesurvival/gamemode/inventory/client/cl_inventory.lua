@@ -1,7 +1,7 @@
--- ========== 客户端库存数据表 ==========
-
--- 本地玩家当前的库存物品表（从服务器同步）
-GM.ZSInventory = {}
+-- ========== 客户端库存状态 ==========
+-- 每玩家物品计数由库存 module（sh_inventory.lua 的 ZSInventory）拥有；
+-- 服务端同步经 cl_net.lua 的 ZSInventoryNet.Apply* 应用到目标玩家状态，
+-- 本文件只保留 UI 面板构建/点击 glue，不再自持计数表。
 
 -- ========== 库存物品类别常量定义（客户端扩展） ==========
 
@@ -14,55 +14,17 @@ INVCAT_WEAPONS = 4
 
 local meta = FindMetaTable("Player")
 
--- ========== 获取客户端库存物品表 ==========
+-- ========== 获取客户端库存物品表（按 self 诚实取数，多玩家不再答错人） ==========
 
 function meta:GetInventoryItems()
-	return GAMEMODE.ZSInventory
+	return ZSInventory.GetCounts(self)
 end
 
--- ========== 检查客户端玩家是否拥有物品 ==========
+-- ========== 检查客户端玩家是否拥有物品（按 self 诚实取数） ==========
 
 function meta:HasInventoryItem(item)
-	return GAMEMODE.ZSInventory[item] and GAMEMODE.ZSInventory[item] > 0
+	return ZSInventory.GetCount(self, item) > 0
 end
-
--- ========== 处理服务器发送的库存更新 ==========
-
--- 接收服务器发来的单个库存物品数量更新
-net.Receive(NET_MSG.INVENTORYITEM, function()
-	local item = net.ReadString()
-	local count = net.ReadUInt(8)
-	local prevcount = GAMEMODE.ZSInventory[item] or 0
-
-	GAMEMODE.ZSInventory[item] = count
-
-	-- 如果库存界面打开，同步更新网格显示
-	if GAMEMODE.InventoryMenu and GAMEMODE.InventoryMenu:IsValid() then
-		if count > prevcount then
-			GAMEMODE:InventoryAddGridItem(item, GAMEMODE:GetInventoryItemType(item))
-		else
-			GAMEMODE:InventoryRemoveGridItem(item)
-		end
-	end
-
-	-- 更新本地玩家饰品效果
-	if MySelf and MySelf:IsValid() then
-		MySelf:ApplyTrinkets()
-	end
-end)
-
--- ========== 处理服务器发送的库存清空 ==========
-
--- 接收服务器清空库存指令
-net.Receive(NET_MSG.WIPEINVENTORY, function()
-	GAMEMODE.ZSInventory = {}
-
-	if GAMEMODE.InventoryMenu and GAMEMODE.InventoryMenu:IsValid() then
-		GAMEMODE:InventoryWipeGrid()
-	end
-
-	MySelf:ApplyTrinkets()
-end)
 
 -- ========== 发送合成请求到服务器 ==========
 

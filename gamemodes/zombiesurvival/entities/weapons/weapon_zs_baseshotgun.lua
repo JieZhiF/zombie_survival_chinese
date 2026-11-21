@@ -240,14 +240,9 @@ function SWEP:DrawCooldowns()
 end
 
 function SWEP:DrawHUD()
-    -- 直接在DrawHUD中获取最新的ConVar值
-    if GetConVar("zs_crosshair_cicrle"):GetBool() then
-        self:DrawAnimatedRingCrosshair()
-        self:DrawCrosshairDot()
-    else
-        self:DrawWeaponCrosshair()
-    end
-    
+    -- CS2 风格准星统一走 DrawWeaponCrosshair（旧版环形准星已由 cl_crosshair 接管）
+    self:DrawWeaponCrosshair()
+
     if GAMEMODE:ShouldDraw2DWeaponHUD() then
         self:Draw2DHUD()
 		self:DrawCooldowns()

@@ -1,30 +1,86 @@
 -- sh_shoot.lua
 
+-- ============================================================================
+-- [pipeline executor · 开火] 按 ZSFirePipeline.PlanFire（sh_pipeline.lua）的
+-- 阶段序列逐一派发。顺序不变量（计数递增时机、开火动画握手）与字段握手
+-- （m_bIdleFromAnim / m_bFrameworkFire）由 plan + 派发器收在 pipeline 内部，
+-- 武器文件只声明 FireCost / FireRate / FirePayload / AutoReloadOnEmpty，不再
+-- 覆写 PrimaryAttack 重演调用顺序。返回 false 表示中止后续阶段。
+-- ============================================================================
+local FIRE_DISPATCH = {
+	-- 空仓自动换弹（可经 AutoReloadOnEmpty=false 关闭，空仓走空枪音冷却）
+	autoreload = function(self)
+		if self:Clip1() <= 0 then
+			self:Reload()
+			return false
+		end
+		return true
+	end,
+
+	-- 开火门槛：搬运/幽灵探身/换弹中/冻结/动画锁/弹药门槛/冷却
+	gate = function(self)
+		return self:CanPrimaryAttack()
+	end,
+
+	-- 射速：GetFireDelay（含 frost/fastshoot 状态修饰）× FireRate 声明乘数
+	timing = function(self, stage)
+		self:SetNextPrimaryFire(CurTime() + stage.delay)
+		return true
+	end,
+
+	sound = function(self)
+		self:EmitFireSound()
+		return true
+	end,
+
+	-- 开火成本：nil=旧语义 TakeAmmo（AmmoUse 小数累积 / RequiredClip）；
+	-- number>0=显式成本；0=本次免费。派发时求值：成本函数允许推进武器状态
+	--（交替双管的免费/消耗翻转），门槛拦截的点击不得翻转状态
+	cost = function(self)
+		local cost = ZSFirePipeline.ResolveFireCost(self)
+		if cost == nil then
+			self:TakeAmmo()
+		elseif cost > 0 then
+			self:TakePrimaryAmmo(cost)
+		end
+		return true
+	end,
+
+	-- [不变量] 连发计数先于弹丸载荷递增：动画框架 fire_N 连发变体探测与
+	-- 后坐首发改判依赖本帧新值
+	count = function(self)
+		self.ShotCount = (self.ShotCount or 0) + 1
+		return true
+	end,
+
+	-- 弹丸载荷：FirePayload 声明优先，缺省 Primary.Damage/NumShots/GetCone
+	payload = function(self)
+		if self.FirePayload then
+			local dmg, num, cone = self:FirePayload()
+			self:ShootBullets(dmg, num, cone)
+		else
+			self:ShootBullets(self.Primary.Damage, self.Primary.NumShots, self:GetCone())
+		end
+		return true
+	end,
+
+	-- [不变量] 开火动画握手：PlayAnimation 写入的 IdleAnimation 优先（m_bIdleFromAnim），
+	-- 此处仅兜底未接入动画框架的路径并清零握手位
+	idle = function(self)
+		if not self.m_bIdleFromAnim then
+			self.IdleAnimation = CurTime() + self:SequenceDuration()
+		end
+		self.m_bIdleFromAnim = nil
+		return true
+	end,
+}
+
 function SWEP:PrimaryAttack()
-    if self:Clip1() <= 0 then 
-        self:Reload()
-        return
-    end
-    
-    if not self:CanPrimaryAttack() then return end
+	local plan = ZSFirePipeline.PlanFire(self, { base_delay = self:GetFireDelay() })
 
-    self:SetNextPrimaryFire(CurTime() + self:GetFireDelay())
-
-    self:EmitFireSound()
-    self:TakeAmmo()
-    
-    -- 连发计数先于 ShootBullets 递增：动画框架的 fire_N 连发变体探测依赖本帧新值
-    self.ShotCount = (self.ShotCount or 0) + 1
-    
-    self:ShootBullets(self.Primary.Damage, self.Primary.NumShots, self:GetCone())
-    
-    -- [动画框架] IdleAnimation 已由 PlayAnimation 按实际播放时长精确写入；
-    -- 此处仅兜底：子类 override SendWeaponAnimation / 抑制路径未写时维持旧行为
-    -- （SequenceDuration() 取刚播放序列的时长，与旧版语义一致）
-    if not self.m_bIdleFromAnim then
-        self.IdleAnimation = CurTime() + self:SequenceDuration()
-    end
-    self.m_bIdleFromAnim = nil
+	for _, stage in ipairs(plan) do
+		if not FIRE_DISPATCH[stage.name](self, stage) then return end
+	end
 end
 
 function SWEP:ShootBullets(dmg, numbul, cone)
@@ -76,6 +132,11 @@ end
 -- 仅在框架开火过的武器上生效——未接入框架的子类保持引擎原版行为不受
 -- 影响；置 MuzzleFlashEffect=false 可整体退回
 function SWEP:FireAnimationEvent(pos, ang, event, name)
+    -- [自检] 引擎原版火光事件是否真的被屏蔽（cl_muzzlefx_debug.lua）
+    if CLIENT and ZSMuzzleFXDebug then
+        ZSMuzzleFXDebug.OnFireAnimationEvent(self, event, name)
+    end
+
     if self.m_bFrameworkFire
         and self.MuzzleFlashEffect ~= false
         and event >= 5001 and event <= 5003 then

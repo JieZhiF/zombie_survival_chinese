@@ -57,7 +57,7 @@ function SWEP:PrimaryAttack()
 
 	self:SetNextPrimaryFire(CurTime() + 0.5)
 
-	net.Start("zs_nailplacer_menu")
+	net.Start(NET_MSG.NAILPLACER_MENU)
 	net.Send(owner)
 end
 

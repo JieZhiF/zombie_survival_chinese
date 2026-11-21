@@ -180,9 +180,9 @@ end
 -- ==== 瞄准镜配置（重构：基座统一实现，见 weapon_zs_base/sh_scope.lua） ====
 SWEP.SniperRifle = true
 SWEP.Scoped = true
-SWEP.IronsightsMultiplier = 0.25 --经典模式（zs_pipscope=0）完全瞄准的主视角倍率（原版数值）
-SWEP.PIPScope = true
-SWEP.ScopeMagnification = 6
+SWEP.IronsightsMultiplier = 0.25 --【经典狙击合法例外 · 原版遮罩手感】完全瞄准时的主视角 FOV 倍率（原版数值 0.25）；仅限 Scoped 狙击镜武器保留（AGENTS.md ADS / 狙击镜 节），普通倍率一律走 IronSights.Magnification
 
 if CLIENT then
+	-- 原版独有遮罩（科幻风蓝色线条 + 光晕）保留为经典遮罩样式
+	SWEP.ScopeLegacyStyle = "futuristic"
 end

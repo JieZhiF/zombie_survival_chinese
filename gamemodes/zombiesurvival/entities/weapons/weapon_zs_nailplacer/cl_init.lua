@@ -118,7 +118,7 @@ local function SpawnModel(model, scale, col)
 	local pos = tr.HitPos + tr.HitNormal * 2
 	local ang = Angle(0, MySelf:EyeAngles().y, 0)
 
-	net.Start("zs_nailplacer_spawn")
+	net.Start(NET_MSG.NAILPLACER_SPAWN)
 		net.WriteString(model)
 		net.WriteVector(pos)
 		net.WriteAngle(ang)
@@ -134,14 +134,14 @@ end
 -- 只展示、只生成服务器上真实存在的模型
 -- ============================================================================
 local function RequestFolderModels(folder)
-	net.Start("zs_nailplacer_modelcheck")
+	net.Start(NET_MSG.NAILPLACER_MODELCHECK)
 		net.WriteUInt(0, 8)
 		net.WriteString(folder)
 	net.SendToServer()
 end
 
 local function RequestModelCheck(model)
-	net.Start("zs_nailplacer_modelcheck")
+	net.Start(NET_MSG.NAILPLACER_MODELCHECK)
 		net.WriteUInt(1, 8)
 		net.WriteString(model)
 	net.SendToServer()
@@ -314,7 +314,7 @@ local function BuildLevelPanel(frame, sheet, screenscale)
 	setEntBtn:DockMargin(6, 2, 6, 4)
 	setEntBtn:SetText(translate.Get("nailplacer_level_setent"))
 	setEntBtn.DoClick = function()
-		net.Start("zs_nailplacer_setlevel")
+		net.Start(NET_MSG.NAILPLACER_SETLEVEL)
 			net.WriteUInt(currentSpawnLevel, 8)
 		net.SendToServer()
 	end
@@ -887,12 +887,12 @@ end
 -- 左键开菜单：shared.lua 的服务端 SWEP:PrimaryAttack 发 net 消息到这里。
 -- 不能走客户端 PrimaryAttack（单人模式预测关闭不会触发），
 -- 也不能用全局 Think 轮询鼠标（切枪确认点击/按住左键切枪会误触发）。
-net.Receive("zs_nailplacer_menu", function()
+net.Receive(NET_MSG.NAILPLACER_MENU, function()
 	OpenNailPlacerMenu()
 end)
 
 -- 服务器应答：模型存在性查询
-net.Receive("zs_nailplacer_modelcheck", function()
+net.Receive(NET_MSG.NAILPLACER_MODELCHECK, function()
 	local mode = net.ReadUInt(8)
 
 	if mode == 0 then
@@ -926,7 +926,7 @@ net.Receive("zs_nailplacer_modelcheck", function()
 end)
 
 -- 服务器拦截：生成的模型在服务器上不存在
-net.Receive("zs_nailplacer_badmodel", function()
+net.Receive(NET_MSG.NAILPLACER_BADMODEL, function()
 	local model = net.ReadString()
 
 	surface.PlaySound("buttons/button10.wav")

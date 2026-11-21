@@ -1,0 +1,33 @@
+/* 中文正文行距与表格可读性微调（默认主题偏英文排版） */
+.vp-doc p,
+.vp-doc li {
+  line-height: 1.75;
+}
+
+.vp-doc table {
+  display: table;
+  width: 100%;
+  font-size: 14px;
+}
+
+.vp-doc table code {
+  white-space: nowrap;
+}
+
+/* 生成的文件地图表格很宽，允许横向滚动而不是撑破版面 */
+.vp-doc table {
+  overflow-x: auto;
+}
+
+/* Mermaid：居中 + 深浅色都别贴边 */
+.vp-doc .mermaid {
+  display: flex;
+  justify-content: center;
+  margin: 24px 0;
+  padding: 8px;
+}
+
+.vp-doc .mermaid svg {
+  max-width: 100%;
+  height: auto;
+}

@@ -46,7 +46,7 @@ SWEP.UseHands = true
 -- 不使用 CS 风格枪口闪光
 SWEP.CSMuzzleFlashes = false
 
--- 主攻击：左轮枪声、0.7 秒间隔、59 伤害、单发
+-- 主攻击：左轮枪声、0.7 秒间隔、118 伤害、单发
 SWEP.Primary.Sound = Sound("Weapon_357.Single")
 SWEP.Primary.Delay = 0.7
 SWEP.Primary.Damage = 118

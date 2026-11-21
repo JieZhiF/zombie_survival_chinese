@@ -41,7 +41,7 @@ SWEP.ViewModel = "models/weapons/cstrike/c_mach_m249para.mdl"
 SWEP.WorldModel = "models/weapons/w_mach_m249para.mdl"
 SWEP.UseHands = true
 
--- 左键开火：单发伤害 21、单次 1 发、射速 0.08 秒一发
+-- 左键开火：单发伤害 42、单次 1 发、射速 0.08 秒一发
 SWEP.Primary.Sound = Sound("weapons/m249/m249-1.wav")
 SWEP.Primary.Damage = 42
 SWEP.Primary.NumShots = 1
@@ -83,18 +83,16 @@ GAMEMODE:AttachWeaponModifier(SWEP, WEAPON_MODIFIER_RELOAD_SPEED, 0.1)
 GAMEMODE:AttachWeaponModifier(SWEP, WEAPON_MODIFIER_FIRE_DELAY, -0.01)
 
 -- ==== PrimaryAttack - 左键开火，弹匣剩 2 发时触发 5 倍惩罚延迟 ====
-function SWEP:PrimaryAttack()
-	if not self:CanPrimaryAttack() then return end
-
-	-- 设定下次开火时间：剩余 2 发时开火间隔变为 5 倍（弹药告急惩罚）
-	self:SetNextPrimaryFire(CurTime() + self:GetFireDelay() * (self:Clip1() == 2 and 5 or 1))
-
-	-- 播放开火音效、消耗弹药并射出子弹
-	self:EmitFireSound()
-	self:TakeAmmo()
-	self:ShootBullets(self.Primary.Damage, self.Primary.NumShots, self:GetCone())
-	self.IdleAnimation = CurTime() + self:SequenceDuration()
+-- ============================================================================
+-- [pipeline 声明 · sh_pipeline.lua 契约] 弹药告急惩罚（旧 PrimaryAttack 覆写已收敛）：
+-- 剩余 2 发时开火间隔变为 5 倍；载荷/成本走基座缺省
+-- ============================================================================
+SWEP.FireRate = function(self)
+	-- 剩余 2 发时开火间隔变为 5 倍（弹药告急惩罚）
+	return self:Clip1() == 2 and 5 or 1
 end
+
+SWEP.AutoReloadOnEmpty = false -- 空仓走空枪音冷却（保持旧覆写行为）
 
 -- ==== EmitFireSound - 播放开火音效，最后一发时叠加特殊音效 ====
 function SWEP:EmitFireSound()

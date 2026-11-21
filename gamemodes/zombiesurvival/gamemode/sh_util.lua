@@ -256,8 +256,8 @@ function TrueVisibleFiltered(posa, posb, ...)
 		if ent:GetClass():sub(1, 11) == "projectile_" then return false end
 
 		-- 过滤额外传入的实体
-		for i = 1, #extra do
-			if extra[i] == ent then return false end
+		for _, e in ipairs(extra) do
+			if e == ent then return false end
 		end
 
 		-- 服务器端过滤隐形实体，客户端过滤所有玩家

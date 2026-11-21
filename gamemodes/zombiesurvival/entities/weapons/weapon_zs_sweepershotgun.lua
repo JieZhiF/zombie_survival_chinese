@@ -39,7 +39,7 @@ SWEP.UseHands = true
 -- 单发装填间隔
 SWEP.ReloadDelay = 0.45
 
--- 主攻击：M3 枪声、每发 8 弹片 × 14.75 伤害、0.87 秒开火间隔
+-- 主攻击：M3 枪声、每发 8 弹片 × 29.5 伤害、0.87 秒开火间隔
 SWEP.Primary.Sound = Sound("Weapon_M3.Single")
 SWEP.Primary.Damage = 29.5
 SWEP.Primary.NumShots = 8

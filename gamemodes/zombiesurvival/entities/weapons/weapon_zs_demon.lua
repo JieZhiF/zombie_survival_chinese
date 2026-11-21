@@ -7,18 +7,18 @@ if CLIENT then
     SWEP.ViewModelFOV = 70
     SWEP.ViewModelFlip = false
 
-    net.Receive("DemonBlade_Slay", function()
+    net.Receive(NET_MSG.DEMONBLADE_SLAY, function()
         chat.AddText(Color(255, 100, 100), "你成功斩杀了目标！")
     end)
 
-    net.Receive("DemonBlade_Evade", function()
+    net.Receive(NET_MSG.DEMONBLADE_EVADE, function()
         chat.AddText(Color(100, 255, 100), "你闪避了一次攻击！")
     end)
 end
 
 if SERVER then
-    util.AddNetworkString("DemonBlade_Slay")
-    util.AddNetworkString("DemonBlade_Evade")
+    util.AddNetworkString(NET_MSG.DEMONBLADE_SLAY)
+    util.AddNetworkString(NET_MSG.DEMONBLADE_EVADE)
 end
 
 SWEP.Base = "weapon_zs_basemelee"
@@ -62,7 +62,7 @@ function SWEP:PostOnMeleeHit(hitent, hitflesh, tr)
 
             local attacker = self:GetOwner()
             if attacker:IsPlayer() then
-                net.Start("DemonBlade_Slay")
+                net.Start(NET_MSG.DEMONBLADE_SLAY)
                 net.Send(attacker)
             end
         end
@@ -84,7 +84,7 @@ if SERVER then
             dmginfo:SetDamage(0)
             target:EmitSound("npc/roller/mine/rmine_blip3.wav", 70, 120)
 
-            net.Start("DemonBlade_Evade")
+            net.Start(NET_MSG.DEMONBLADE_EVADE)
             net.Send(target)
         end
     end)

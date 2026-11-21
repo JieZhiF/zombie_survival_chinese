@@ -1,0 +1,175 @@
+-- ============================================================================
+-- 02_load_errors.lua — 「新增客户端文件后没重启服务器」这类加载错误的探针
+-- ============================================================================
+-- 背景（TASK-AI-GMOD-AUTOTEST.md 坑 1）：
+--   AddCSLuaFile() 的注册只在服务器启动时发生。之后新增文件并在 cl_init.lua /
+--   shared.lua 里 include，服务器自己读得到（不报错），但拒绝下发给客户端 →
+--   客户端报：
+--     [zombie_survival_change] Couldn't include file 'cl_debugmenu.lua'
+--       - File not found or is empty
+--
+-- 本套件把这个「服务端看不见、只有客户端连接才暴露」的问题变成**可判定**的：
+--   ZS_TEST.BootRegistered 是 harness 在启动瞬间打的注册快照（见 zz_ai_test.lua）。
+--   测试跑的时候再扫一次磁盘，算出「服务器启动后新增/删除的注册项」——
+--   这些就是客户端一定会拿不到（或多余下发）的文件。
+--
+-- 客户端侧的权威报错由 visual-check.sh 从真实客户端回传的报错里抓。
+-- ============================================================================
+
+if not SERVER then return end
+if not ZS_TEST then return end
+
+local DetectPrefix = ZS_TEST.DetectPrefix
+local ScanRegistered = ZS_TEST.ScanRegistered
+
+-- ============================================================================
+-- 探测路径前缀（诊断优先，避免"路径猜错"被误判成"文件缺失"）
+-- ============================================================================
+ZS_TEST.register("load/gamemode 路径前缀探测", function()
+	local gm = GM or GAMEMODE
+	local folder = (istable(gm) and gm.FolderName) or "zombiesurvival"
+
+	local probe = {}
+	for _, prefix in ipairs({ "gamemodes/" .. folder, folder }) do
+		local rel = prefix .. "/gamemode/cl_init.lua"
+		probe[#probe + 1] = string.format("%s=%s", rel, file.Exists(rel, "LUA") and "yes" or "no")
+	end
+
+	local resolved = DetectPrefix()
+	if not file.Exists(resolved .. "/gamemode/cl_init.lua", "LUA") then
+		local listing = "均无结果"
+		local a = file.Find("gamemodes/" .. folder .. "/gamemode/*.lua", "LUA")
+		if istable(a) and #a > 0 then
+			listing = "gamemodes/... 有 " .. #a .. " 个文件"
+		else
+			local b = file.Find(folder .. "/gamemode/*.lua", "LUA")
+			if istable(b) and #b > 0 then
+				listing = folder .. "/... 有 " .. #b .. " 个文件"
+			end
+		end
+
+		return false, string.format("两种候选都读不到（%s）；file.Find: %s",
+			table.concat(probe, ", "), listing)
+	end
+
+	return true, string.format("FolderName=%q -> %q（%s）",
+		tostring(folder), tostring(resolved), table.concat(probe, ", "))
+end)
+
+-- ============================================================================
+-- 【核心断言】注册快照 vs 当前磁盘 —— 坑 1 的直接检出
+-- ============================================================================
+ZS_TEST.register("load/[坑1] 服务器启动后没有新增未注册的客户端文件", function()
+	if not ZS_TEST.BootRegistered then
+		return false, "启动快照不可用：" .. tostring(ZS_TEST.BootSnapshotError or "未知原因")
+	end
+
+	local now, err = ScanRegistered()
+	if not now then return false, "重新扫描失败：" .. tostring(err) end
+
+	local added = {}
+	for path in pairs(now) do
+		if not ZS_TEST.BootRegistered[path] then added[#added + 1] = path end
+	end
+	table.sort(added)
+
+	if #added > 0 then
+		return false, string.format(
+			"检测到 %d 个「启动后才注册」的客户端文件：%s —— 客户端连接时必然报 Couldn't include file，请重启 srcds（坑 1）",
+			#added, table.concat(added, ", "))
+	end
+
+	return true, string.format("快照 %d 项与当前磁盘一致", ZS_TEST.BootRegisteredCount or 0)
+end)
+
+ZS_TEST.register("load/[坑1] 服务器启动后没有删除已注册的客户端文件", function()
+	if not ZS_TEST.BootRegistered then
+		return false, "启动快照不可用"
+	end
+
+	local now, err = ScanRegistered()
+	if not now then return false, "重新扫描失败：" .. tostring(err) end
+
+	local removed = {}
+	for path in pairs(ZS_TEST.BootRegistered) do
+		if not now[path] then removed[#removed + 1] = path end
+	end
+	table.sort(removed)
+
+	if #removed > 0 then
+		return false, string.format(
+			"检测到 %d 个「已注册但磁盘上没有了」的文件：%s —— 服务器仍会尝试下发，客户端报 Couldn't include file",
+			#removed, table.concat(removed, ", "))
+	end
+
+	return true
+end)
+
+-- ============================================================================
+-- 本次会话新增的三个文件（正是生产实例报 Couldn't include 的那三个）
+-- ============================================================================
+local CRITICAL_FILES = {
+	"cl_debugmenu.lua",
+	"vgui/pdebugmenu.lua",
+	"sh_debugregistry.lua",
+}
+
+ZS_TEST.register("load/[坑1] 调试菜单三件套已在启动时注册", function()
+	if not ZS_TEST.BootRegistered then
+		return false, "启动快照不可用"
+	end
+
+	local missing, okList = {}, {}
+	for _, rel in ipairs(CRITICAL_FILES) do
+		if not ZS_TEST.BootRegistered[rel] then
+			missing[#missing + 1] = rel
+		else
+			okList[#okList + 1] = rel
+		end
+	end
+
+	if #missing > 0 then
+		return false, string.format(
+			"启动时未注册：%s —— 这正是生产实例报 Couldn't include file 的那几个文件（坑 1）",
+			table.concat(missing, ", "))
+	end
+
+	return true, table.concat(okList, ", ")
+end)
+
+ZS_TEST.register("load/关键全局对象均已定义", function()
+	local required = {
+		{ name = "ZS_DEBUG",        check = function() return istable(rawget(_G, "ZS_DEBUG")) end },
+		{ name = "NET_MSG",         check = function() return istable(rawget(_G, "NET_MSG")) end },
+		{ name = "GAMEMODE",        check = function() return istable(rawget(_G, "GAMEMODE")) end },
+		{ name = "translate",       check = function() return istable(rawget(_G, "translate")) end },
+		{ name = "include_library", check = function() return type(rawget(_G, "include_library")) == "function" end },
+		{ name = "loader",          check = function() return istable(rawget(_G, "loader")) and type(rawget(_G, "loader").LoadDir) == "function" end },
+	}
+
+	local problems = {}
+	for _, item in ipairs(required) do
+		local ok, res = pcall(item.check)
+		if not ok or not res then problems[#problems + 1] = item.name end
+	end
+
+	if #problems > 0 then return false, "未定义: " .. table.concat(problems, ", ") end
+	return true, string.format("%d 个关键全局对象就绪", #required)
+end)
+
+-- ============================================================================
+-- [为什么磁盘遍历类断言不在这里]
+-- ============================================================================
+-- 实测 GLua 侧的 file.Find / file.Read **只能在被引擎挂载过的路径上工作**：
+--     file.Find("gamemodes/zombiesurvival/gamemode/*.lua", "LUA")   → 有效（壳侧可见）
+--     file.Find("gamemodes/zombiesurvival/gamemode/itemstocks/*","LUA") → 0
+--     file.Read("gamemodes/zombiesurvival/gamemode/itemstocks/sv_stock.lua","LUA") → nil
+-- 也就是说子目录枚举不到、读不到，用它做「全仓库注册一致性」检查会漏检并产生假失败。
+--
+-- 所以职责这样切分：
+--   * 本文件（GLua）：只能访问运行期对象（ZS_DEBUG / GAMEMODE / ConVar / net / hook）
+--     的断言，以及**启动快照**里关键文件是否登记（快照由壳侧生成的清单提供）。
+--   * tools/gmod-test/scan-lua-registrations.sh（壳侧，真实文件系统）：
+--     完整遍历仓库，检查 include ↔ AddCSLuaFile 一致性、
+--     每个注册目标是否存在、客户端文件是否在启动前就已注册（坑 1）。
+-- ============================================================================

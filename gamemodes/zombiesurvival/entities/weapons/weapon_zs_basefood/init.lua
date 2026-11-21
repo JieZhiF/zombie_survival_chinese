@@ -27,8 +27,9 @@ function SWEP:Eat()
 		-- 血甲上限 = 自身上限 + 40 × 上限倍率
 		owner:SetBloodArmor(math.min(owner:GetBloodArmor() + (math.min(30, healing) * owner.BloodarmorGainMul), owner.MaxBloodArmor + (40 * owner.MaxBloodArmorMul)))
 	else
-		-- 常规回复：食物量 × 恢复倍率加成（幽灵血过半时恢复减半）
-		local healing = self.FoodHealth * (owner:GetTotalAdditiveModifier("FoodRecoveryMul", "HealingReceived") - (owner:GetPhantomHealth() > 0.5 and 0.5 or 0))
+		-- 常规回复：食物量 × 恢复倍率；幽灵血过半（超过最大生命的 50%）时恢复倍率再 -0.5，即恢复减半。
+		local phantomhalf = owner:GetMaxHealth() * 0.5
+		local healing = self.FoodHealth * (owner:GetTotalAdditiveModifier("FoodRecoveryMul", "HealingReceived") - (owner:GetPhantomHealth() > phantomhalf and 0.5 or 0))
 
 		-- 回复生命（不超过上限），并优先抵消幽灵血
 		owner:SetHealth(math.min(owner:Health() + healing, max))

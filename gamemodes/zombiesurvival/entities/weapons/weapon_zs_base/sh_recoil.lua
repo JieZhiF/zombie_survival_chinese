@@ -164,10 +164,8 @@ function SWEP:ApplyRecoil()
 				local back_rand = ScaleAmp(self.VisualRecoilBackRandom, 0)
 				if back_rand ~= 0 then v_back = v_back + math.Rand(-back_rand, back_rand) end
 
-				-- [ARC9 VisualRecoilPositionBump] 开镜越满枪模向眼轴冲程越大；PIP 镜另有上抬分量
+				-- [ARC9 VisualRecoilPositionBump] 开镜越满枪模向眼轴冲程越大
 				local bump = Lerp(ads, 1, self.VisualRecoilPositionBump or 1.5)
-				local pip_on = self.IsPIPActive and self:IsPIPActive()
-				local bumpup = pip_on and (self.VisualRecoilPositionBumpUpRTScope or 0.12) or 0
 
 				self.VisRecoilAngVel.p = self.VisRecoilAngVel.p + (v_up * 10)
 				-- 水平抖动方向跟随实际轨走向（ARC9：视觉 side 取自实际 RecoilSide 的符号）
@@ -179,7 +177,7 @@ function SWEP:ApplyRecoil()
 				self.VisRecoilAngVel.r = self.VisRecoilAngVel.r + (v_roll * util.SharedRandom(seed .. "vr_r", -1, 1) * 10)
 				-- 位移注入（视轴坐标系）：x 右 / y 前（负＝向射手后坐）/ z 上
 				self.VisRecoilVel = self.VisRecoilVel
-					+ Vector(-v_back * 15 * bump, -v_punch * 15 * bump, math.abs(v_up) * 2.5 + bumpup * 30)
+					+ Vector(-v_back * 15 * bump, -v_punch * 15 * bump, math.abs(v_up) * 2.5)
 
 				-- [ARC9 SubtleVisualRecoil] 高频微抖层注入
 				if CLIENT then

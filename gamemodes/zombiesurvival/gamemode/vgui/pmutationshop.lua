@@ -76,6 +76,12 @@ local ShopConfig = {
 }
 
 -- 辅助函数：颜色插值
+-- ShopConfig 里的像素值按 1080p 设计，布局时统一乘 BetterScreenScale()
+local function Scale(px)
+    return px * BetterScreenScale()
+end
+
+-- 辅助函数：颜色插值
 local function LerpColor(fraction, from, to)
     local r = Lerp(fraction, from.r, to.r)
     local g = Lerp(fraction, from.g, to.g)
@@ -107,13 +113,13 @@ local PANEL = {}
 -- Init - 初始化项目行
 -- ============================================================================
 function PANEL:Init()
-    self:SetTall(ShopConfig.ItemRowHeight)
+    self:SetTall(Scale(ShopConfig.ItemRowHeight))
     self:Dock(TOP)
-    self:DockMargin(0, 0, 0, 5)
+    self:DockMargin(0, 0, 0, Scale(5))
 
     -- 突变图标
     self.Icon = vgui.Create("DImage", self)
-    self.Icon:SetSize(ShopConfig.ItemIconSize, ShopConfig.ItemIconSize)
+    self.Icon:SetSize(Scale(ShopConfig.ItemIconSize), Scale(ShopConfig.ItemIconSize))
     
     -- 突变名称
     self.NameLabel = vgui.Create("DLabel", self)
@@ -139,7 +145,7 @@ function PANEL:Init()
     self.PurchaseButton = vgui.Create("DButton", self)
     self.PurchaseButton:SetText(translate.Get("mutation_Purchase"))
     self.PurchaseButton:SetFont(ShopConfig.Fonts.Button)
-    self.PurchaseButton:SetSize(ShopConfig.ItemButtonWidth, ShopConfig.ItemButtonHeight)
+    self.PurchaseButton:SetSize(Scale(ShopConfig.ItemButtonWidth), Scale(ShopConfig.ItemButtonHeight))
     self.PurchaseButton:SetTextColor(color_white)
     self.PurchaseButton.DoClick = function() self:Purchase() end
     
@@ -147,7 +153,7 @@ function PANEL:Init()
     self.PurchaseButton.Paint = function(btn, w, h)
         local targetColor = btn:IsHovered() and ShopConfig.Colors.ButtonBuyHover or ShopConfig.Colors.ButtonBuy
         btn.CurrentColor = LerpColor(FrameTime() * ShopConfig.AnimationSpeed, btn.CurrentColor, targetColor)
-        draw.RoundedBox(8, 0, 0, w, h, btn.CurrentColor)
+        draw.RoundedBox(Scale(8), 0, 0, w, h, btn.CurrentColor)
         DrawVerticalGradient(0, 0, w, h * 0.5, Color(255, 255, 255, 20), Color(255, 255, 255, 0))
     end
 
@@ -159,29 +165,32 @@ end
 -- PerformLayout - 布局项目行的各个元素
 -- ============================================================================
 function PANEL:PerformLayout(w, h)
-    local iconMargin = (h - ShopConfig.ItemIconSize) / 2
-    self.Icon:SetPos(10, iconMargin)
+    local iconSize = Scale(ShopConfig.ItemIconSize)
+    local buttonW, buttonH = Scale(ShopConfig.ItemButtonWidth), Scale(ShopConfig.ItemButtonHeight)
+    local edge = Scale(10)
+    local iconMargin = (h - iconSize) / 2
+    self.Icon:SetPos(edge, iconMargin)
 
-    self.PurchaseButton:SetPos(w - ShopConfig.ItemButtonWidth - 10, (h - ShopConfig.ItemButtonHeight) / 2)
+    self.PurchaseButton:SetPos(w - buttonW - edge, (h - buttonH) / 2)
     
     -- 布局价格标签
     self.PriceLabel:SizeToContents()
-    self.PriceLabel:SetPos(self.PurchaseButton.x - self.PriceLabel:GetWide() - 10, 0)
+    self.PriceLabel:SetPos(self.PurchaseButton.x - self.PriceLabel:GetWide() - Scale(10), 0)
     self.PriceLabel:SetTall(h)
 
-    local textStartX = self.Icon.x + self.Icon:GetWide() + 15
-    local textMaxWidth = self.PriceLabel.x - textStartX - 15
+    local textStartX = self.Icon.x + self.Icon:GetWide() + Scale(15)
+    local textMaxWidth = self.PriceLabel.x - textStartX - Scale(15)
     
     self.NameLabel:SetWide(textMaxWidth)
     self.DescLabel:SetWide(textMaxWidth)
     
     local nameHeight = self.NameLabel:GetTall()
     local descHeight = self.DescLabel:GetTall()
-    local textBlockHeight = nameHeight + descHeight + 4
+    local textBlockHeight = nameHeight + descHeight + Scale(4)
     local textBlockStartY = (h - textBlockHeight) / 2
     
     self.NameLabel:SetPos(textStartX, textBlockStartY)
-    self.DescLabel:SetPos(textStartX, textBlockStartY + nameHeight + 4)
+    self.DescLabel:SetPos(textStartX, textBlockStartY + nameHeight + Scale(4))
 end
 
 -- ============================================================================
@@ -190,7 +199,7 @@ end
 function PANEL:Paint(w, h)
     local targetColor = self:IsHovered() and ShopConfig.Colors.ListItemHover or ShopConfig.Colors.ListItem
     self.CurrentBGColor = LerpColor(FrameTime() * ShopConfig.AnimationSpeed, self.CurrentBGColor, targetColor)
-    draw.RoundedBox(4, 0, 0, w, h, self.CurrentBGColor)
+    draw.RoundedBox(Scale(4), 0, 0, w, h, self.CurrentBGColor)
 end
 
 -- ============================================================================
@@ -228,7 +237,7 @@ function PANEL:SetMutation(mutationData)
         self.PriceLabel:SetVisible(false)
         self.PurchaseButton:SetText(translate.Get("mutation_owned"))
         self.PurchaseButton:SetEnabled(false)
-        self.PurchaseButton.Paint = function(btn, w, h) draw.RoundedBox(8, 0, 0, w, h, ShopConfig.Colors.ButtonOwned) end
+        self.PurchaseButton.Paint = function(btn, w, h) draw.RoundedBox(Scale(8), 0, 0, w, h, ShopConfig.Colors.ButtonOwned) end
     end
 end
 
@@ -272,8 +281,8 @@ function OpenMutationShop(used)
 end
 
 PANEL = {}
-PANEL.TitleBarHeight = ShopConfig.TitleBarHeight
-PANEL.CategoryBarHeight = ShopConfig.CategoryBarHeight
+-- TitleBarHeight / CategoryBarHeight 在 Init 里按 BetterScreenScale 换算，
+-- 见 PANEL:Init 与 PANEL:PerformLayout
 
 -- ============================================================================
 -- GetSortedCategories - 获取排序后的类别ID列表
@@ -293,8 +302,10 @@ end
 -- Init - 初始化主窗口
 -- ============================================================================
 function PANEL:Init()
-    local BetterScreenScale = BetterScreenScale and BetterScreenScale() or 1
-    local wid, hei = ScrW() * ShopConfig.WindowWidthScale * BetterScreenScale, ScrH() * ShopConfig.WindowHeightScale * BetterScreenScale
+    -- 宽高已是屏幕比例，不要再乘 scale，否则 1440p/4K 下窗口会膨胀到接近满屏
+    local wid, hei = ScrW() * ShopConfig.WindowWidthScale, ScrH() * ShopConfig.WindowHeightScale
+    self.TitleBarHeight = Scale(ShopConfig.TitleBarHeight)
+    self.CategoryBarHeight = Scale(ShopConfig.CategoryBarHeight)
     self:SetSize(wid, hei)
     self:SetTitle("")
     self:SetDraggable(true)
@@ -337,7 +348,7 @@ function PANEL:Init()
     self.TabsContainer.PerformLayout = function(container, w, h)
         local inner = container:GetChildren()[1]
         if not IsValid(inner) then return end; local tabs = inner:GetChildren()
-        if #tabs == 0 then return end; local defaultHPadding, minHPadding, tabMargin = 15, 5, 5
+        if #tabs == 0 then return end; local defaultHPadding, minHPadding, tabMargin = Scale(15), Scale(5), Scale(5)
         local textWidths, totalTextW = {}, 0; for i, tab in ipairs(tabs) do
         tab:SizeToContents(); textWidths[i] = tab:GetWide(); totalTextW = totalTextW + textWidths[i] end
         local totalDefaultPaddingW = #tabs * defaultHPadding * 2; local totalMarginW = #tabs * tabMargin * 2
@@ -345,14 +356,14 @@ function PANEL:Init()
         if totalIdealW > w then local availableSpaceForPadding = w - totalTextW - totalMarginW
         if availableSpaceForPadding > 0 then finalHPadding = math.max(minHPadding, math.floor((availableSpaceForPadding / #tabs) / 2))
         else finalHPadding = minHPadding end end; local currentX = 0
-        for i, tab in ipairs(tabs) do local tabW = textWidths[i] + (finalHPadding * 2); local tabY = 5
-        local tabH = h - 10; tab:SetSize(tabW, tabH); tab:SetPos(currentX + tabMargin, tabY)
+        for i, tab in ipairs(tabs) do local tabW = textWidths[i] + (finalHPadding * 2); local tabY = Scale(5)
+        local tabH = h - Scale(10); tab:SetSize(tabW, tabH); tab:SetPos(currentX + tabMargin, tabY)
         currentX = currentX + tabW + (tabMargin * 2) end; inner:SetSize(currentX, h); inner:Center()
     end
 
     -- 项目列表滚动面板
     self.ItemList = vgui.Create("DScrollPanel", self)
-    local pad = ShopConfig.ContentPadding
+    local pad = Scale(ShopConfig.ContentPadding)
     self.ItemList:GetCanvas():DockPadding(pad, pad, pad, pad)
     self:StyleScrollbar()
     
@@ -390,7 +401,7 @@ function PANEL:Paint(w, h)
     surface.DrawRect(-sx, -sy, ScrW(), ScrH())
     DisableClipping(false)
 
-    draw.RoundedBox(12, 0, 0, w, h, ShopConfig.Colors.Background)
+    draw.RoundedBox(Scale(12), 0, 0, w, h, ShopConfig.Colors.Background)
     DrawVerticalGradient(0, 0, w, self.TitleBarHeight, ShopConfig.Colors.TitleBar, ShopConfig.Colors.CategoryBar)
 
     -- 窗口细边框
@@ -399,7 +410,7 @@ function PANEL:Paint(w, h)
 
     -- 分类栏底部绿色分隔线（弱化显示）
     surface.SetDrawColor(ShopConfig.Colors.Accent.r, ShopConfig.Colors.Accent.g, ShopConfig.Colors.Accent.b, 80)
-    surface.DrawRect(0, self.TitleBarHeight + self.CategoryBarHeight, w, 1)
+    surface.DrawRect(0, self.TitleBarHeight + self.CategoryBarHeight, w, math.max(1, Scale(1)))
 end
 
 -- ============================================================================
@@ -408,7 +419,7 @@ end
 function PANEL:PerformLayout(w, h)
     self.CloseButton:SetSize(self.TitleBarHeight, self.TitleBarHeight)
     self.CloseButton:SetPos(w - self.TitleBarHeight, 0)
-    local pointsMargin = 15
+    local pointsMargin = Scale(15)
     self.MutationPointsLabel:SetPos(pointsMargin, 0)
     self.MutationPointsLabel:SetTall(self.TitleBarHeight)
     self.MutationPointsLabel:SizeToContentsX()
@@ -445,13 +456,13 @@ function PANEL:CreateCategoryTabs()
             if active then
                 -- 选中：白底 + 深色文字 + 底部绿色高亮线（与僵尸选择界面标签一致）
                 btn:SetTextColor(Color(20, 20, 20))
-                draw.RoundedBox(4, 0, 0, w, h, Color(255, 255, 255, 235))
+                draw.RoundedBox(Scale(4), 0, 0, w, h, Color(255, 255, 255, 235))
                 surface.SetDrawColor(90, 255, 120, 230)
-                surface.DrawRect(2, h - 3, w - 4, 3)
+                surface.DrawRect(Scale(2), h - Scale(3), w - Scale(4), math.max(1, Scale(3)))
             else
                 -- 未选中：半透明黑底 + 白色文字
                 btn:SetTextColor(btn:IsHovered() and Color(255, 255, 255) or Color(210, 210, 210))
-                draw.RoundedBox(4, 0, 0, w, h, Color(0, 0, 0, btn:IsHovered() and 110 or 80))
+                draw.RoundedBox(Scale(4), 0, 0, w, h, Color(0, 0, 0, btn:IsHovered() and 110 or 80))
             end
         end
         self.CategoryTabs[categoryID] = tab

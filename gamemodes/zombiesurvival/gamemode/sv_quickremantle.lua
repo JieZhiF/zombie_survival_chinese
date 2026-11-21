@@ -7,12 +7,15 @@
 	  zs_quickremantle <分支号>    （1..3）
 	      将手持的一档品质武器切换为同基础武器、指定分支的一档变体。
 
-	规则：
-	  1) 回退：按 GAMEMODE:GetUpgradeScrap(当前武器表, 1) 退还废料，不收不付任何佣金；
-	  2) 一档换轨：各分支一档的 GetUpgradeScrap 同值，费用对冲净 0，不扣不退、不发佣金
+	规则（档位适用 / 退款 / 手续费策略单一来源：换枪事务 module sh_weaponswap.lua）：
+	  1) 回退：按 ZSWeaponSwap.GetRemantleRefund(当前武器表, true)（= 一档升级价）退还废料，
+	     不收不付任何佣金；
+	  2) 一档换轨：各分支一档的升级价同值，费用对冲净 0，不扣不退、不发佣金
 	     （与「佣金不追回」共识一致，只有正向 zs_upgrade 付费才产生佣金）；
-	  3) 仅处理一档品质武器（有 BaseQuality 且 QualityTier == 1），
+	  3) 仅处理一档品质武器（ZSWeaponSwap.IsRemantleable：有 BaseQuality 且 QualityTier == 1），
 	     基础武器或二/三档品质武器一律拒绝（提示 pinv_only_tier1）。
+	换枪序列（发放新枪/清空旧枪/切枪/迁移弹药）与废料结算与 zs_upgrade 共用换枪事务
+	module 的一次实现，本命令只留校验与提示文案。
 ---------------------------------------------------------------------------]]
 
 -- 变体快速重组：回退/换轨手持的一档品质武器
@@ -26,10 +29,10 @@ concommand.Add("zs_quickremantle", function(sender, command, arguments)
 		return
 	end
 
-	-- 取手持武器：必须是带 BaseQuality 的一档品质武器
+	-- 取手持武器：必须是一档品质武器（档位适用规则单一来源：ZSWeaponSwap.IsRemantleable）
 	local wep = sender:GetActiveWeapon()
 	local wtbl = wep and wep:IsValid() and weapons.Get(wep:GetClass()) or nil
-	if not wtbl or not wtbl.BaseQuality or wtbl.QualityTier ~= 1 then
+	if not ZSWeaponSwap.IsRemantleable(wtbl) then
 		GAMEMODE:ConCommandErrorMessage(sender, translate.ClientGet(sender, "pinv_only_tier1"))
 		return
 	end
@@ -64,28 +67,16 @@ concommand.Add("zs_quickremantle", function(sender, command, arguments)
 		return
 	end
 
-	-- 回退退款额：与当初升级到一档的花费同源同值（换轨时为 0，不扣不退）
-	local refund = revert and GAMEMODE:GetUpgradeScrap(wtbl, 1) or 0
+	-- 回退退款额（退款策略单一来源：ZSWeaponSwap.GetRemantleRefund；换轨时为 0，不扣不退）
+	local refund = ZSWeaponSwap.GetRemantleRefund(wtbl, revert)
 
-	-- 换枪序列（照 zs_upgrade）：给空枪 → 旧枪弹匣退回备弹 → 选中新枪 → 移除旧枪 → 更新备选武器
-	local newwep = sender:GiveEmptyWeapon(targetclass)
-	if newwep and newwep:IsValid() then
-		sender:GetActiveWeapon():EmptyAll(true)
-		sender:SelectWeapon(targetclass)
-		sender:StripWeapon(oldclass)
-		sender:UpdateAltSelectedWeapon()
-
-		-- AmmoIfHas 类武器的弹药计数迁移（照 zs_upgrade）
-		if wtbl.AmmoIfHas then
-			sender:RemoveAmmo(1, wtbl.Primary.Ammo)
-		end
-		if newwep.AmmoIfHas then
-			sender:GiveAmmo(1, newwep.Primary.Ammo)
-		end
+	-- 换枪事务 + 废料结算（与 zs_upgrade 共用换枪事务 module 的一次实现，不再保留复制序列）
+	local newwep = ZSWeaponSwap.Swap(sender, oldclass, targetclass, wtbl)
+	if newwep then
+		ZSWeaponSwap.SettleScrap(sender, { Refund = refund })
 
 		if revert then
 			-- 回退：退还升级废料（不收不付佣金）
-			sender:GiveAmmo(refund, "scrap")
 			sender:CenterNotify(translate.ClientGet(sender, "pinv_reverted"))
 		else
 			-- 一档换轨：费用对冲净 0，不扣不退、不发佣金

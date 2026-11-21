@@ -77,7 +77,8 @@ SWEP.Animations = {
 -- [2/5 开镜开火行为·按武器定位选其一，本段可不拷走基座默认]
 SWEP.CustomSightsAttackAnim = true -- akbar 现用：完全开镜不播关键帧、纯弹簧承担开火表现
 -- SWEP.DoFireAnimation = false    -- 备选：任何状态都不播开火关键帧（纯弹簧极端形态）
-SWEP.SuppressedFireFX = true   -- 备选开关：纯弹簧开火时不手动补发弹壳（枪口焰与此开关无关，始终由框架统一生成；默认补发）
+SWEP.SuppressedFireFX = true   -- 弹簧抑制路径的特效补偿（sh_anim SpawnSuppressedFireFX）：
+                               -- true=抑制开火动画时手动补发弹壳（默认）；false=不补
 
 -- [3/5 双轨后坐力·首行必选，数值按手感调]
 --   FireAnimationEvent 屏蔽，勿在子类重接）
@@ -99,6 +100,12 @@ SWEP.RecoilMax = 6 -- 热度上限
 SWEP.RecoilModifierCap = 1.2 -- 满热度时的后坐力倍率上限
 SWEP.RecoilMaxTotalUp = 45 -- [实际轨] 弹道垂直爬升累积上限(度)
 
+-- [状态倍率 · GetRecoilModifier] 按持枪状态缩放实际轨踢枪量
+SWEP.RecoilMultSights = 0.5 -- 瞄准时后坐力倍率
+SWEP.RecoilMultCrouch = 0.75 -- 蹲下
+SWEP.RecoilMultMidAir = 2.0 -- 空中
+SWEP.RecoilMultMove = 1.3 -- 移动
+
 -- [实际轨] 累积量经 cl_recoil_handler 渐进注入真实视角
 SWEP.RecoilPatternDrift = 0.35 -- 连射方向图案逐发漂移幅度(度)，越大水平走位越飘
 SWEP.RecoilAccumScale = 1 -- 实际轨累积量总乘数（服务器平衡旋钮；显式设定 [4/5] 弹簧参数后不影响视觉层）
@@ -114,8 +121,9 @@ SWEP.CamRecoilFOVStiffness = 200 -- FOV弹簧刚度
 SWEP.CamRecoilFOVDamping = 12 -- FOV弹簧阻尼
 SWEP.CamRecoilADSMult = 2.0 -- 开镜时镜头后坐力增强倍率（随开镜进度线性生效）
 
--- 枪模弹簧（ARC9 式双参数组：`*` 仅作用于开镜；腰射值由对应的 `*HipFire` 定义，
-SWEP.UseVisualRecoil = true -- 启用枪模物理后坐力
+-- 枪模弹簧（ARC9 式双参数组：`*` 仅作用于开镜；腰射值由对应的 `*HipFire` 定义）
+SWEP.UseVisualRecoil = true
+SWEP.VisualRecoilPositionBump = 1.5 -- [ARC9] 开镜越满枪模向眼轴冲程越大（sh_recoil Lerp(ads,1,此值)）
 
 SWEP.VisualRecoilPunch = 0 -- [开镜组] 枪模后坐冲击感（沿视轴的短促抽动分量）
 SWEP.VisualRecoilPunchRandom = 0 -- [可选] 冲击感随机幅度
@@ -129,13 +137,19 @@ SWEP.VisualRecoilRollRandom = 0 -- [可选] 滚转随机幅度
 SWEP.VisualRecoilBack = 3 -- [开镜组] 沿枪身方向的后坐位移（朝射手方向的主体运动）
 SWEP.VisualRecoilBackRandom = 0.2 -- 后坐随机幅度：每发在基准 ± 此值间取落点（0=逐发完全一致）
 
---SWEP.VisualRecoilUpHipFire = 0.6 -- [腰射组示例] Punch/Up/Roll/Back 均有各自 *HipFire 对应项
+-- [腰射组] *HipFire 各项为腰射终值，与开镜组按开镜进度插值；未声明时腰射端按 0
+--（"开镜组字面生效"——akbar 腰射枪模弹簧量全部来自下方 Back 的插值基线）
+SWEP.VisualRecoilPunchHipFire = 0.8 -- 腰射冲击感
+SWEP.VisualRecoilUpHipFire = 0.6    -- 腰射垂直位移
+SWEP.VisualRecoilBackHipFire = 2.0  -- 腰射后坐位移
 SWEP.VisualRecoilStiffness = 200 -- 弹簧刚度 (越高越"硬")
 SWEP.VisualRecoilDamping = 20 -- 弹簧阻尼 (越高越快衰减)
 SWEP.VisualRecoilCenter = Vector(0, 0, 0)
 
 -- 微抖层：独立于上方振幅参数的高频细碎抖动系统（开火后 0.75s 内活跃）
--- 数值是强度倍率；要连主层一起完全静止，除上方振幅归零外还需本行 false
+-- 消费语义（cl_viewmodel/DoSubtleVisualRecoil）：false=关闭；数值=强度倍率
+--（默认 1，腰射端另有 SubtleVisualRecoilHipFire ×2 默认）；要连主层一起完全
+-- 静止，除上方振幅归零外还需本行 false
 SWEP.SubtleVisualRecoil = false
 SWEP.VisualRecoilYawFollow = 0 -- 水平跟随抖动：枪模偏航随实际轨水平漂移摆动（与三振幅参数解耦；0=关闭）
 
@@ -152,12 +166,150 @@ SWEP.BobSprintMult = 1 -- 奔跑摇摆倍率
 
 -- [5/5 弹道与特效·可选，不拷即继承基座默认]
 SWEP.TracerName = "zs_tracer"           -- 曳光：ZS 适配版 ARC9 曳光（基座已默认；置 nil 回引擎默认）
-SWEP.TracerSpeed = 15000                -- 曳光速度 units/s，越大尾迹越短
-SWEP.TracerColor = Color(255, 214, 130) -- 曳光颜色覆写（示例：AKM 暖黄曳光）
-SWEP.TracerSize = 1                     -- 曳光粗细倍率
+SWEP.TracerSpeed = 5000                 -- PolyArms/ARC9 hitscan 曳光速度（effectdata:SetScale(5000)）
+SWEP.TracerColor = Color(255, 255, 190) -- ARC9 / PolyArms 默认淡黄白曳光色
+SWEP.TracerSize = 1                     -- 曳光粗细倍率（zs_tracer 特效读取）
 SWEP.MuzzleFlashEffect = "zs_muzzleflash" -- 枪口焰：ARC9 同款 PCF 粒子（基座已默认；置 false 回引擎原版）
 -- SWEP.MuzzleParticle = "muzzleflash_ak47" -- [升级位] 枪口粒子按武器定制（默认按 HoldType 自动选 muzzleflash_ar 等）
 -- 纯弹簧开火时的弹壳补偿开关见 [2/5] 的 SuppressedFireFX
+
+-- [枪口锚点 · QCA 示例] CS:S 的 c_rif_ak47.mdl 只有两个**无名**视模型附件（1、2），
+-- 没有 "muzzle" 命名附件；而它的世界模型 w_rif_ak47.mdl 有 "muzzle"。
+-- 这导致曳光（读世界模型 muzzle）与第一人称火焰（回退到无名 1 号附件）锚点分家。
+-- 下面用数据锚点把两者统一到同一个物理位置：
+--
+--   bone = "v_weapon.AK47_Parent"  视模型里承载整枪的骨骼（第 39 号，
+--                                 即 ValveBiped.Bip01_R_Hand 的挂载点）
+--   pos/ang = 相对该骨骼的局部坐标。数值由服务器实测反推：
+--             GetAttachment(1) 经 WorldToLocal 到该骨骼 → (0, 3.8657, -25.5269)
+--             再经 LocalToWorld 回算枪口，与附件实测误差 4.6e-05 —— 等价。
+--   注意：世界模型没有 v_weapon.AK47_Parent 骨骼（它只有 ValveBiped.Bip01_R_Hand），
+--         所以 GetQCA(name, true) 会走骨骼缺失分支、declared=false，
+--         曳光自动回退到世界模型自带的 "muzzle" 附件 —— 这是预期行为，
+--         两层各自都精确，无需为世界模型再写一套坐标。
+SWEP.QCAs = {
+	muzzle = {
+		bone = "v_weapon.AK47_Parent",
+		pos = Vector(0, 3.8657, -25.5269),
+		ang = Angle(90, 0, 0),
+		-- [枪口光] 可选：不写就用 ARC9 默认（244,209,66 / 2 / 256 / 2500 / 0.1s）。
+		-- 这里给 AK 稍冷一点的白黄光并把光斑放大一档，示意可调项。
+		light = {
+			r = 255, g = 196, b = 92,
+			Brightness = 2.2,
+			Size = 300,
+		},
+	},
+	eject = {
+		bone = "v_weapon.AK47_Parent",
+		pos = Vector(0, 5.4653, -5.3320),
+		ang = Angle(0, 165, 0),
+	},
+}
+
+-- [自定义骨骼示例] 若模型连 v_weapon.* 这类枪身骨骼都没有，只想要"相对整把枪的某个点"，
+-- 省略 bone 即可 —— 此时以模型根坐标系为基准（见 sh_qca.lua 的 LocalToWorld 兜底）：
+--
+-- SWEP.QCAs = {
+--     muzzle = { pos = Vector(30, 0, -8), ang = Angle(90, 0, 0) },
+-- }
+--
+-- 注意：省略 bone 时 GetQCA 返回 declared=false，sh_anim 的 QCA 分支不会启用它
+-- （保守设计：避免"以为生效了其实是根坐标兜底"）。要真正接管必须给 bone。
+--
+-- 自己量坐标的方法（游戏内控制台，需 sv_cheats 1）：
+--   lua_run local vm=LocalPlayer():GetViewModel() local a=vm:GetAttachment(vm:LookupAttachment("muzzle")) print(a.Pos, a.Ang)
+-- 拿到世界坐标后，减去参考骨骼的世界坐标并转到骨骼局部系（WorldToLocal），
+-- 也可直接用基座的调试命令验证：zs_muzzlefx_check 会打印 QCA 是否生效与反算位置。
+-- 最省事的还是 SCK：摆好元素点「Export QCA」，直接得到下面格式的代码块。
+--
+-- ============================================================================
+-- [SWEP.QCAs 完整写法速查 · 可直接复制]
+-- ============================================================================
+-- 两个锚点各管一件事，别混用：
+--   muzzle —— 枪口（枪管最前端）  → 枪口火焰、曳光弹起点、动态光位置与朝向
+--   eject  —— 抛壳口（枪身中部抛壳窗）→ 弹壳抛出的位置
+--
+-- 字段说明：
+--   bone  参考骨骼名。必填（否则 declared=false 不生效）。
+--         查模型骨骼名：vm:GetBoneName(i) 遍历，或 SCK 骨骼下拉框里看。
+--   pos   相对参考骨骼的局部坐标（Vector）。x=前, y=左, z=上（骨骼局部系）。
+--   ang   相对参考骨骼的局部朝向（Angle）。pitch/yaw/roll。
+--         枪口方向 = ang:Forward()，"90" 常见于补枪管与骨骼轴的 90° 差。
+--   light 可选，枪口动态光参数。false = 关灯。缺省字段用 ARC9 原值。
+--
+-- 【范例 1】只定位置和朝向（最常见）
+-- SWEP.QCAs = {
+--     muzzle = {
+--         bone = "v_weapon.AK47_Parent",
+--         pos = Vector(0, 3.8657, -25.5269),
+--         ang = Angle(90, 0, 0),
+--     },
+-- }
+--
+-- 【范例 2】带自定义枪口光
+-- SWEP.QCAs = {
+--     muzzle = {
+--         bone = "ValveBiped.Bip01_R_Hand",
+--         pos = Vector(39.7721, -6.8233, -4.0555),
+--         ang = Angle(1.146, -0.088, 85.500),
+--         light = {
+--             r = 255, g = 200, b = 60,   -- 颜色 0..255
+--             Brightness = 2.5,           -- 亮度
+--             Size = 320,                 -- 光斑半径（单位）
+--             Decay = 2500,               -- 衰减速度
+--             DieTime = 0.1,              -- 持续秒数
+--         },
+--     },
+-- }
+--
+-- 【范例 3】整枪统一改光、不动位置（位置走模型表或附件链）
+-- SWEP.MuzzleLight = {
+--     r = 255, g = 230, b = 150,
+--     Size = 280,
+-- }
+--
+-- 【范例 4】关掉枪口光，保留火焰
+-- SWEP.QCAs = {
+--     muzzle = { bone = "v_weapon.AK47_Parent", pos = Vector(0, 3.8657, -25.5269),
+--                ang = Angle(90, 0, 0), light = false },
+-- }
+-- （也可以写 SWEP.MuzzleLight = false，效果等同）
+--
+-- 【范例 5】只有位置、想保持原有朝向
+--   ⚠ 不要省略 ang —— ang 缺省会变成 Angle(0,0,0)，火焰朝向会偏。
+--   想沿用附件朝向就别写 QCA，让附件链处理。
+--
+-- 【范例 6】同一把枪打多种火型（MuzzleParticle 可给表）
+-- SWEP.MuzzleParticle = { "muzzleflash_ak47", "muzzleflash_smg" }
+--
+-- 【范例 7】同时指定枪口与抛壳口（弹壳从这里飞出，而不是从枪管口）
+-- SWEP.QCAs = {
+--     muzzle = {
+--         bone = "v_weapon.AK47_Parent",
+--         pos = Vector(0, 3.8657, -25.5269),
+--         ang = Angle(90, 0, 0),
+--     },
+--     eject = {
+--         bone = "v_weapon.AK47_Parent",   -- 可与 muzzle 共用同一参考骨骼
+--         pos = Vector(0, 5.4653, -5.3320),
+--         ang = Angle(0, 165, 0),
+--     },
+-- }
+-- 注：不写 eject 时，若模型没有命名 "eject" 附件，弹壳会退回枪口位置抛出。
+--     ZS 的 24 个 CS:S 枪模已在模型表 MODEL_ANCHORS 里补齐 eject，无需逐把声明。
+--
+-- 【优先级】武器自己的 QCAs  >  模型级 MODEL_ANCHORS[ViewModel]  >  附件回退链
+--   所以给某把枪单独写了 QCA，它会覆盖同模型的兄弟武器。
+-- ============================================================================
+
+-- [TPIK · 第三人称] 默认 bonemerge 镜像路径开箱即用（cl_tpik.lua），无需声明；
+-- 手工校准才解除注释改走手动锚定模式
+-- SWEP.WorldModelOffset = {
+-- 	Pos = Vector(-5.5, 3, -6), Ang = Angle(0, 0, 180),
+-- 	TPIKPos = Vector(-8, 2, -5), TPIKAng = Angle(-12, 0, 180),
+-- 	TPIKPosSightOffset = Vector(-1, 3, -2),
+-- }
 
 ---------------- >>>>>>>> 复制区结束 <<<<<<<< ----------------
 

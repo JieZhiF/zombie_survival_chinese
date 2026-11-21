@@ -250,9 +250,9 @@ CreateClientConVar("zs_alwaysvolunteer", "0", true, true)
 
 -- 获取阵营定义表
 local function GetFactionDef(teamid)
-	for i = 1, #FACTION_DEFS do
-		if FACTION_DEFS[i].TeamID == teamid then
-			return FACTION_DEFS[i]
+	for _, def in ipairs(FACTION_DEFS) do
+		if def.TeamID == teamid then
+			return def
 		end
 	end
 end
@@ -369,7 +369,7 @@ function CheckPANEL:Paint(w, h)
 		surface.DrawOutlinedRect(2, by, box, box)
 	end
 
-	surface.SetFont("ZS2DFontHarmonySmall")
+	surface.SetFont("ZS2DFontHarmonySmallS")
 	surface.SetTextColor(215, 215, 215, 255)
 	surface.SetTextPos(box + 12 * scale, (h - 22 * scale) / 2)
 	surface.DrawText(self.m_LabelText)
@@ -398,7 +398,7 @@ function FramePANEL:BuildLayout()
 	end
 
 	if not IsValid(self.SubTitle) then
-		self.SubTitle = EasyLabel(self, "选择你的阵营，点击对应面板加入", "ZS2DFontHarmonySmall", Color(180, 180, 180))
+		self.SubTitle = EasyLabel(self, "选择你的阵营，点击对应面板加入", "ZS2DFontHarmonySmallS", Color(180, 180, 180))
 		self.SubTitle:SizeToContents()
 	end
 
@@ -479,12 +479,11 @@ function FramePANEL:PaintSpectators(w, h)
 	surface.SetTextPos(w * 0.06, y0 + 6 * scale)
 	surface.DrawText("SPECTATORS (" .. #self.Spectators .. ")")
 
-	surface.SetFont("ZS2DFontHarmonySmall")
+	surface.SetFont("ZS2DFontHarmonySmallS")
 	local x = w * 0.06
 	local y = y0 + 38 * scale
 	local line = 0
-	for i = 1, #self.Spectators do
-		local pl = self.Spectators[i]
+	for _, pl in ipairs(self.Spectators) do
 		local txt = pl:Name() .. "  (" .. pl:Ping() .. ")"
 		local tw = surface.GetTextSize(txt)
 		if x + tw > w * 0.96 then
@@ -513,7 +512,7 @@ function FramePANEL:PaintWorkshopLogo(w, h)
 	local cx = w / 2
 	local cy = h * 0.965
 
-	surface.SetFont("ZS2DFontHarmonySmall")
+	surface.SetFont("ZS2DFontHarmonySmallS")
 	local txt = "STEAM WORKSHOP"
 	local tw = surface.GetTextSize(txt)
 
@@ -714,7 +713,7 @@ function BtnPANEL:Paint(w, h)
 	surface.DrawText(cnttxt)
 
 	-- 中文名称
-	surface.SetFont("ZS2DFontHarmonySmall")
+	surface.SetFont("ZS2DFontHarmonySmallS")
 	local cnw = surface.GetTextSize(def.TitleCN)
 	surface.SetTextColor(180, 180, 180, 255)
 	surface.SetTextPos(w / 2 - cnw / 2, titleY + 52 * scale)
@@ -724,8 +723,7 @@ function BtnPANEL:Paint(w, h)
 	local colY = titleY + 88 * scale
 	surface.SetFont("ZSHUDFontSmaller")
 	surface.SetTextColor(150, 150, 160, 255)
-	for i = 1, #def.Columns do
-		local c = def.Columns[i]
+	for _, c in ipairs(def.Columns) do
 		local tx = c.X * w
 		local tw2 = surface.GetTextSize(c.Label)
 		surface.SetTextPos(c.Align == 0 and tx or tx - tw2, colY)
@@ -736,7 +734,7 @@ function BtnPANEL:Paint(w, h)
 	local rowY = colY + 30 * scale
 	local rowH = 24 * scale
 	local maxrows = math.min(#self.Players, 6)
-	surface.SetFont("ZS2DFontHarmonySmall")
+	surface.SetFont("ZS2DFontHarmonySmallS")
 	local namemax = #def.Columns >= 2 and (def.Columns[2].X - def.Columns[1].X - 0.02) * w or w * 0.4
 	for i = 1, maxrows do
 		local pl = self.Players[i]
@@ -744,8 +742,7 @@ function BtnPANEL:Paint(w, h)
 		if i % 2 == 0 then
 			draw.RoundedBox(2, 6, y - 2, w - 12, rowH - 4, Color(255, 255, 255, 8))
 		end
-		for j = 1, #def.Columns do
-			local c = def.Columns[j]
+		for _, c in ipairs(def.Columns) do
 			local val = GetColumnValue(pl, c.Key)
 			if c.Key == "name" then
 				val = TruncateText(val, namemax)
@@ -768,7 +765,7 @@ function BtnPANEL:Paint(w, h)
 		end
 	end
 	if #self.Players > maxrows then
-		surface.SetFont("ZS2DFontHarmonySmall")
+		surface.SetFont("ZS2DFontHarmonySmallS")
 		surface.SetTextColor(130, 130, 140, 255)
 		surface.SetTextPos(w / 2 - surface.GetTextSize("...") / 2, rowY + maxrows * rowH - 4 * scale)
 		surface.DrawText("...")

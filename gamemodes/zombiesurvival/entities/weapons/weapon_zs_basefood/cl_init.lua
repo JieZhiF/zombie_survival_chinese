@@ -24,7 +24,7 @@ function SWEP:CalcViewModelView(vm, oldpos, oldang, pos, ang)
 	-- 计算吃东西进度的 0~1 插值进度
 	local delta = math.Clamp((CurTime() - self:GetEatStartTime()) / self:GetFoodEatTime(), 0, 1)
 	if delta > 0 then
-		-- 用正弦绝对值产生反复的抖动强度（每秒 3 次完整摆动）
+		-- 用正弦绝对值产生反复的抖动强度（整个进食过程 3 次完整摆动）
 		local lerp = math.sin(6 * math.pi * delta)
 		lerp = math.abs(lerp)
 

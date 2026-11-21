@@ -243,7 +243,7 @@ local function SaveCurrentCart(name)
 			cart[2] = tobuy
 
 			file.Write(GAMEMODE.CartFile, Serialize(GAMEMODE.SavedCarts))
-			print(string.format(translate.Get("Worth_SavedCart"), tostring(name)))
+			print(translate.Format("Worth_SavedCart", tostring(name)))
 
 			LoadCart(i, true)
 			return
@@ -253,7 +253,7 @@ local function SaveCurrentCart(name)
 	GAMEMODE.SavedCarts[#GAMEMODE.SavedCarts + 1] = {name, tobuy}
 
 	file.Write(GAMEMODE.CartFile, Serialize(GAMEMODE.SavedCarts))
-	print(string.format(translate.Get("Worth_SavedCart"), tostring(name)))
+	print(translate.Format("Worth_SavedCart", tostring(name)))
 
 	LoadCart(#GAMEMODE.SavedCarts, true)
 end
@@ -809,7 +809,7 @@ function MakepWorth()
 	local maxW = CalcMaxW(tabFont)
 	-- 最宽标签放不下等宽时按 2px 步进缩小字体，保证所有标签等宽且文字完整显示
 	if maxW > equalW then
-		local conf = ZSFontDLC.GetConfig()["weapon_name_ssp_small"]
+		local conf = ZSFont.GetConfig()["weapon_name_ssp_small"]
 		local size = conf.size
 		while maxW > equalW and size > 12 do
 			size = size - 2

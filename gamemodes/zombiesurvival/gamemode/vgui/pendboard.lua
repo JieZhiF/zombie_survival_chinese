@@ -54,7 +54,7 @@ function MakepEndBoard(winner)
 	frame:SetTitle(" ")
 	pEndBoard = frame
 
-	local y = 8
+	local y = 8 * screenscale
 
 	-- 标题：胜利或失败
 	local heading
@@ -66,7 +66,7 @@ function MakepEndBoard(winner)
 		heading = EasyLabel(frame, translate.Get("endboard_YouHaveLost"), "ZSHUDFontBig", COLOR_RED)
 	end
 	heading:SetPos(wid * 0.5 - heading:GetWide() * 0.5, y)
-	y = y + heading:GetTall() + 16
+	y = y + heading:GetTall() + 16 * screenscale
 	
 	-- 副标题：描述结果
 	local subheading
@@ -76,22 +76,22 @@ function MakepEndBoard(winner)
 		subheading = EasyLabel(frame, translate.Get("endboard_TheUndeadArmyGrowsStronger"), "ZSHUDFontSmaller", COLOR_LIMEGREEN)
 	end
 	subheading:SetPos(wid * 0.5 - subheading:GetWide() * 0.5, y)
-	y = y + subheading:GetTall() + 2
+	y = y + subheading:GetTall() + 2 * screenscale
 	
 	-- 荣誉提名标题
 	local svpan = EasyLabel(frame, translate.Get("endboard_HonorableMentions"), "ZSHUDFontSmall", COLOR_WHITE)
 	
 	svpan:SetPos(wid * 0.5 - svpan:GetWide() * 0.5, y)
-	y = y + svpan:GetTall() + 2
+	y = y + svpan:GetTall() + 2 * screenscale
 
 	-- 荣誉提名玩家列表
 	local list = vgui.Create("DPanelList", frame)
-	list:SetSize(wid - 16, 600 * screenscale)
-	list:SetPos(8, y)
-	list:SetPadding(2)
-	list:SetSpacing(2)
+	list:SetSize(wid - 16 * screenscale, 600 * screenscale)
+	list:SetPos(8 * screenscale, y)
+	list:SetPadding(2 * screenscale)
+	list:SetSpacing(2 * screenscale)
 	list:EnableVerticalScrollbar()
-	y = y + list:GetTall() + 8
+	y = y + list:GetTall() + 8 * screenscale
 
 	frame.List = list
 
@@ -124,7 +124,7 @@ end
 -- Init - 初始化玩家条目面板
 -- ============================================================================
 function PANEL:Init()
-	local screenscale = math.max(1, BetterScreenScale())
+	local screenscale = BetterScreenScale()
 	self:SetSize(200 * screenscale, 38 * screenscale)
 end
 
@@ -159,11 +159,12 @@ function PANEL:SetPlayer(pl, col, misc, misccol, overridename)
 
 	if pl:IsValidPlayer() then
 		local name = overridename or pl:Name()
+		local scale = BetterScreenScale()
 
 		-- 玩家头像
 		local avatar = vgui.Create("AvatarImage", self)
-		avatar:SetPos(2, 2)
-		avatar:SetSize(32, 32)
+		avatar:SetPos(2 * scale, 2 * scale)
+		avatar:SetSize(32 * scale, 32 * scale)
 		avatar:SetPlayer(pl)
 		avatar:SetTooltip(translate.Get("endboard_ClickHereToViewProfile"))
 
@@ -171,13 +172,13 @@ function PANEL:SetPlayer(pl, col, misc, misccol, overridename)
 
 		-- 玩家名字
 		local namelab = EasyLabel(self, name, "ZSHUDFontTiny", col)
-		namelab:SetPos(40, -2)
+		namelab:SetPos(40 * scale, -2 * scale)
 		self.m_pName = namelab
 
 		-- 附加信息（如有）
 		if misc then
 			local misclab = EasyLabel(self, misc, nil, misccol)
-			misclab:SetPos(58, self:GetTall() - 1 - misclab:GetTall())
+			misclab:SetPos(58 * scale, self:GetTall() - 1 - misclab:GetTall())
 		end
 	end
 end

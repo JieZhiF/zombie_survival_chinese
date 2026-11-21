@@ -57,7 +57,6 @@ local MathMin = math.min
 local MathMax = math.max
 local MathClamp = math.Clamp
 local MathRound = math.Round
-local MathPow = math.pow
 local MathAbs = math.abs
 local Tonumber = tonumber
 local Tostring = tostring
@@ -457,6 +456,12 @@ end)
 -- ---------------------------------------------------------------------------
 -- HUD 玩家名牌
 -- ---------------------------------------------------------------------------
+-- HUD_CONFIG 里的像素值按 1080p 设计；绘制时统一经 Hud() 乘 BetterScreenScale()，
+-- 字体则用 cl_init 里按同一比例创建的 ZSInstinctName / ZSInstinctStat。
+local function Hud(px)
+    return px * BetterScreenScale()
+end
+
 local HUD_CONFIG = {
     HEIGHT = 60,
     WIDTH = 200,
@@ -472,8 +477,8 @@ local HUD_CONFIG = {
     EXPANSION_DELAY = 0,
     CONTENT_FADE_TIME = 0.2,
 
-    NAME_FONT = "Trebuchet24",
-    STAT_FONT = "Trebuchet18",
+    NAME_FONT = "ZSInstinctName",
+    STAT_FONT = "ZSInstinctStat",
     HAMMER_TO_METERS = 0.01904,
 }
 
@@ -484,8 +489,8 @@ local function GetPlayerAvatar(ply)
 
     if not avatarMaterials[ply] then
         local avatar = vgui.Create("AvatarImage")
-        avatar:SetSize(HUD_CONFIG.AVATAR_SIZE, HUD_CONFIG.AVATAR_SIZE)
-        avatar:SetPlayer(ply, HUD_CONFIG.AVATAR_SIZE)
+        avatar:SetSize(Hud(HUD_CONFIG.AVATAR_SIZE), Hud(HUD_CONFIG.AVATAR_SIZE))
+        avatar:SetPlayer(ply, math.floor(Hud(HUD_CONFIG.AVATAR_SIZE)))
         avatar:ParentToHUD()
         avatar:SetPaintedManually(true)
         avatarMaterials[ply] = avatar
@@ -517,11 +522,11 @@ local function GetPlayerScreenBounds(ent)
 end
 
 local function easeOutCubic(x)
-    return 1 - MathPow(1 - x, 3)
+    return 1 - (1 - x) ^ 3
 end
 
 local function easeOutExpo(x)
-    return x == 1 and 1 or 1 - MathPow(2, -10 * x)
+    return x == 1 and 1 or 1 - 2 ^ (-10 * x)
 end
 
 -- 计算名牌/标记的展开动画进度（宽度展开 -> 高度展开 -> 内容淡入 -> 整体淡出）
@@ -590,36 +595,36 @@ local function DrawPlayerMarker(ply, markData)
     local stats = GetPlayerStats(ply)
     if not stats then return end
 
-    local currentWidth = HUD_CONFIG.WIDTH * animation.width
-    local currentHeight = HUD_CONFIG.HEIGHT * animation.height
+    local currentWidth = Hud(HUD_CONFIG.WIDTH) * animation.width
+    local currentHeight = Hud(HUD_CONFIG.HEIGHT) * animation.height
 
     local boxX = topPos.x - (currentWidth / 2)
-    local boxY = topPos.y - currentHeight - HUD_CONFIG.MIN_VERTICAL_OFFSET
+    local boxY = topPos.y - currentHeight - Hud(HUD_CONFIG.MIN_VERTICAL_OFFSET)
 
     if animation.height <= 0 then
         Surface.SetDrawColor(ColorAlpha(markData.color, animation.alpha))
-        Surface.DrawRect(boxX, topPos.y - HUD_CONFIG.MIN_VERTICAL_OFFSET, currentWidth, 2)
+        Surface.DrawRect(boxX, topPos.y - Hud(HUD_CONFIG.MIN_VERTICAL_OFFSET), currentWidth, Hud(2))
         return
     end
 
     local bgColor = ColorAlpha(HUD_CONFIG.BACKGROUND_COLOR, animation.alpha)
     DrawRoundedBoxWithBorder(
-        HUD_CONFIG.CORNER_RADIUS,
+        Hud(HUD_CONFIG.CORNER_RADIUS),
         boxX,
         boxY,
         currentWidth,
         currentHeight,
         bgColor,
         ColorAlpha(markData.color, animation.alpha),
-        2
+        Hud(2)
     )
 
     if animation.width ~= 1 or animation.height ~= 1 then return end
 
     local avatar = GetPlayerAvatar(ply)
     if avatar then
-        local avatarX = boxX + HUD_CONFIG.PADDING
-        local avatarY = boxY + (HUD_CONFIG.HEIGHT - HUD_CONFIG.AVATAR_SIZE) / 2
+        local avatarX = boxX + Hud(HUD_CONFIG.PADDING)
+        local avatarY = boxY + (Hud(HUD_CONFIG.HEIGHT) - Hud(HUD_CONFIG.AVATAR_SIZE)) / 2
 
         avatar:SetAlpha(animation.contentAlpha)
         avatar:SetPos(avatarX, avatarY)
@@ -627,22 +632,22 @@ local function DrawPlayerMarker(ply, markData)
 
         Surface.SetDrawColor(ColorAlpha(markData.color, animation.contentAlpha))
         Surface.DrawOutlinedRect(
-            avatarX - 1,
-            avatarY - 1,
-            HUD_CONFIG.AVATAR_SIZE + 2,
-            HUD_CONFIG.AVATAR_SIZE + 2,
-            2
+            avatarX - Hud(1),
+            avatarY - Hud(1),
+            Hud(HUD_CONFIG.AVATAR_SIZE) + Hud(2),
+            Hud(HUD_CONFIG.AVATAR_SIZE) + Hud(2),
+            Hud(2)
         )
     end
 
-    local contentX = boxX + HUD_CONFIG.PADDING + HUD_CONFIG.AVATAR_SIZE + 10
-    local nameY = boxY + 4
-    local statsY = nameY + 30
+    local contentX = boxX + Hud(HUD_CONFIG.PADDING) + Hud(HUD_CONFIG.AVATAR_SIZE) + Hud(10)
+    local nameY = boxY + Hud(4)
+    local statsY = nameY + Hud(30)
 
     Draw.SimpleText(ply:Nick(), HUD_CONFIG.NAME_FONT, contentX, nameY,
         ColorAlpha(HUD_CONFIG.TEXT_COLOR, animation.contentAlpha))
 
-    Draw.SimpleText(StringFormat("%.1fm", stats.distance), HUD_CONFIG.STAT_FONT, contentX, nameY + 17,
+    Draw.SimpleText(StringFormat("%.1fm", stats.distance), HUD_CONFIG.STAT_FONT, contentX, nameY + Hud(17),
         ColorAlpha(HUD_CONFIG.TEXT_COLOR, animation.contentAlpha))
 
     local healthText = StringFormat("HP: %d%%", stats.health)
@@ -655,7 +660,7 @@ local function DrawPlayerMarker(ply, markData)
     if stats.armor > 0 then
         Draw.SimpleText(StringFormat("AP: %d%%", stats.armor),
             HUD_CONFIG.STAT_FONT,
-            contentX + healthWidth + 10,
+            contentX + healthWidth + Hud(10),
             statsY,
             Color(80, 180, 255, animation.contentAlpha)
         )
@@ -794,7 +799,7 @@ local function SetupModelPanel(ent, markData)
     end
 
     local panel = vgui.Create("DModelPanel")
-    panel:SetSize(HUD_CONFIG.AVATAR_SIZE, HUD_CONFIG.AVATAR_SIZE)
+    panel:SetSize(Hud(HUD_CONFIG.AVATAR_SIZE), Hud(HUD_CONFIG.AVATAR_SIZE))
     panel:SetModel(model)
 
     local originalPaint = panel.Paint
@@ -891,36 +896,36 @@ local function DrawEntityMarker(ent, markData)
     local bottomPos, topPos = GetPlayerScreenBounds(ent)
     if not (bottomPos.visible or topPos.visible) then return end
 
-    local currentWidth = HUD_CONFIG.WIDTH * animation.width
-    local currentHeight = HUD_CONFIG.HEIGHT * animation.height
+    local currentWidth = Hud(HUD_CONFIG.WIDTH) * animation.width
+    local currentHeight = Hud(HUD_CONFIG.HEIGHT) * animation.height
 
     local boxX = topPos.x - (currentWidth / 2)
-    local boxY = topPos.y - currentHeight - HUD_CONFIG.MIN_VERTICAL_OFFSET
+    local boxY = topPos.y - currentHeight - Hud(HUD_CONFIG.MIN_VERTICAL_OFFSET)
 
     if animation.height <= 0 then
         Surface.SetDrawColor(ColorAlpha(markData.color, animation.alpha))
-        Surface.DrawRect(boxX, topPos.y - HUD_CONFIG.MIN_VERTICAL_OFFSET, currentWidth, 2)
+        Surface.DrawRect(boxX, topPos.y - Hud(HUD_CONFIG.MIN_VERTICAL_OFFSET), currentWidth, Hud(2))
         return
     end
 
     local bgColor = ColorAlpha(GetEntityBackgroundColor(ent), animation.alpha)
     DrawRoundedBoxWithBorder(
-        HUD_CONFIG.CORNER_RADIUS,
+        Hud(HUD_CONFIG.CORNER_RADIUS),
         boxX,
         boxY,
         currentWidth,
         currentHeight,
         bgColor,
         ColorAlpha(markData.color, animation.alpha),
-        2
+        Hud(2)
     )
 
     if animation.width ~= 1 or animation.height ~= 1 then return end
 
     SetupModelPanel(ent, markData)
 
-    local modelX = boxX + HUD_CONFIG.PADDING
-    local modelY = boxY + (HUD_CONFIG.HEIGHT - HUD_CONFIG.AVATAR_SIZE) / 2
+    local modelX = boxX + Hud(HUD_CONFIG.PADDING)
+    local modelY = boxY + (Hud(HUD_CONFIG.HEIGHT) - Hud(HUD_CONFIG.AVATAR_SIZE)) / 2
 
     if markData.modelPanel then
         markData.modelPanel:SetAlpha(animation.contentAlpha)
@@ -929,23 +934,23 @@ local function DrawEntityMarker(ent, markData)
 
         Surface.SetDrawColor(ColorAlpha(markData.color, animation.contentAlpha))
         Surface.DrawOutlinedRect(
-            modelX - 1,
-            modelY - 1,
-            HUD_CONFIG.AVATAR_SIZE + 2,
-            HUD_CONFIG.AVATAR_SIZE + 2,
-            2
+            modelX - Hud(1),
+            modelY - Hud(1),
+            Hud(HUD_CONFIG.AVATAR_SIZE) + Hud(2),
+            Hud(HUD_CONFIG.AVATAR_SIZE) + Hud(2),
+            Hud(2)
         )
     end
 
-    local contentX = boxX + HUD_CONFIG.PADDING
+    local contentX = boxX + Hud(HUD_CONFIG.PADDING)
     if markData.modelPanel then
-        contentX = contentX + HUD_CONFIG.AVATAR_SIZE + 10
+        contentX = contentX + Hud(HUD_CONFIG.AVATAR_SIZE) + Hud(10)
     end
 
-    local nameY = boxY + 2
-    local statsY = nameY + 30
+    local nameY = boxY + Hud(2)
+    local statsY = nameY + Hud(30)
 
-    local availableWidth = currentWidth - (contentX - boxX) - HUD_CONFIG.PADDING
+    local availableWidth = currentWidth - (contentX - boxX) - Hud(HUD_CONFIG.PADDING)
     local displayName = WrapText(GetEntityDisplayName(ent), HUD_CONFIG.NAME_FONT, availableWidth)
 
     Draw.SimpleText(displayName, HUD_CONFIG.NAME_FONT, contentX, nameY,
@@ -953,7 +958,7 @@ local function DrawEntityMarker(ent, markData)
 
     local distance = LocalPlayer():GetPos():Distance(ent:GetPos()) * HUD_CONFIG.HAMMER_TO_METERS
     Draw.SimpleText(StringFormat("%.1fm", distance), HUD_CONFIG.STAT_FONT,
-        contentX, nameY + 18,
+        contentX, nameY + Hud(18),
         ColorAlpha(HUD_CONFIG.TEXT_COLOR, animation.contentAlpha))
 
     if (ent:IsNPC() or ent:IsNextBot()) and ent.Health and ent:Health() > 0 then
@@ -965,6 +970,21 @@ local function DrawEntityMarker(ent, markData)
         )
     end
 end
+
+-- 改分辨率后头像/模型缩略图是按旧尺寸建的，清掉让它们按新 BetterScreenScale 重建
+hook.Add("OnScreenSizeChanged", "ZSInstinctResize", function()
+    for _, avatar in pairs(avatarMaterials) do
+        if IsValid(avatar) then avatar:Remove() end
+    end
+    avatarMaterials = {}
+
+    for _, markData in pairs(markedEntities) do
+        if IsValid(markData.modelPanel) then
+            markData.modelPanel:Remove()
+            markData.modelPanel = nil
+        end
+    end
+end)
 
 hook.Add("EntityRemoved", "ZSInstinctCleanupPanels", function(ent)
     if markedEntities[ent] and markedEntities[ent].modelPanel then

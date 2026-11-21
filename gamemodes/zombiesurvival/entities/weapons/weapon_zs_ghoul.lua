@@ -4,13 +4,11 @@ SWEP.PrintName = ""..translate.Get("weapon_zs_ghoul")
 
 SWEP.Base = "weapon_zs_zombie"
 
-SWEP.MeleeDamage = 19
-SWEP.MeleeForceScale = 0.5
-SWEP.SlowDownScale = 0.25
-SWEP.EnfeebleDurationMul = 10 / SWEP.MeleeDamage
---[[SWEP.MeleeForceScale = 0.1
-SWEP.SlowDownScale = 2.25
-SWEP.SlowDownImmunityTime = 2]]
+-- [攻击档案 adapter · 工单 22] 攻击数据（近战伤害/攻速/吼叫）唯一声明处是职业
+-- gamemode/zombieclasses/ghoul.lua 的 CLASS.Attack；本武器只解析档案（薄 adapter）。
+-- 旧数据块（MeleeDamage/MeleeForceScale/SlowDownScale/EnfeebleDurationMul）已移入职业
+SWEP.AttackFromClass = true
+SWEP.AlertOnReload = true -- 换弹键触发吼叫（基础武器配置行为）
 
 function SWEP:ApplyMeleeDamage(ent, trace, damage)
 	ent:PoisonDamage(damage, self:GetOwner(), self, trace.HitPos)
@@ -22,18 +20,8 @@ function SWEP:ApplyMeleeDamage(ent, trace, damage)
 	end
 end
 
-function SWEP:Reload()
-	self.BaseClass.SecondaryAttack(self)
-end
-
-function SWEP:PlayAlertSound()
-	self:GetOwner():EmitSound("npc/fast_zombie/fz_alert_close1.wav", 75, math.Rand(70, 80))
-end
-SWEP.PlayIdleSound = SWEP.PlayAlertSound
-
-function SWEP:PlayAttackSound()
-	self:EmitSound("npc/fast_zombie/leap1.wav", 74, math.Rand(110, 130))
-end
+-- （换弹吼叫 → SWEP.AlertOnReload；三处 Play*Sound 样板 → CLASS.Attack.sounds
+--   由基础武器 [吼叫样板 · 配置行为] 统一消费，均已收敛）
 
 local Spread = {
 	{0, 0},

@@ -24,7 +24,8 @@ include("cl_draw.lua")  -- 客户端绘制
 include("cl_util.lua")  -- 客户端工具函数
 include("cl_global.lua")  -- 武器选择槽位常量 WEPSELECT_*
 include("cl_options.lua")  -- 客户端选项
-include("cl_fontdlc.lua")  -- 字体DLC
+include("cl_crosshair.lua")  -- CS2 风格准星（像素单位 / 样式 0~9 / 描边与动态参数）
+include("cl_font.lua")  -- 字体总表（所有字体定义与创建）
 include("cl_namecards.lua")  -- 名片系统（材质缓存/屏蔽开关/下拉数据）
 include("cl_scoreboard.lua")  -- 计分板
 include("cl_targetid.lua")  -- 目标标识
@@ -32,6 +33,7 @@ include("cl_postprocess.lua")  -- 后处理特效
 include("cl_instinct.lua")  -- 僵尸声呐扫描/透视标记 (Instinct 移植)
 include("cl_voicesets.lua")  -- 语音集
 include("cl_tpik.lua")  -- 第三人称逆向运动学（TPIK，移植自 ARC9）
+include("cl_debugmenu.lua")  -- 调试菜单客户端（网络接收 / 取值读写 / zs_debug_dump）
 include("cl_net.lua")  -- 网络消息
 include("skillweb/cl_skillweb.lua")  -- 技能树客户端
 
@@ -53,6 +55,7 @@ include("vgui/pmainmenu.lua")  -- 主菜单面板
 include("vgui/poptions.lua")  -- 选项面板
 include("vgui/phelp.lua")  -- 帮助面板
 include("vgui/ptutorial.lua")  -- 新手教程面板
+include("vgui/pdebugmenu.lua")  -- 调试菜单面板（!debugmenu）
 include("vgui/pclassselect.lua")  -- 职业选择
 include("vgui/pweapons.lua")  -- 武器面板
 include("vgui/pendboard.lua")  -- 结束面板
@@ -163,7 +166,6 @@ local vector_up = Vector(0, 0, 1)
 local vector_down = Vector(0, 0, -1)
 
 --local surface_SetFont = surface.SetFont
---local surface_SetTexture = surface.SetTexture
 local surface_SetMaterial = surface.SetMaterial
 local surface_SetDrawColor = surface.SetDrawColor
 --local surface_DrawLine = surface.DrawLine
@@ -479,50 +481,57 @@ function GM:OnReloaded()
 end
 
 -- The whole point of this is so we don't need to check if the local player is valid 1000 times a second.
--- 所有函数初始为空，找到本地玩家后才填充真实函数
-function GM:Think() end
-GM.HUDWeaponPickedUp = GM.Think
-GM.Think = GM._Think
-GM.HUDShouldDraw = GM.Think
-GM.CachedFearPower = GM.Think
-GM.CalcView = GM.Think
-GM.ShouldDrawLocalPlayer = GM.Think
-GM.PostDrawOpaqueRenderables = GM.Think
-GM.PostDrawTranslucentRenderables = GM.Think
-GM.HUDPaint = GM.Think
-GM.HUDPaintBackground = GM.Think
-GM.CreateMove = GM.Think
-GM.PrePlayerDraw = GM.Think
-GM.PostPlayerDraw = GM.Think
-GM.InputMouseApply = GM.Think
-GM.GUIMousePressed = GM.Think
-GM.HUDWeaponPickedUp = GM.Think
--- 当找到本地玩家时，将占位函数替换为真实实现
+-- ==================== 延迟 hook seam：一次声明，统一激活 ====================
+-- 每个延迟 hook 只声明一次（钩子名 + 实现引用）；空占位安装与 LocalPlayerFound 换回
+-- 都从这张表推导，不再维护两份清单。实现引用是 "_" 前缀的 GM 方法键，激活时才解析，
+-- 因此实现可以放在任意文件（_CreateMove 在 player_movement/client/player_movement.lua、
+-- _RenderScene 与 _RenderScreenspaceEffects 在 cl_postprocess.lua、其余在本文件后段）。
+-- when 可选：激活条件，不满足时保持空占位（RenderScreenspaceEffects 的 DX≥80 门槛）。
+-- 显式例外（不进本表）：PostDrawOpaqueRenderables —— 仓库中并无 _PostDrawOpaqueRenderables
+-- 实现，旧两份清单把它点名却从未恢复（陈旧漂移）；退出延迟清单后行为回到基类语义（与现状一致）。
+-- 修复的漂移缺陷：①旧占位别名在 GM.Think = GM._Think 处把空占位换成 nil（该行之后全部别名
+-- 落空，基类实现在就绪前穿透）；②HUDWeaponPickedUp 被重复点名；③PostDrawOpaqueRenderables
+-- 从未被恢复；④RenderScene/SetupSkyboxFog/SetupWorldFog/RenderScreenspaceEffects 被换回却从未被占位。
+local function DeferredHookPlaceholder() end
+
+GM.DeferredHooks = {
+	{ name = "Think", impl = "_Think" },
+	{ name = "HUDShouldDraw", impl = "_HUDShouldDraw" },
+	{ name = "CachedFearPower", impl = "_CachedFearPower" },
+	{ name = "CalcView", impl = "_CalcView" },
+	{ name = "ShouldDrawLocalPlayer", impl = "_ShouldDrawLocalPlayer" },
+	{ name = "PostDrawTranslucentRenderables", impl = "_PostDrawTranslucentRenderables" },
+	{ name = "HUDPaint", impl = "_HUDPaint" },
+	{ name = "HUDPaintBackground", impl = "_HUDPaintBackground" },
+	{ name = "CreateMove", impl = "_CreateMove" },
+	{ name = "PrePlayerDraw", impl = "_PrePlayerDraw" },
+	{ name = "PostPlayerDraw", impl = "_PostPlayerDraw" },
+	{ name = "InputMouseApply", impl = "_InputMouseApply" },
+	{ name = "GUIMousePressed", impl = "_GUIMousePressed" },
+	{ name = "HUDWeaponPickedUp", impl = "_HUDWeaponPickedUp" },
+	{ name = "RenderScene", impl = "_RenderScene" },
+	{ name = "SetupSkyboxFog", impl = "_SetupSkyboxFog" },
+	{ name = "SetupWorldFog", impl = "_SetupWorldFog" },
+	{ name = "RenderScreenspaceEffects", impl = "_RenderScreenspaceEffects",
+		when = function() return render.GetDXLevel() >= 80 end },
+}
+
+-- 占位安装（装载期）：设计意图「所有函数初始为空，找到本地玩家后才填充真实函数」
+for _, decl in ipairs(GM.DeferredHooks) do
+	GM[decl.name] = DeferredHookPlaceholder
+end
+
+-- 当找到本地玩家时，由激活循环统一换回真实实现
 function GM:LocalPlayerFound()
-	self.Think = self._Think
-	self.HUDShouldDraw = self._HUDShouldDraw
-	self.CachedFearPower = self._CachedFearPower
-	self.CalcView = self._CalcView
-	self.ShouldDrawLocalPlayer = self._ShouldDrawLocalPlayer
-	self.PostDrawTranslucentRenderables = self._PostDrawTranslucentRenderables
-	self.HUDPaint = self._HUDPaint
-	self.HUDPaintBackground = self._HUDPaintBackground
-	self.CreateMove = self._CreateMove
-	self.PrePlayerDraw = self._PrePlayerDraw
-	self.PostPlayerDraw = self._PostPlayerDraw
-	self.InputMouseApply = self._InputMouseApply
-	self.GUIMousePressed = self._GUIMousePressed
-	self.HUDWeaponPickedUp = self._HUDWeaponPickedUp
-	self.RenderScene = self._RenderScene
-	self.SetupSkyboxFog = self._SetupSkyboxFog
-	self.SetupWorldFog = self._SetupWorldFog
+	for _, decl in ipairs(self.DeferredHooks) do
+		local impl = self[decl.impl]
+		if impl ~= nil and (decl.when == nil or decl.when()) then
+			self[decl.name] = impl
+		end
+	end
 
 	LocalPlayer().LegDamage = 0
 	LocalPlayer().ArmDamage = 0
-
-	if render.GetDXLevel() >= 80 then
-		self.RenderScreenspaceEffects = self._RenderScreenspaceEffects
-	end
 end
 
 -- ==================== 恐惧计与符文绘制 ====================
@@ -719,16 +728,8 @@ local lastwarntim = -1
 function GM:_Think()
 	local time = CurTime()
 
-	-- PvE：倒地自救——轮询物理 R 键（input.IsKeyDown 直接读键盘，不受死亡状态/按键派发影响）
-	-- 死亡玩家的 GM:KeyPress/PlayerButtonDown 不触发，只能用物理检测
-	if MySelf and MySelf:IsValid() and MySelf.ZSDowned and MySelf.ZSDowned:IsValid() then
-		if input.IsKeyDown(KEY_R) and not MySelf.ZSReviveSent then
-			MySelf.ZSReviveSent = true
-			RunConsoleCommand("zs_selfrevive")
-		elseif not input.IsKeyDown(KEY_R) then
-			MySelf.ZSReviveSent = nil
-		end
-	end
+	-- PvE：倒地自救——轮询物理 R 键（实现归 downed module 的 ZSDowned.ClientSelfRevivePoll）
+	ZSDowned.ClientSelfRevivePoll()
 
 	if self:GetEscapeStage() == ESCAPESTAGE_DEATH then
 		self.DeathFog = math.min(self.DeathFog + FrameTime() / 5, 1)
@@ -839,7 +840,7 @@ local cv_ShouldPlayMusic = CreateClientConVar("zs_playmusic", 1, true, false)
 local NextBeat = 0
 local LastBeatLevel = 0
 -- PvE 倒地队友标记显示模式（本地设置，每人独立）：0=不显示 1=可见 2=穿墙
-local cv_DownedMarker = CreateClientConVar("zs_downmarker", "1", true, false)
+local cv_DownedMarker = CreateClientConVar("zs_downmarker", "2", true, false)
 -- 播放心跳/背景音乐节拍
 function GM:PlayBeats(teamid, fear)
 	if RealTime() <= NextBeat or not gamemode.Call("ShouldPlayBeats", teamid, fear) then return end
@@ -926,42 +927,23 @@ net.Receive(NET_MSG.NEXTRESUPPLYUSE, function(length)
 	MySelf.NextUse = net.ReadFloat()
 end)
 
--- 接收 PvE 救援开始消息：记录"我在救谁"（用于救援读条 HUD）
+-- 接收 PvE 救援开始消息：状态应用归 downed module（ZSDowned.ClientApplyRescue），此处只做 net 输入 adapter
 net.Receive(NET_MSG.ZSRESCUE, function(length)
 	local target = net.ReadEntity()
 	local rescuer = net.ReadEntity()
-	if MySelf and MySelf:IsValid() then
-		if not target:IsValid() then
-			-- 救援取消（NULL target）
-			if rescuer == MySelf then
-				MySelf.ZSRescuing = nil
-			end
-			return
-		end
-		if rescuer == MySelf then
-			MySelf.ZSRescuing = target
-		elseif target == MySelf then
-			-- 倒地者视角：记录救援者（HUD 显示"XX 正在救援你"）
-			MySelf.ZSRescuerName = rescuer:Name()
-		end
-	end
+	ZSDowned.ClientApplyRescue(target, rescuer)
 end)
 
--- 接收 PvE 倒地消息：客户端标记倒地状态（服务端实体已同步 ZSDowned，这里刷新次数显示）
+-- 接收 PvE 倒地消息：次数显示记录归 downed module（ZSDowned.ClientApplyDowned）
 net.Receive(NET_MSG.ZSDOWNED, function(length)
 	local pl = net.ReadEntity()
 	local count = net.ReadUInt(8)
-	if pl == MySelf and MySelf:IsValid() then
-		MySelf.ZSDownedCount = count
-	end
+	ZSDowned.ClientApplyDowned(pl, count)
 end)
 
--- 接收 PvE 真死消息：清除本地救援状态
+-- 接收 PvE 真死消息：清除本地救援状态（ZSDowned.ClientApplyTrueDeath）
 net.Receive(NET_MSG.ZSTRUEDEATH, function(length)
-	if MySelf and MySelf:IsValid() then
-		MySelf.ZSRescuing = nil
-		MySelf.ZSRescuerName = nil
-	end
+	ZSDowned.ClientApplyTrueDeath()
 end)
 
 -- ==================== 人类HUD ====================
@@ -1008,12 +990,13 @@ function GM:HumanHUD(screenscale)
 
 		local drown = MySelf.status_drown
 		if drown and drown:IsValid() then
+			local breathbarh = 12 * screenscale
 			surface_SetDrawColor(0, 0, 0, 60)
-			surface_DrawRect(w * 0.4, h * 0.35, w * 0.2, 12)
+			surface_DrawRect(w * 0.4, h * 0.35, w * 0.2, breathbarh)
 			surface_SetDrawColor(30, 30, 230, 180)
-			surface_DrawOutlinedRect(w * 0.4, h * 0.35, w * 0.2, 12)
-			surface_DrawRect(w * 0.4, h * 0.35, w * 0.2 * (1 - drown:GetDrown()), 12)
-			draw_SimpleTextBlurry(translate.Get("breath").." ", "ZSHUDFontSmall", w * 0.4, h * 0.35 + 6, COLOR_LBLUE, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)--好像是溺水
+			surface_DrawOutlinedRect(w * 0.4, h * 0.35, w * 0.2, breathbarh)
+			surface_DrawRect(w * 0.4, h * 0.35, w * 0.2 * (1 - drown:GetDrown()), breathbarh)
+			draw_SimpleTextBlurry(translate.Get("breath").." ", "ZSHUDFontSmall", w * 0.4, h * 0.35 + 6 * screenscale, COLOR_LBLUE, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)--好像是溺水
 		end
 	end
 	local stowage = MySelf:IsSkillActive(SKILL_STOWAGE)
@@ -1046,13 +1029,14 @@ function GM:_HUDPaint()
 	self:HUDDrawTargetID(myteam, screenscale)
 
 	-- PvE：倒地状态优先渲染倒地 HUD
-	if MySelf.ZSDowned and MySelf.ZSDowned:IsValid() then
+	if ZSDowned.IsDowned(MySelf) then
 		self:ZSDownedHUD(screenscale)
 		return
 	end
 
 	-- PvE：救援者正在救倒地队友时显示读条
-	if MySelf.ZSRescuing and MySelf.ZSRescuing:IsValid() then
+	local zsrescuetarget = ZSDowned.GetRescuing(MySelf)
+	if zsrescuetarget and zsrescuetarget:IsValid() then
 		self:RescueProgressHUD(screenscale)
 	end
 
@@ -1072,13 +1056,13 @@ function GM:_HUDPaint()
 end
 
 -- ==================== PvE 倒地 HUD（L4D2 风格） ====================
+-- 数据一律经 downed module 的读 interface（ZSDowned.Get*），不直接摸 DT 槽位
 function GM:ZSDownedHUD(screenscale)
 	local w, h = ScrW(), ScrH()
-	local status = MySelf.ZSDowned
 
-	local cur = status:GetDownedHealth()
-	local curmax = status:GetDownedHealthMax()
-	local count = status:GetDownedCount()
+	local cur = ZSDowned.GetHealth(MySelf)
+	local curmax = ZSDowned.GetHealthMax(MySelf)
+	local count = ZSDowned.GetDownCount(MySelf)
 	local frac = curmax > 0 and math.max(0, math.min(1, cur / curmax)) or 0
 
 	-- 屏幕中央红色提示
@@ -1087,7 +1071,7 @@ function GM:ZSDownedHUD(screenscale)
 
 	-- 本局已倒地次数提示
 	if count > 0 then
-		draw_SimpleTextBlurry("倒地次数：" .. count .. " / " .. (GAMEMODE.ZSDownedLimit or 3), "ZSHUDFontSmaller", w * 0.5, h * 0.38 + draw_GetFontHeight("ZSHUDFont") * 1.5, COLOR_GRAY, TEXT_ALIGN_CENTER)
+		draw_SimpleTextBlurry("倒地次数：" .. count .. " / " .. ZSDowned.Limit, "ZSHUDFontSmaller", w * 0.5, h * 0.38 + draw_GetFontHeight("ZSHUDFont") * 1.5, COLOR_GRAY, TEXT_ALIGN_CENTER)
 	end
 
 	-- 自救道具提示
@@ -1115,9 +1099,9 @@ function GM:ZSDownedHUD(screenscale)
 	surface.DrawText(txt)
 
 	-- 被救援读条提示
-	local rescuer = status:GetRescuer()
+	local rescuer = ZSDowned.GetRescuer(MySelf)
 	if rescuer and rescuer:IsValid() then
-		local pfrac = status:GetRescueProgress() or 0
+		local pfrac = ZSDowned.GetRescueProgress(MySelf)
 
 		draw_SimpleTextBlurry(rescuer:Name() .. " 正在救援你…", "ZSHUDFontSmall", w * 0.5, h * 0.45, COLOR_GREEN, TEXT_ALIGN_CENTER)
 
@@ -1139,16 +1123,16 @@ function GM:DrawDownedMarkers(screenscale)
 
 	-- 仅存活的真人人类可见（自己倒地时看自己的倒地 HUD，不画队友标记）
 	if P_Team(MySelf) ~= TEAM_HUMAN or not MySelf:Alive() then return end
-	if MySelf.ZSDowned and MySelf.ZSDowned:IsValid() then return end
+	if ZSDowned.IsDowned(MySelf) then return end
 
 	local eyepos = EyePos()
 
 	surface_SetMaterial(matDowned)
 
 	for _, pl in pairs(team.GetPlayers(TEAM_HUMAN)) do
-		if pl ~= MySelf and pl.ZSDowned and pl.ZSDowned:IsValid() and not pl:Alive() then
-			-- 标记锚点：状态实体位置（服务端 EnterZSDowned 时固定同步，最可靠）
-			local pos = pl.ZSDowned:GetPos() + Vector(0, 0, 40)
+		if pl ~= MySelf and ZSDowned.IsDowned(pl) and not pl:Alive() then
+			-- 标记锚点：状态实体位置（服务端 Enter 时固定同步，最可靠）
+			local pos = ZSDowned.GetDownedPos(pl) + Vector(0, 0, 40)
 
 			-- 可见性检测（模式 1：被墙挡不显示）
 			local visible = true
@@ -1196,13 +1180,13 @@ function GM:DrawDownedMarkers(screenscale)
 end
 
 -- ==================== PvE 救援者读条 HUD ====================
+-- 数据一律经 downed module 的读 interface（ZSDowned.Get*），不直接摸 DT 槽位
 function GM:RescueProgressHUD(screenscale)
 	local w, h = ScrW(), ScrH()
-	local target = MySelf.ZSRescuing
-	if not target:IsValid() or not target.ZSDowned or not target.ZSDowned:IsValid() then return end
+	local target = ZSDowned.GetRescuing(MySelf)
+	if not target or not target:IsValid() or not ZSDowned.IsDowned(target) then return end
 
-	local status = target.ZSDowned
-	local pfrac = status:GetRescueProgress() or 0
+	local pfrac = ZSDowned.GetRescueProgress(target)
 
 	-- 屏幕中央提示
 	draw_SimpleTextBlurry("正在救援 " .. target:Name() .. "…（按住 E）", "ZSHUDFontSmall", w * 0.5, h * 0.4, COLOR_GREEN, TEXT_ALIGN_CENTER)
@@ -1651,264 +1635,42 @@ function GM:_CachedFearPower()
 	return Current
 end
 
--- ==================== 字体创建辅助 ====================
-function surface.CreateLegacyFont(font, size, weight, antialias, additive, name, shadow, outline, blursize)
-	surface.CreateFont(name, {font = font, size = size, weight = weight, antialias = antialias, additive = additive, shadow = shadow, outline = outline, blursize = blursize})
-end
+-- ==================== 字体 ====================
+-- 所有字体定义与创建集中在 cl_font.lua（ZSFont）；这里只负责初始化时全量创建一次。
 
-local fontfamily = "Ghoulish Fright AOE"
-local fontfamilysm = "Remington Noiseless"
-local fontfamilynoksidi = "typenoksidi"
-local fontfamily3d = "hidden"
-local fontsizeadd = 8
-local fontweight = 0
-   
-surface.CreateFont( "zs_floatingtext_melee", {
-    font = "typenoksidi", --typenoksidi -- Original: Remington Noiseless
-    extended = false,
-    size = 40,
-    shadow = true,
-    outline = true,
-})
+-- ==================== 分辨率变化：重建缩放字体并重排 HUD ====================
+-- 字体只在 Initialize 建一次；玩家在游戏内改分辨率 / 窗口大小时 BetterScreenScale 会变，
+-- 不重建字体就会出现「框变大了、字没变大」。这里把字体与 HUD 一起刷新。
+hook.Add("OnScreenSizeChanged", "ZS_UI_Rescale", function()
+	if not GAMEMODE.InterfaceSize then return end
 
-surface.CreateFont( "ZSM_Coolvetica", {
-    font = "Coolvetica", --Ghoulish Fright AOE --Remington Noiseless
-    extended = false,
-    size = 25,
-    shadow = true,
-    outline = true,
-})
-    
-surface.CreateFont( "ZSM_CoolveticaBlur", {
-    font = "Coolvetica", --Ghoulish Fright AOE --Remington Noiseless
-    extended = false,
-    size = 25,
-    shadow = true,
-    outline = true,
-    blursize = 3,
-})
+	ZSFont.CreateScalingFonts()
 
-surface.CreateFont( "csfont", {
-font = "csd", 
-extended = false,
-size = 65,
-weight = 0,
-blursize = 0,
-scanlines = 0, 
-})
+	if GAMEMODE.EmptyCachedFontHeights then
+		GAMEMODE:EmptyCachedFontHeights()
+	end
 
--- New font definitions
-surface.CreateFont("RemingtonNoiseless", {
-    font = "Remington Noiseless", -- The font name as recognized by the system
-    extended = false,
-    size = 22, -- Adjust the size as needed
-    shadow = true,
-    outline = true,
-})
+	-- GameStatePanel 的尺寸由外面 SetSize 指定，PerformLayout 不会重算
+	if IsValid(GAMEMODE.GameStatePanel) then
+		local screenscale = BetterScreenScale()
+		GAMEMODE.GameStatePanel:SetSize(screenscale * 420, screenscale * 80)
+	end
 
-surface.CreateFont("RemingtonNoiselessBlur", {
-    font = "Remington Noiseless", -- The font name as recognized by the system
-    extended = false,
-    size = 22, -- Adjust the size as needed
-    shadow = true,
-    outline = true,
-    blursize = 3, -- Adding blursize for the blurred version
-})
+	-- 其余 HUD 面板在 PerformLayout 里按新的 BetterScreenScale 重算
+	for _, panel in ipairs({GAMEMODE.HealthHUD, GAMEMODE.StatusHUD, GAMEMODE.XPHUD, GAMEMODE.TopNotificationHUD, GAMEMODE.CenterNotificationHUD}) do
+		if IsValid(panel) then
+			panel:InvalidateLayout()
+		end
+	end
 
-surface.CreateFont("Typenoksidi", {
-    font = "typenoksidi", -- The font name as recognized by the system
-    extended = false,
-    size = 22, -- Adjust the size as needed
-    shadow = true,
-    outline = true,
-})
+	-- 计分板把行高、头像尺寸缓存在面板里，直接重建
+	if GAMEMODE.ScoreboardRebuild then
+		GAMEMODE:ScoreboardRebuild()
+	end
 
-surface.CreateFont("TypenoksidiBlur", {
-    font = "typenoksidi", -- The font name as recognized by the system
-    extended = false,
-    size = 22, -- Adjust the size as needed
-    shadow = true,
-    outline = true,
-    blursize = 3, -- Adding blursize for the blurred version
-})
-
-surface.CreateFont("GhoulishFrightAOE", {
-    font = "Ghoulish Fright AOE", -- The font name as recognized by the system
-    extended = false,
-    size = 35, -- Adjust the size as needed
-    shadow = true,
-    outline = true,
-})
-
-surface.CreateFont("GhoulishFrightAOEBlur", {
-    font = "Ghoulish Fright AOE", -- The font name as recognized by the system
-    extended = false,
-    size = 35, -- Adjust the size as needed
-    shadow = true,
-    outline = true,
-    blursize = 3, -- Adding blursize for the blurred version
-})
-
-
--- ==================== 3D字体创建 ====================
-function GM:Create3DFonts()
-	local fontsizeadd3D = 0
-	local fontweight3D = 0
-
-	surface.CreateLegacyFont(fontfamily3d, 28 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DFontSmaller", false, true)
-	surface.CreateLegacyFont(fontfamily3d, 48 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DFontSmall", false, true)
-	surface.CreateLegacyFont(fontfamily3d, 72 + fontsizeadd3D, fontweight3D, false, false, "ZS3D2DFont", false, true)
-	surface.CreateLegacyFont(fontfamily3d, 128 + fontsizeadd3D, fontweight3D, false, false, "ZS3D2DFontBig", false, true)
-	surface.CreateLegacyFont(fontfamily3d, 28 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DFontSmallerBlur", false, false, 16)
-	surface.CreateLegacyFont(fontfamily3d, 48 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DFontSmallBlur", false, false, 16)
-	surface.CreateLegacyFont(fontfamily3d, 72 + fontsizeadd3D, fontweight3D, false, false, "ZS3D2DFontBlur", false, false, 16)
-	surface.CreateLegacyFont(fontfamily3d, 128 + fontsizeadd3D, fontweight3D, false, false, "ZS3D2DFontBigBlur", false, false, 16)
-	surface.CreateLegacyFont(fontfamily, 40 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DFont2Smaller", false, true)
-	surface.CreateLegacyFont(fontfamily, 48 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DFont2Small", false, true)
-	surface.CreateLegacyFont(fontfamily, 72 + fontsizeadd3D, fontweight3D, false, false, "ZS3D2DFont2", false, true)
-	surface.CreateLegacyFont(fontfamily, 128 + fontsizeadd3D, fontweight3D, false, false, "ZS3D2DFont2Big", false, true)
-	surface.CreateLegacyFont(fontfamily, 40 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DFont2SmallerBlur", false, false, 16)
-	surface.CreateLegacyFont(fontfamily, 48 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DFont2SmallBlur", false, false, 16)
-	surface.CreateLegacyFont(fontfamily, 72 + fontsizeadd3D, fontweight3D, false, false, "ZS3D2DFont2Blur", false, false, 16)
-	surface.CreateLegacyFont(fontfamily, 128 + fontsizeadd3D, fontweight3D, false, false, "ZS3D2DFont2BigBlur", false, false, 16)
-
-	surface.CreateLegacyFont(fontfamilysm, 14 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DUnstyleTiny", false, true)
-	surface.CreateLegacyFont(fontfamilysm, 24 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DUnstyleSmallest", false, true)
-	surface.CreateLegacyFont(fontfamilysm, 36 + fontsizeadd3D, fontweight3D, false, false,  "ZS3D2DUnstyleSmaller", false, true)
-
-	surface.CreateFont("3D2D_Typenoksidi",{font=fontfamilynoksidi,extended=false,size=128,shadow=true,outline=true})
-	surface.CreateFont("3D2D_TypenoksidiBlur",{font=fontfamilynoksidi,blursize=4,extended=false,size=128,shadow=true,outline=true})
-	surface.CreateFont("3D2D_Typenoksidi_Small",{font=fontfamilynoksidi,extended=false,size=80,shadow=true,outline=true})
-	surface.CreateFont("3D2D_Typenoksidi_SmallBlur",{font=fontfamilynoksidi,blursize=4,extended=false,size=80,shadow=true,outline=true})
-	surface.CreateFont("3D2D_Typenoksidi_Smallest",{font=fontfamilynoksidi,extended=false,size=60,shadow=true,outline=true})
-	surface.CreateFont("3D2D_Typenoksidi_SmallestBlur",{font=fontfamilynoksidi,blursize=4,extended=false,size=60,shadow=true,outline=true})
-end
-
--- ==================== 非缩放字体创建 ====================
-function GM:CreateNonScaleFonts()
-	surface.CreateLegacyFont("tahoma", 96, 1000, true, false, "zshintfont", false, true)
-
-	-- Default, DefaultBold, DefaultSmall, etc. were changed when gmod13 hit. These are renamed fonts that have the old values.
-	surface.CreateFont("DefaultFontVerySmall", {font = "tahoma", size = 10, weight = 0, antialias = false})
-	surface.CreateFont("DefaultFontSmall", {font = "tahoma", size = 11, weight = 0, antialias = false})
-	surface.CreateFont("DefaultFontSmallDropShadow", {font = "tahoma", size = 11, weight = 0, shadow = true, antialias = false})
-	surface.CreateFont("DefaultFont", {font = "tahoma", size = 13, weight = 500, antialias = false})
-	surface.CreateFont("DefaultFontAA", {font = "tahoma", size = 13, weight = 500, antialias = true})
-	surface.CreateFont("DefaultFontBold", {font = "tahoma", size = 13, weight = 1000, antialias = false})
-	surface.CreateFont("DefaultFontLarge", {font = "tahoma", size = 16, weight = 0, antialias = false})
-	surface.CreateFont("DefaultFontLargeAA", {font = "tahoma", size = 16, weight = 0, antialias = true})
-	surface.CreateFont("DefaultFontLargest", {font = "tahoma", size = 22, weight = 0, antialias = false})
-	surface.CreateFont("DefaultFontLargestAA", {font = "tahoma", size = 22, weight = 0, antialias = true})
-	surface.CreateFont("ZSA_HUD_Name", {font = "Trebuchet24", size = 24, weight = 500, extended = true})
-	surface.CreateFont("ZSA_HUD_Clip", {font = "Trebuchet24", size = 32, weight = 500, extended = true})
-	surface.CreateFont("ZSA_HUD_Ammo", {font = "Trebuchet24", size = 20, weight = 500, extended = true})
-	surface.CreateFont("RemingtonNoiseless_Big",{font=fontfamilyRemington,extended=false,size=40,shadow=true,outline=true})
-	surface.CreateFont("RemingtonNoiseless_BigBlur",{font=fontfamilyRemington,extended=false,size=40,shadow=true,outline=true,blursize=4})
-	surface.CreateFont("RemingtonNoiseless",{font=fontfamilyRemington,extended=false,size=22,shadow=true,outline=true})
-	surface.CreateFont("RemingtonNoiselessBlur",{font=fontfamilyRemington,extended=false,size=22,shadow=true,outline=true,blursize=4})
-
-	surface.CreateFont("ZS2DFontHarmonySmall", {font = "Harmony OS Sans SC",size=24,weight = 500 ,extended = true,antialias = true})
-	surface.CreateFont("ZS2DFontHarmony", {font = "Harmony OS Sans SC",size=28,weight = 500 ,extended = true,antialias = true})
-	surface.CreateFont("ZS2DFontHarmonyMiddle", {font = "Harmony OS Sans SC",size=34,weight = 500 ,extended = true,antialias = true})
-	surface.CreateFont("ZS2DFontHarmonyBig", {font = "Harmony OS Sans SC",size=50,weight = 200 ,extended = true,antialias = true})
-end
-
--- ==================== 字体创建完整示例（注释） ====================
---这个createfont的完整中文示例
---[[
-
-surface.CreateFont("TextName",){
-	font = "FontName", --字体名称
-	size = 28, --字体大小
-	weight = 500, --字体粗细(100-1000)
-	antialias = true, --是否抗锯齿
-	extended = true, --是否支持更多字符集
-	shadow = false, --是否有阴影
-	outline = false, --是否有描边
-	blursize = 0, --描边宽度
-	scanlines = 0, --扫描线宽度
-	additive = false, --是否使用加法混合
-	italic = false, --是否斜体
-	strikeout = false, --是否删除线
-	underline = false, --是否下划线
-	--等等更多参数可以查阅wiki
-}
-]]
-
--- ==================== 缩放字体创建 ====================
-function GM:CreateScalingFonts()
-	local fontaa = true
-	local fontshadow = false
-	local fontoutline = true
-
-	local screenscale = BetterScreenScale()
-
-	surface.CreateLegacyFont("csd", screenscale * 42, 100, true, false, "zsdeathnoticecs", false, false)
-	surface.CreateLegacyFont("HL2MP", screenscale * 42, 100, true, false, "zsdeathnotice", false, false)
-
-	surface.CreateLegacyFont("csd", screenscale * 96, 100, true, false, "zsdeathnoticecsws", false, false)
-	surface.CreateLegacyFont("HL2MP", screenscale * 96, 100, true, false, "zsdeathnoticews", false, false)
-
-	surface.CreateLegacyFont("csd", screenscale * 72, 100, true, false, "zsdeathnoticecspa", false, false)
-	surface.CreateLegacyFont("HL2MP", screenscale * 72, 100, true, false, "zsdeathnoticepa", false, false)
-
-	surface.CreateLegacyFont(fontfamily, screenscale * (16 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontTiny", fontshadow, fontoutline)
-	surface.CreateLegacyFont(fontfamily, screenscale * (20 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontSmallest", fontshadow, fontoutline)
-	surface.CreateLegacyFont(fontfamily, screenscale * (22 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontSmaller", fontshadow, fontoutline)
-	surface.CreateLegacyFont(fontfamily, screenscale * (28 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontSmall", fontshadow, fontoutline)
-	surface.CreateLegacyFont(fontfamily, screenscale * (42 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFont", fontshadow, fontoutline)
-	surface.CreateLegacyFont(fontfamily, screenscale * (72 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontBig", fontshadow, fontoutline)
-	surface.CreateLegacyFont(fontfamily, screenscale * (16 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontTinyBlur", false, false, 8)
-	surface.CreateLegacyFont(fontfamily, screenscale * (22 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontSmallerBlur", false, false, 8)
-	surface.CreateLegacyFont(fontfamily, screenscale * (28 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontSmallBlur", false, false, 8)
-	surface.CreateLegacyFont(fontfamily, screenscale * (42 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontBlur", false, false, 8)
-	surface.CreateLegacyFont(fontfamily, screenscale * (72 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontBigBlur", false, false, 8)
-
-	surface.CreateLegacyFont(fontfamily, screenscale * (20 + fontsizeadd/2), 0, fontaa, false, "ZSAmmoName", false, false)
-
-	-- 武器HUD右下角：大字体弹匣数字 / 小字体备弹数字（备弹叠在弹匣数字下方）
-	surface.CreateFont("ZSWeaponHUDClip", {font = "Tahoma", size = math.max(34, screenscale * 62), weight = 700, antialias = true, outline = true, extended = true})
-	surface.CreateFont("ZSWeaponHUDReserve", {font = "Tahoma", size = math.max(20, screenscale * 36), weight = 500, antialias = true, outline = true, extended = true})
-
-	local liscreenscale = math.max(0.95, BetterScreenScale())
-
-	surface.CreateLegacyFont(fontfamily, liscreenscale * (32 + fontsizeadd), fontweight, true, false, "ZSScoreBoardTitle", false, true)
-	surface.CreateLegacyFont(fontfamily, liscreenscale * (22 + fontsizeadd), fontweight, true, false, "ZSScoreBoardSubTitle", false, true)
-	surface.CreateLegacyFont(fontfamily, liscreenscale * (16 + fontsizeadd), fontweight, true, false, "ZSScoreBoardPlayer", false, true)
-	surface.CreateLegacyFont(fontfamily, liscreenscale * (24 + fontsizeadd), fontweight, true, false, "ZSScoreBoardHeading", false, false)
-	surface.CreateLegacyFont("arial", 18 * liscreenscale, 0, true, false, "ZSScoreBoardPlayerSmall", false, true)
-	surface.CreateLegacyFont("arial", 15 * liscreenscale, 0, true, false, "ZSScoreBoardPlayerSmaller", false, true)
-	surface.CreateLegacyFont("tahoma", 11 * liscreenscale, 0, true, false, "ZSScoreBoardPing")
-
-	surface.CreateLegacyFont(fontfamily, screenscale * (16 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontTinyNS", false, false)
-	surface.CreateLegacyFont(fontfamily, screenscale * (20 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontSmallestNS", false, false)
-	surface.CreateLegacyFont(fontfamily, screenscale * (22 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontSmallerNS", false, false)
-	surface.CreateLegacyFont(fontfamily, screenscale * (28 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontSmallNS", false, false)
-	surface.CreateLegacyFont(fontfamily, screenscale * (42 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontNS", false, false)
-	surface.CreateLegacyFont(fontfamily, screenscale * (72 + fontsizeadd), fontweight, fontaa, false, "ZSHUDFontBigNS", false, false)
-
-	surface.CreateLegacyFont(fontfamilysm, screenscale * 13, fontweight, fontaa, false, "ZSBodyTextFontSmall", fontshadow)
-
-	surface.CreateLegacyFont(fontfamilysm, screenscale * 15, fontweight, fontaa, false, "ZSBodyTextFont", fontshadow, fontoutline)
-	surface.CreateLegacyFont(fontfamilysm, screenscale * 20, fontweight, fontaa, false, "ZSBodyTextFontBig", fontshadow, fontoutline)
-
-	surface.CreateLegacyFont(fontfamily, screenscale * (20 + fontsizeadd), 0, true, false, "ZSDamageResistance", false, true)
-	surface.CreateLegacyFont(fontfamily, screenscale * (20 + fontsizeadd), 0, true, false, "ZSDamageResistanceBlur", false, true)
-
-	surface.CreateFont("ZSXPBar", {font = "tahoma", size = screenscale * 14, weight = 500, antialias = false, shadow = true})
-end
-
--- ==================== 字体创建总入口 ====================
-function GM:CreateFonts()
-    self:Create3DFonts()
-    self:CreateNonScaleFonts()
-    self:CreateScalingFonts()
-
-    -- 调用新模块的初始化函数
-    if ZSFontDLC then
-        ZSFontDLC.Initialize()
-    end
-end
+	-- 军械库查看器缓存了面板引用，下次打开按新尺寸重建
+	GAMEMODE.ArsenalInterface = nil
+end)
 
 -- ==================== 电影模式评估 ====================
 function GM:EvaluateFilmMode()
@@ -1989,7 +1751,7 @@ end
 -- ==================== 游戏模式初始化 ====================
 function GM:Initialize()
 	self:FixSkillConnections()
-	self:CreateFonts()
+	ZSFont.CreateAll()
 	self:PrecacheResources()
 	self:CreateVGUI()
 	self:InitializeBeats()
@@ -2623,7 +2385,7 @@ function GM:KeyPress(pl, key)
 		end
 	elseif key == IN_RELOAD then
 		-- PvE：倒地时按 R 使用自救道具
-		if pl.ZSDowned and pl.ZSDowned:IsValid() then
+		if ZSDowned.IsDowned(pl) then
 			RunConsoleCommand("zs_selfrevive")
 		end
 	elseif key == IN_SPEED then

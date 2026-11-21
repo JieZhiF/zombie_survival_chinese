@@ -217,14 +217,18 @@ include("skillweb/sh_skillweb.lua")
 -- 包含游戏选项、僵尸商店、僵尸职业、动画、符文、频道和武器品质系统
 -- 这些文件定义了游戏的核心配置和机制。
 -- ============================================================================
+include("sh_downed.lua")  -- PvE 倒地 module（参数唯一真相源 + 纯解析）
 include("sh_options.lua")
 include("sh_namecards.lua")  -- 名片系统（共享注册表与接口）
+include("sh_debugregistry.lua")  -- 调试选项总表（!debugmenu 的数据源，两端共享）
+include("sh_crosshaircode.lua")  -- 准星分享代码（编解码，两端共享）
 include("sh_zombieshop.lua")
 include("sh_zombieclasses.lua")
 include("sh_animations.lua")
 include("sh_sigils.lua")
 include("sh_channel.lua")
 include("sh_weaponquality.lua")
+include("sh_weaponswap.lua")  -- 换枪事务 module（档位策略 + 换枪/结算事务）
 
 -- ============================================================================
 -- 包含 NoxAPI 系统
@@ -252,6 +256,22 @@ include_library("perf")
 include_library("player_movement")
 include_library("inventory")
 include_library("ammoexpand")
+
+-- ============================================================================
+-- loader 目录级装载（工单 16 批 A）：顶层「发现 → include」，新文件放入目录即装载
+-- 已被入口手工清单 include 的文件（legacy-wired，探测见 loader.lua）自动让位，
+-- 任何时刻不重复装载；新文件默认按文件名字典序，需既定次序时走 opts.order 显式例外。
+-- ============================================================================
+loader.LoadDir(".")
+
+-- ============================================================================
+-- loader 目录级装载（工单 17 批 B）：显式装载目录接管「发现 → 下发/装载」
+-- vgui/：纯客户端目录（default_realm=client），旧清单装载的面板（legacy-wired）让位，
+--        新面板放入目录即登记+客户端装载；vault/：server/shared 约定，同理。
+-- 显式顺序例外/例外清单机制见 loader.lua 头部文档；既有装载次序零变化。
+-- ============================================================================
+loader.LoadDir("vgui", { default_realm = "client" })
+loader.LoadDir("vault")
 
 -- ============================================================================
 -- 全局变量定义

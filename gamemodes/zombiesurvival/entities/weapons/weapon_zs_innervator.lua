@@ -76,7 +76,7 @@ SWEP.ViewModel = "models/weapons/cstrike/c_shot_xm1014.mdl"
 SWEP.WorldModel = "models/weapons/w_shot_xm1014.mdl"
 SWEP.UseHands = true
 
--- 主攻击：脉冲枪声、每轮 5 弹片 × 11 伤害、1.6 秒开火间隔
+-- 主攻击：脉冲枪声、每轮 5 弹片 × 22 伤害、1.6 秒开火间隔
 SWEP.Primary.Sound = Sound("weapons/zs_inner/innershot.ogg")
 -- 换弹音效（引擎启动声）
 SWEP.ReloadSound = Sound("ambient/machines/thumper_startup1.wav")

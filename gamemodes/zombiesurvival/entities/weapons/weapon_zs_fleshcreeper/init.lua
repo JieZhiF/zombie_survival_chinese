@@ -9,6 +9,91 @@ function SWEP:SendMessage(msg, friendly)
 	end
 end
 
+local NEST_CORNER_OFFSETS = {
+	Vector(17, 17, 0),
+	Vector(-17, -17, 0),
+	Vector(17, 17, 64),
+	Vector(-17, -17, 64),
+}
+
+---校验指定坐标是否满足爬行者筑巢几何与距离规则（供 BuildingThink 与 DEbot AI 共用）
+---@param pos Vector
+---@param owner Player|nil
+---@return boolean allowed
+---@return string|Vector reasonOrHitPos
+---@return Vector|nil hitNormal
+function SWEP:CanBuildNestAt(pos, owner)
+	if not pos then return false, "not_enough_room_for_a_nest" end
+	owner = IsValid(owner) and owner or self:GetOwner()
+	local allzombies = team.GetPlayers(TEAM_UNDEAD)
+
+	local forward = Vector(1, 0, 0)
+	local right = Vector(0, -1, 0)
+	if IsValid(owner) then
+		local ang = owner:EyeAngles()
+		ang.pitch = 0
+		ang.roll = 0
+		forward = ang:Forward()
+		right = ang:Right()
+	end
+
+	local probeStart = pos + Vector(0, 0, 16)
+	local tr = util.TraceLine({start = probeStart, endpos = pos + Vector(0, 0, -48), filter = allzombies, mask = MASK_PLAYERSOLID})
+	local hitnormal = tr.HitNormal
+	local z = hitnormal.z
+	if not tr.HitWorld or tr.HitSky or z < 0.75 then
+		return false, "not_enough_room_for_a_nest"
+	end
+
+	local hitpos = tr.HitPos
+
+	for x = -20, 20, 20 do
+		for y = -20, 20, 20 do
+			local start = probeStart + x * right + y * forward
+			local trGrid = util.TraceLine({start = start, endpos = start + Vector(0, 0, -64), filter = allzombies, mask = MASK_PLAYERSOLID})
+			if not trGrid.HitWorld or trGrid.HitSky or math.abs(trGrid.HitNormal.z - z) >= 0.2 then
+				return false, "not_enough_room_for_a_nest"
+			end
+		end
+	end
+
+	for _, spos in ipairs(NEST_CORNER_OFFSETS) do
+		if bit.band(util.PointContents(hitpos + spos), CONTENTS_SOLID) == CONTENTS_SOLID then
+			return false, "not_enough_room_for_a_nest"
+		end
+	end
+
+	for _, ent in pairs(team.GetValidSpawnPoint(TEAM_UNDEAD)) do
+		if not ent.Disabled then
+			if util.SkewedDistance(ent:GetPos(), hitpos, 1.5) < GAMEMODE.CreeperNestDistBuildZSpawn then
+				return false, "too_close_to_a_spawn"
+			end
+		end
+	end
+
+	for _, ent in pairs(ents.FindByClass("prop_creepernest")) do
+		if util.SkewedDistance(ent:GetPos(), hitpos, 1.5) <= GAMEMODE.CreeperNestDistBuildNest then
+			return false, "too_close_to_another_nest"
+		end
+	end
+
+	for _, sigil in pairs(ents.FindByClass("prop_obj_sigil")) do
+		if not sigil:GetSigilCorrupted() then
+			if util.SkewedDistance(sigil:GetPos(), hitpos, 1.5) <= GAMEMODE.CreeperNestDistBuildNest then
+				return false, "too_close_to_uncorrupt"
+			end
+		end
+	end
+
+	for _, human in pairs(team.GetPlayers(TEAM_HUMAN)) do
+		if util.SkewedDistance(human:GetPos(), hitpos, 1.5) <= GAMEMODE.CreeperNestDistBuild then
+			return false, "too_close_to_a_human"
+		end
+	end
+
+	return true, hitpos, hitnormal
+end
+
 function SWEP:BuildingThink()
 	local owner = self:GetOwner()
 	local allzombies = team.GetPlayers(TEAM_UNDEAD)

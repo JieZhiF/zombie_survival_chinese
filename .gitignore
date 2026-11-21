@@ -1,7 +1,6 @@
 # 工具与索引目录
 .omo/
 .codegraph/
-.workbuddy/
 .opencode/
 arc9_weapon_base/*
 *:Zone.Identifier
@@ -12,3 +11,19 @@ arc9_weapon_base/*
 *.tar
 *.tar.gz
 
+
+# AI 自动化测试产物（截图/日志/报告，不入库）
+tools/gmod-test/out/
+__pycache__/
+*.pyc
+
+# 文档站（docs/）
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+
+# 临时草稿（记忆草稿、分析产物，不入库）
+.scratch/
+
+# 本地备份快照（不入库）
+backups/

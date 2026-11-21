@@ -22,7 +22,7 @@ SWEP.UseHands = false
 -- 不使用 CS 风格枪口闪光
 SWEP.CSMuzzleFlashes = false
 
--- 开火音效；射击间隔 1.25 秒，全自动；单发伤害 20.5，每次 7 颗弹丸（霰弹）
+-- 开火音效；射击间隔 1.25 秒，全自动；单发伤害 41，每次 7 颗弹丸（霰弹）
 SWEP.Primary.Sound = Sound("Weapon_Crossbow.Single")
 SWEP.Primary.Delay = 1.25
 SWEP.Primary.Automatic = true

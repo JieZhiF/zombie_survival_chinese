@@ -102,7 +102,7 @@ GM.ItemSubCategories = {
 	signature（签名）是唯一的标识字符串，以防物品被重命名或重新排序时失效。
 	请不要使用数字或数字字符串作为签名！
 
-	一个人类玩家在加入时默认只能使用 100 点 Worth 点数。
+	一个人类玩家在加入时默认只能使用 250 点 Worth 点数。
 	赎罪重生或迟加入的玩家将获得随机配装。
 
 	SWEP 参数指定了玩家选择此物品时获得的武器 SWEP 类名。
@@ -256,10 +256,10 @@ GM.AmmoResupply = table.ToAssoc({"ar2", "pistol", "smg1", "357", "xbowbolt", "bu
 -- Worth 商店物品注册 - 枪械类（起始配装物品）
 -- 玩家在出生前可以通过 Worth 商店选择这些物品作为初始装备
 -- 格式：签名, 分类, 价格, SWEP 名称
--- 价格单位为 Worth 点数，默认总额为 100 点
+-- 价格单位为 Worth 点数，默认总额为 250 点
 -- ============================================================
 
--- 一级枪械（价格 40）
+-- 一级枪械（价格 40；手榴弹发射器 60）
 GM:AddStartingItem("pshtr",				ITEMCAT_GUNS,			40,				"weapon_zs_peashooter")     -- 豌豆射手
 GM:AddStartingItem("btlax",				ITEMCAT_GUNS,			40,				"weapon_zs_battleaxe")      -- 战斧
 GM:AddStartingItem("owens",				ITEMCAT_GUNS,			40,				"weapon_zs_owens")          -- 欧文斯冲锋枪
@@ -507,7 +507,7 @@ GM:AddPointShopItem("inquisitor",		ITEMCAT_GUNS,			35,				"weapon_zs_inquisitor"
 GM:AddPointShopItem("amigo",			ITEMCAT_GUNS,			35,				"weapon_zs_amigo")                                                                                            -- Amigo 手枪
 GM:AddPointShopItem("hurricane",		ITEMCAT_GUNS,			35,				"weapon_zs_hurricane")                                                                                        -- 飓风冲锋枪
 
--- Tier 3：三级武器（价格 60）
+-- Tier 3：三级武器（价格 70）
 GM:AddPointShopItem("deagle",			ITEMCAT_GUNS,			70,				"weapon_zs_deagle")                                                                                           -- 沙漠之鹰
 GM:AddPointShopItem("tempest",			ITEMCAT_GUNS,			70,				"weapon_zs_tempest")                                                                                          -- 暴风雨
 --GM:AddPointShopItem("ender",			ITEMCAT_GUNS,			60,				"weapon_zs_ender")                                                                                           -- 终结者（已禁用）
@@ -523,7 +523,7 @@ GM:AddPointShopItem("oberon",			ITEMCAT_GUNS,			70,				"weapon_zs_oberon")      
 GM:AddPointShopItem("hyena",			ITEMCAT_GUNS,			70,				"weapon_zs_hyena")                                                                                            -- 鬣狗
 GM:AddPointShopItem("pollutor",			ITEMCAT_GUNS,			70,				"weapon_zs_pollutor")                                                                                         -- 污染者
 
--- Tier 4：四级武器（价格 100-115）
+-- Tier 4：四级武器（价格 125）
 GM:AddPointShopItem("longarm",			ITEMCAT_GUNS,			125,			"weapon_zs_longarm")                                                                                          -- 长臂步枪
 GM:AddPointShopItem("dag",		    	ITEMCAT_GUNS,			125,			"weapon_zs_dag")                                                                                              -- DAG 步枪
 GM:AddPointShopItem("sweeper",			ITEMCAT_GUNS,			125,			"weapon_zs_sweepershotgun")                                                                                   -- 清扫者霰弹枪
@@ -543,7 +543,7 @@ GM:AddPointShopItem("gluon",			ITEMCAT_GUNS,			125,			"weapon_zs_gluon")        
 GM:AddPointShopItem("barrage",			ITEMCAT_GUNS,			125,			"weapon_zs_barrage")                                                                                          -- 弹幕
 GM:AddPointShopItem("famass",			ITEMCAT_GUNS,			125,			"weapon_zs_famas_s")                                                                                          -- FAMAS
 
--- Tier 5：五级武器（价格 175，游戏中最强力的武器）
+-- Tier 5：五级武器（价格 200，游戏中最强力的武器）
 GM:AddPointShopItem("novacolt",			ITEMCAT_GUNS,			200,			"weapon_zs_novacolt")                                                                                         -- 新星左轮
 GM:AddPointShopItem("bulwark",			ITEMCAT_GUNS,			200,			"weapon_zs_bulwark")                                                                                          -- 壁垒
 --GM:AddPointShopItem("juggernaut",		ITEMCAT_GUNS,			175,			"weapon_zs_juggernaut")                                                                                      -- 主宰（已禁用）
@@ -1102,31 +1102,10 @@ cvars.AddChangeCallback("zs_zombiedamagemultiplier", function(cvar, oldvalue, ne
 end)
 
 -- ============================================================
--- PvE 倒地系统 ConVar（zs_down_*）
--- zs_downlimit - 每局最大倒地次数（超过则被放倒直接真死）
--- zs_downdrain - 倒地虚血每秒衰减量
--- zs_downrescuerange - 救援距离（单位）
--- zs_downrescuetime - 救援读条时长（秒）
+-- PvE 倒地系统 ConVar（zs_down_*）——已整体迁入 downed module（sh_downed.lua）
+-- zs_downlimit / zs_downdrain / zs_downrescuerange / zs_downrescuetime 的
+-- 登记、默认值与生效值镜像只在 ZSDowned（sh_downed.lua）一处，本文件不再重复。
 -- ============================================================
-GM.ZSDownedLimit = CreateConVar("zs_downlimit", "3", FCVAR_REPLICATED + FCVAR_ARCHIVE + FCVAR_NOTIFY, "PvE：每局最大倒地次数，超过则被放倒直接真死。"):GetInt()
-cvars.AddChangeCallback("zs_downlimit", function(cvar, oldvalue, newvalue)
-	GAMEMODE.ZSDownedLimit = math.max(0, tonumber(newvalue) or 3)
-end)
-
-GM.ZSDownedHealthDrain = CreateConVar("zs_downdrain", "1.5", FCVAR_REPLICATED + FCVAR_ARCHIVE + FCVAR_NOTIFY, "PvE：倒地虚血每秒衰减量。"):GetFloat()
-cvars.AddChangeCallback("zs_downdrain", function(cvar, oldvalue, newvalue)
-	GAMEMODE.ZSDownedHealthDrain = math.max(0, tonumber(newvalue) or 1.5)
-end)
-
-GM.RescueRange = CreateConVar("zs_downrescuerange", "120", FCVAR_REPLICATED + FCVAR_ARCHIVE + FCVAR_NOTIFY, "PvE：救援倒地队友的距离（单位）。"):GetInt()
-cvars.AddChangeCallback("zs_downrescuerange", function(cvar, oldvalue, newvalue)
-	GAMEMODE.RescueRange = math.max(32, tonumber(newvalue) or 120)
-end)
-
-GM.RescueTime = CreateConVar("zs_downrescuetime", "2.5", FCVAR_REPLICATED + FCVAR_ARCHIVE + FCVAR_NOTIFY, "PvE：救援倒地队友的读条时长（秒）。"):GetFloat()
-cvars.AddChangeCallback("zs_downrescuetime", function(cvar, oldvalue, newvalue)
-	GAMEMODE.RescueTime = math.max(0.5, tonumber(newvalue) or 2.5)
-end)
 
 -- zs_downmarker 已改为客户端本地设置（CreateClientConVar，见 cl_init.lua），
 -- 每个玩家可单独设置倒地队友标记的显示模式（0=不显示 1=可见 2=穿墙）。

@@ -54,7 +54,7 @@ function PANEL:Init()
 	-- 自定义关闭按钮（错误图标样式）
 	self.CloseButton = vgui.Create("DImageButton", self)
 	self.CloseButton:SetImage("VGUI/notices/error")
-	self.CloseButton:SetSize(32, 32)
+	self.CloseButton:SetSize(32 * BetterScreenScale(), 32 * BetterScreenScale())
 	self.CloseButton:NoClipping(true)
 	self.CloseButton:SetZPos(-10)
 	self.CloseButton.DoClick = CloseDoClick

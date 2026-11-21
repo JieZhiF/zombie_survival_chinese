@@ -41,6 +41,102 @@ GM.Assemblies = {}
 -- 分解配方表（武器→组件）
 GM.Breakdowns = {}
 
+-- ========== ZSInventory：库存 module 的每玩家状态 interface ==========
+-- 每玩家物品计数由本 module 拥有（pl.ZSInventory 只是存储缝）：
+-- 外层（UI / init.lua / net adapter）一律经这里的 interface 读写，禁止直改表。
+ZSInventory = ZSInventory or {}
+
+-- ---------- 纯逻辑（无引擎依赖，可直跑测试） ----------
+
+-- 计数增加一个，返回新计数
+function ZSInventory.CountAdd(counts, item)
+	counts[item] = (counts[item] or 0) + 1
+	return counts[item]
+end
+
+-- 计数扣除一个（1→0 置 nil 清键），返回新计数；无货返回 false
+function ZSInventory.CountTake(counts, item)
+	local count = counts[item]
+	if not count then return false end
+
+	if count == 1 then
+		counts[item] = nil
+		return 0
+	end
+
+	counts[item] = count - 1
+	return count - 1
+end
+
+-- 合成配方纯查询：(组件, 基础件) → 合成结果（Assemblies 语义：结果 → {组件, 基础件}）
+function ZSInventory.FindAssembly(assemblies, component, weapon)
+	for assembly, reqs in pairs(assemblies) do
+		if reqs[1] == component and reqs[2] == weapon then
+			return assembly
+		end
+	end
+
+	return nil
+end
+
+-- 分解配方纯查询：武器类 → 分解产物条目（Breakdowns 语义：类名 → {Result=, Index=}）
+function ZSInventory.FindBreakdown(breakdowns, class)
+	return breakdowns[class]
+end
+
+-- ---------- 每玩家状态（module 拥有，按目标玩家诚实取数） ----------
+
+-- 确保持有计数表并返回（唯一创建点）
+function ZSInventory.Ensure(pl)
+	local counts = pl.ZSInventory
+	if not counts then
+		counts = {}
+		pl.ZSInventory = counts
+	end
+	return counts
+end
+
+-- 重建空表（出生/回合初始化）
+function ZSInventory.Reset(pl)
+	pl.ZSInventory = {}
+	return pl.ZSInventory
+end
+
+-- 取计数表（读接口；未初始化按空表处理）
+function ZSInventory.GetCounts(pl)
+	return pl.ZSInventory or ZSInventory.Ensure(pl)
+end
+
+-- 取单项计数（0 = 没有）
+function ZSInventory.GetCount(pl, item)
+	return ZSInventory.GetCounts(pl)[item] or 0
+end
+
+-- 同步落点：写入服务端推送的绝对计数（保留 0 值语义与旧实现一致）
+function ZSInventory.SetCount(pl, item, count)
+	local counts = ZSInventory.Ensure(pl)
+	counts[item] = count
+end
+
+-- 计数 +1（返回新计数）
+function ZSInventory.Add(pl, item)
+	return ZSInventory.CountAdd(ZSInventory.Ensure(pl), item)
+end
+
+-- 计数 -1（返回新计数或 false）
+function ZSInventory.Take(pl, item)
+	return ZSInventory.CountTake(ZSInventory.Ensure(pl), item)
+end
+
+-- 清空并返回是否确有物品被清（false = 本来就是空的）
+function ZSInventory.Wipe(pl)
+	local counts = pl.ZSInventory
+	if not counts or next(counts) == nil then return false end
+
+	pl.ZSInventory = {}
+	return true
+end
+
 -- ========== 获取物品类别函数 ==========
 
 -- 根据物品名称前缀判断其所属类别
@@ -500,7 +596,7 @@ GM:AddSkillModifier(trinket, SKILLMOD_PROJECTILE_DAMAGE_TAKEN_MUL, -0.16)
 
 -- ========== 支援类饰品注册 ==========
 
--- 武器库背包（主动使用），允许存放3把武器，可拆解
+-- 武器库背包（佩戴生效），允许附近玩家从军械菜单购买物品，可拆解
 trinket, trinketwep = GM:AddTrinket(""..translate.Get("Inventory_Trinket_ArsenalPack"), "arsenalpack", false, {
 	["base"] = { type = "Model", model = "models/Items/item_item_crate.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "", pos = Vector(4, 2, -1), angle = Angle(0, -90, 180), size = Vector(0.35, 0.35, 0.35), color = Color(255, 255, 255, 255), surpresslightning = false, material = "", skin = 0, bodygroup = {} }
 }, {
@@ -508,7 +604,7 @@ trinket, trinketwep = GM:AddTrinket(""..translate.Get("Inventory_Trinket_Arsenal
 }, 4, ""..translate.Get("Inventory_Trinket_ArsenalPack_desc"), "arsenalpack", 3)
 trinketwep.PermitDismantle = true
 
--- 补给背包（主动使用），允许存放3个补给，可拆解
+-- 补给背包（佩戴后提供随身补给包，左键自我补给），可拆解
 trinket, trinketwep = GM:AddTrinket(""..translate.Get("Inventory_Trinket_ResupplyPack"), "resupplypack", true, nil, {
 	["base"] = { type = "Model", model = "models/Items/ammocrate_ar2.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "", pos = Vector(4, 2, -1), angle = Angle(0, -90, 180), size = Vector(0.35, 0.35, 0.35), color = Color(255, 255, 255, 255), surpresslightning = false, material = "", skin = 0, bodygroup = {} }
 }, 4, ""..translate.Get("Inventory_Trinket_ResupplyPack_desc"), "resupplypack", 3)

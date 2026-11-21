@@ -320,7 +320,7 @@ function SWEP:PrimaryAttack()
         end
 
         -- 5. HUD 提示（只给自己）
-        net.Start("zs_box_reward")
+        net.Start(NET_MSG.BOX_REWARD)
             net.WriteString(quality)
             net.WriteString(displayName)
         net.Send(owner)
@@ -341,7 +341,7 @@ end
 -- 客户端 HUD 提示
 ----------------------------------------------------
 if CLIENT then
-    net.Receive("zs_box_reward", function()
+    net.Receive(NET_MSG.BOX_REWARD, function()
         local quality = net.ReadString()
         local wepname = net.ReadString()
         local col = RewardColors[quality] or color_white
@@ -355,5 +355,4 @@ if CLIENT then
 end
 
 if SERVER then
-    util.AddNetworkString("zs_box_reward")
 end

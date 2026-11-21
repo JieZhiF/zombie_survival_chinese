@@ -10,7 +10,7 @@ end
 
 --[[ 平滑过渡说明：
 	过渡进度由 Think 每帧确定性推进（UpdateIronsightDelta，ARC9 ThinkSights 同构），
-	GetIronsightDelta 为纯读取——全部消费方（主视角 FOV/枪模/PIP 镜片/灵敏度）
+	GetIronsightDelta 为纯读取——全部消费方（主视角 FOV/枪模/灵敏度）
 	同帧读到同一份进度；中途反打收/开镜从当前位置继续，不产生跳变。
 	self.fIronTime 仅作为服务端回退时序保留（IsScoped 的非客户端分支）。 ]]
 
@@ -49,7 +49,8 @@ end
 --  SWEP.IronSights = { Pos = Vector(...), Ang = Angle(...),
 --                      Magnification = 1.15, ViewModelFOV = 55 }
 --表优先、旧字段（IronSightsPos/Ang/IronsightsMultiplier）逐项回退：
---Pos/Ang 经 GetIronSightOffset 统一出口；Magnification 在 GetAimFOVTarget 折算。
+--Pos/Ang 经 GetIronSightOffset 统一出口；Magnification 经 sh_sighting resolver
+--（ZSSighting.Resolve）折算，见 GetAimFOVTarget 消费点。
 --ViewModelFOV 由 CalcViewModelView 按开镜进度平滑插值写回 SWEP.ViewModelFOV
 --（引擎原生消费，见 cl_viewmodel 第 2 步）；未声明则视模型 FOV 全程不变。
 
@@ -114,7 +115,7 @@ if CLIENT then
 		local filename = "ironsights/" .. class .. ".txt"
 		if file.Exists(filename, "MOD") then
 			local content = file.Read(filename, "MOD")
-			local tab = string.Explode(" ", content)
+			local tab = string.Split(content, " ")
 			local pos = Vector(tonumber(tab[1]) or 0, tonumber(tab[2]) or 0, tonumber(tab[3]) or 0)
 			local ang = Angle(tonumber(tab[4]) or 0, tonumber(tab[5]) or 0, tonumber(tab[6]) or 0)
 			OverrideIronSights[class] = {Pos = pos, Ang = ang}
@@ -124,40 +125,13 @@ if CLIENT then
 		end
 	end
 
-	--[FOV 缩放目标 · ARC9 配置形式] 优先级：
-	--  1) IronSights.Magnification（武器完整 ARC9 表）
-	--  2) ADSMagnification 平铺字段（基座默认 1.15，除法语义 FOV÷mag，×0.95 与 ARC9 同因子）
-	--  3) 经典狙回退（zs_pipscope=0）：IronsightsMultiplier（原版数值 0.25）优先，
-	--     未声明时按 ScopeMagnification 推导——经典模式表现与原版 ZS 完全一致
-	--  4) 旧字段兜底（未迁移第三方配置）
+	--[FOV 缩放目标 · resolver 同源] 倍率解析已收进 sh_sighting.lua（ZSSighting.Resolve）：
+	--三种字段拼写的优先级（表字段 > 扁平字段 > 经典狙击遗留字段）与经典狙隔离处理
+	--都是 resolver 内部实现；本消费者只读唯一答案的 fovmult 字段。
 	--[框架陷阱修复] 旧版以 self.IsScoped（方法存在性）判断狙击武器，基座统一提供
 	--IsScoped 后该判断对所有武器恒真，改用显式标志位 self.Scoped（见 sh_scope.lua）
-	--[PIP 全程一致] 目标倍率必须整段过渡不变：UsesPIPScope 与进度无关，
-	--若按进度中段切换目标会出现"先深缩放再弹回"的断裂感
 	local function GetAimFOVTarget(self)
-		if self.Scoped and not GAMEMODE.DisableScopes then
-			if self.UsesPIPScope and self:UsesPIPScope() then
-				-- PIP：放大交给镜内画面，主视角只做极轻微变焦（ARC9 RT 镜同款浅变焦）
-				return self.PIPMainFOVMult or 0.88
-			end
-
-			-- 经典狙回退（zs_pipscope=0）：优先旧声明（原版数值 0.25），未声明时按
-			-- 光学倍率推导——表现与原版 ZS 完全一致：深 FOV 缩放 + 全屏圆形遮罩
-			local deep = tonumber(self.IronsightsMultiplier)
-				or math.Clamp(1 / math.max(self.ScopeMagnification or 1, 1), 0.1, 0.6)
-			local zoom_scoped = GAMEMODE.IronsightZoomScale or 1
-			return 1 - (1 - deep) * zoom_scoped
-		end
-
-		local zoom = GAMEMODE.IronsightZoomScale or 1
-
-		local magnification = (istable(self.IronSights) and tonumber(self.IronSights.Magnification))
-			or tonumber(self.ADSMagnification)
-		if magnification and magnification > 0 then
-			return 1 - (1 - math.Clamp(1 / (magnification * 0.95), 0.05, 1)) * zoom
-		end
-
-		return 1 - (1 - (self.IronsightsMultiplier or 0.6)) * zoom
+		return self:GetSighting().fovmult
 	end
 
 	function SWEP:GetSmoothedFOVMult()
@@ -210,21 +184,15 @@ if CLIENT then
 
 	-- [ARC9 移植 · cl_sight_autosolve AdjustMouseSensitivity]
 	-- amt = sqrt(1 / (1 - (delta * (1 - mag))))：开方感知补偿——比线性缩放"跟手"，
-	-- 高倍率下不会慢得拖泥带水。总放大率 = 主视角变焦 × 镜内光学倍率。
+	-- 高倍率下不会慢得拖泥带水。mag 直接读 sh_sighting resolver 的唯一答案
+	--（zoom = 1 / fovmult），灵敏度不再另行推导缩放。
 	local CVAR_MULT_SENS = CreateClientConVar("zs_mult_sens", "1", true, false, "开镜灵敏度总倍率", 0.1, 10)
 
 	function SWEP:AdjustMouseSensitivity()
 		local delta = self:GetIronsightDelta()
 		if delta <= 0 then return end
 
-		local mag
-		if self.Scoped and self.UsesPIPScope and self:UsesPIPScope() then
-			local mainzoom = 1 / math.max(self.PIPMainFOVMult or 0.88, 0.01)
-			local optical = self.GetEffectiveScopeMagnification and self:GetEffectiveScopeMagnification() or self.ScopeMagnification or 4
-			mag = mainzoom * optical
-		else
-			mag = 1 / math.max(GetAimFOVTarget(self), 0.01)
-		end
+		local mag = self:GetSighting().zoom
 
 		local amt = 1 / (1 - (delta * (1 - mag)))
 		amt = math.sqrt(math.max(amt, 0.001))

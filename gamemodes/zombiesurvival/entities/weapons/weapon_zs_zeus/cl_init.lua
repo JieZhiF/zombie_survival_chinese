@@ -53,8 +53,9 @@ SWEP.SlotGroup = WEPSELECT_BOLT
 SWEP.SlotPos = 0
 
 -- ==== 瞄准镜配置（重构：基座统一实现） ====
--- 特殊武器保留经典瞄准镜观感：不启用 PIP，遮罩走基座的未来风回退
+-- 特殊武器保留经典瞄准镜观感：遮罩走基座的未来风回退
 SWEP.Scoped = true
+SWEP.IronsightsMultiplier = 0.25 --【经典狙击合法例外 · 原版遮罩手感】完全瞄准时的主视角 FOV 倍率（原版数值 0.25）
 SWEP.ScopeLegacyStyle = "futuristic"
 
 -- 电弧光束材质

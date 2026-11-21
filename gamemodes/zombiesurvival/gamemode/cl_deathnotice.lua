@@ -1,4 +1,4 @@
-﻿-- 本文件负责管理击杀图标（killicon）的注册、查找以及击杀/死亡信息的网络消息处理和屏幕显示
+-- 本文件负责管理击杀图标（killicon）的注册、查找以及击杀/死亡信息的网络消息处理和屏幕显示
 
 -- 检查killicon系统是否支持GetFont方法，如果不支持则扩展killicon库的功能
 if not killicon.GetFont then
@@ -175,6 +175,7 @@ killicon.Add("weapon_zs_eradicator", "zombiesurvival/killicons/poisonzombie", Co
 killicon.Add("weapon_zs_howler", "zombiesurvival/killicons/howler")
 killicon.Add("weapon_zs_extinctioncrab", "zombiesurvival/killicons/fastheadcrab", Color(100, 20, 0))
 killicon.Add("projectile_extinctioncrab", "zombiesurvival/killicons/fastheadcrab", Color(100, 20, 0))
+killicon.Add("weapon_zs_ironarmor", "zombiesurvival/killicons/zombie", Color(80, 210, 120))
 -- 冰霜亡魂/骷髅骗术/折磨幽灵/毒气食尸鬼/电子僵尸
 killicon.Add("weapon_zs_frigidrevenant", "zombiesurvival/killicons/skeletal_walker", Color(50, 90, 135))
 killicon.Add("weapon_zs_skelesham", "zombiesurvival/killicons/skeletal_walker", Color(220, 200, 150))
@@ -572,8 +573,10 @@ local COLOR_LIGHT_RED = Color(255, 100, 100)
 local BG_KILL = Color(255, 100, 100)    -- 我击杀别人的高亮底色
 local BG_DEATH = Color(130, 30, 30, 190)  -- 我被击杀的深红底色
 
--- 调试开关（需要调试时设为true，平时请保持false避免控制台卡顿）
-local DEBUG_MODE = false
+-- 调试开关：zs_killnotice_debug 1 启用（也可在 !debugmenu 调试菜单中一键开关）
+-- 默认关闭，避免击杀高频发生时控制台刷屏卡顿
+local CVAR_DEBUG_MODE = CreateClientConVar("zs_killnotice_debug", "0", true, false,
+	"击杀播报调试输出：打印本地玩家对象与高亮配色配置")
 
 -- 接收玩家击杀玩家的网络消息（包含击杀者、受害者、武器、是否爆头等信息）
 net.Receive(NET_MSG.PL_KILL_PL, function(length)
@@ -589,7 +592,7 @@ net.Receive(NET_MSG.PL_KILL_PL, function(length)
     local lp = MySelf or LocalPlayer()
 
 	-- 调试模式下打印本地玩家信息
-    if DEBUG_MODE then
+    if CVAR_DEBUG_MODE:GetBool() then
         print("[ZS Kill] LocalPlayer:", lp)
     end
     
@@ -638,7 +641,7 @@ net.Receive(NET_MSG.PL_KILL_PL, function(length)
         end
 
 		-- 调试模式下打印高亮配置
-        if DEBUG_MODE and highlightConfig then
+        if CVAR_DEBUG_MODE:GetBool() and highlightConfig then
             PrintTable(highlightConfig)
         end
 

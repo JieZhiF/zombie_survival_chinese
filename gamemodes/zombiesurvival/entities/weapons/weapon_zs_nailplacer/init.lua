@@ -150,15 +150,8 @@ function SWEP:SecondaryAttack()
 end
 
 -- 客户端请求生成模型
-util.AddNetworkString("zs_nailplacer_spawn")
-util.AddNetworkString("zs_nailplacer_menu")
-util.AddNetworkString("zs_nailplacer_modelcheck")
-util.AddNetworkString("zs_nailplacer_badmodel")
-util.AddNetworkString("zs_nailplacer_levelcfg")
-util.AddNetworkString("zs_nailplacer_levelrules")
-util.AddNetworkString("zs_nailplacer_ghosts")
 
-net.Receive("zs_nailplacer_spawn", function(len, ply)
+net.Receive(NET_MSG.NAILPLACER_SPAWN, function(len, ply)
 	-- 必须正手持本武器，防止绕过工具直接发包的滥用
 	local wep = ply:GetActiveWeapon()
 	if not wep:IsValid() or wep:GetClass() ~= "weapon_zs_nailplacer" then return end
@@ -179,7 +172,7 @@ net.Receive("zs_nailplacer_spawn", function(len, ply)
 
 	-- 管理员的本地通常有大量服务器没有的模型：拦截并回包提醒
 	if not file.Exists(model, "GAME") or not util.IsValidModel(model) then
-		net.Start("zs_nailplacer_badmodel")
+		net.Start(NET_MSG.NAILPLACER_BADMODEL)
 			net.WriteString(model)
 		net.Send(ply)
 		return
@@ -220,7 +213,7 @@ end)
 
 -- 模型存在性查询：mode 0 = 目录（返回服务器上该目录的 .mdl 列表），mode 1 = 单个模型
 -- 用于客户端把浏览器/预览对齐到服务器真实内容，避免生成服务器没有的模型
-net.Receive("zs_nailplacer_modelcheck", function(len, ply)
+net.Receive(NET_MSG.NAILPLACER_MODELCHECK, function(len, ply)
 	-- 与生成相同的闸门：必须正手持本武器且有权限
 	local wep = ply:GetActiveWeapon()
 	if not wep:IsValid() or wep:GetClass() ~= "weapon_zs_nailplacer" then return end
@@ -243,7 +236,7 @@ net.Receive("zs_nailplacer_modelcheck", function(len, ply)
 		table.sort(files)
 
 		local count = math.min(#files, 600)
-		net.Start("zs_nailplacer_modelcheck")
+		net.Start(NET_MSG.NAILPLACER_MODELCHECK)
 			net.WriteUInt(0, 8)
 			net.WriteString(folder)
 			net.WriteUInt(count, 16)
@@ -258,7 +251,7 @@ net.Receive("zs_nailplacer_modelcheck", function(len, ply)
 
 		local exists = file.Exists(model, "GAME") and util.IsValidModel(model)
 
-		net.Start("zs_nailplacer_modelcheck")
+		net.Start(NET_MSG.NAILPLACER_MODELCHECK)
 			net.WriteUInt(1, 8)
 			net.WriteString(model)
 			net.WriteBool(exists)
@@ -276,9 +269,8 @@ concommand.Add("zs_nailplacer", function(sender)
 end)
 
 -- 将准星道具设为指定防线等级（等级配置分页的"设置准星道具"按钮）
-util.AddNetworkString("zs_nailplacer_setlevel")
 
-net.Receive("zs_nailplacer_setlevel", function(len, ply)
+net.Receive(NET_MSG.NAILPLACER_SETLEVEL, function(len, ply)
 	-- 与生成相同的闸门：必须正手持本武器且有权限
 	local wep = ply:GetActiveWeapon()
 	if not wep:IsValid() or wep:GetClass() ~= "weapon_zs_nailplacer" then return end

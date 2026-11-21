@@ -35,6 +35,22 @@ CLASS.CanTaunt = true
 -- 绑定的武器
 CLASS.SWEP = "weapon_zs_ghoul"
 
+-- [攻击档案 · 唯一声明处] 近战伤害/攻速/吼叫等攻击数据（工单 22）：
+-- 配套爪武器 weapon_zs_ghoul 是解析本档案的薄 adapter（ZSZombieAttack），不再各写一遍。
+-- 未声明 damage_vs_props：道具伤害沿用缩放后的实际伤害（旧版行为）
+CLASS.Attack = {
+	damage = 19,
+	force_scale = 0.5,
+	slow_down_scale = 0.25,
+	enfeeble_mul = 10 / 19,
+	delay = 1.2,
+	sounds = {
+		alert = { "npc/fast_zombie/fz_alert_close1.wav", 75, 70, 80 },
+		idle = { "npc/fast_zombie/fz_alert_close1.wav", 75, 70, 80 },
+		attack = { "npc/fast_zombie/leap1.wav", 74, 110, 130 },
+	},
+}
+
 -- 使用尸体模型
 CLASS.Model = Model("models/player/corpse1.mdl")
 

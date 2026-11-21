@@ -28,7 +28,7 @@ local PANEL = {}
 
 -- 发光材质和渐变纹理
 local matGlow = Material("sprites/glow04_noz")
-local texDownEdge = surface.GetTextureID("gui/gradient_down")
+local matDownEdge = Material("gui/gradient_down")
 local colHealth = Color(0, 0, 0, 240)
 
 -- 数值平滑过渡的速度，数值越大过渡越快
@@ -110,7 +110,7 @@ local function ContentsPaint(self, w, h)
 		-- 先画虚血痕迹（掉的血），再画实血盖在上面，这样实血边缘始终清晰
 		if trailwidth > subwidth then
 			surface.SetDrawColor(220, 50, 50, 150)
-			surface.SetTexture(texDownEdge)
+			surface.SetMaterial(matDownEdge)
 			surface.DrawTexturedRect(x + 2, y + 1, trailwidth - 4, hei - 2)
 			surface.SetDrawColor(220, 50, 50, 40)
 			surface.DrawRect(x + 2, y + 1, trailwidth - 4, hei - 2)
@@ -118,7 +118,7 @@ local function ContentsPaint(self, w, h)
 
 		-- 绘制生命值条填充（渐变纹理）
 		surface.SetDrawColor(colHealth.r * 0.6, colHealth.g * 0.6, colHealth.b, 160)
-		surface.SetTexture(texDownEdge)
+		surface.SetMaterial(matDownEdge)
 		surface.DrawTexturedRect(x + 2, y + 1, subwidth - 4, hei - 2)
 		surface.SetDrawColor(colHealth.r * 0.6, colHealth.g * 0.6, colHealth.b, 30)
 		surface.DrawRect(x + 2, y + 1, subwidth - 4, hei - 2)
@@ -165,7 +165,7 @@ local function ContentsPaint(self, w, h)
 
 				-- 血甲条填充
 				surface.SetDrawColor(colHealth.r * 0.6, colHealth.g * 0.6, colHealth.b, 160)
-				surface.SetTexture(texDownEdge)
+				surface.SetMaterial(matDownEdge)
 				surface.DrawTexturedRect(x + 2, y + 1, subwidth - 4, hei - 2)
 				surface.SetDrawColor(colHealth.r * 0.5, colHealth.g * 0.5, colHealth.b, 30)
 				surface.DrawRect(x + 2, y + 1, subwidth - 4, hei - 2)

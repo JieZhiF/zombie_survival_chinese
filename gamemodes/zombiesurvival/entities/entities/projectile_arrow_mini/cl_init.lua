@@ -47,7 +47,7 @@ function ENT:Think()
 		-- 覆盖 Think 方法：静止后停止轨迹记录
 		function self:Think() end
 	else
-		-- 每秒记录最新位置到轨迹头部（最多保留 17 个点）
+		-- 每帧记录最新位置到轨迹头部（最多保留 17 个点）
 		table.insert(self.TrailPositions, 1, self:GetPos())
 		if self.TrailPositions[18] then
 			table.remove(self.TrailPositions, 18)

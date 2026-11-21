@@ -184,20 +184,19 @@ function SWEP:GetAltUsage()
 	return self:GetDTBool(1)
 end
 
-function SWEP:PrimaryAttack()
-	if not self:CanPrimaryAttack() then return end
-	self:SetNextPrimaryFire(CurTime() + self.Primary.Delay)
-	self:EmitFireSound()
-
+-- ============================================================================
+-- [pipeline 声明 · sh_pipeline.lua 契约] 交替双管开火（旧 PrimaryAttack 覆写已收敛）：
+-- 按下标交替免费/消耗一发（旧版 altuse 交替语义），弹药显示仍按双管 ×2
+-- ============================================================================
+SWEP.FireCost = function(self)
+	-- 成本阶段派发时求值（门槛通过后才翻转）：false=本次免费，nil=走旧语义
+	-- TakeAmmo 消耗一发
 	local altuse = self:GetAltUsage()
-	if not altuse then
-		self:TakeAmmo()
-	end
 	self:SetAltUsage(not altuse)
-
-	self:ShootBullets(self.Primary.Damage, self.Primary.NumShots, self:GetCone())
-	self.IdleAnimation = CurTime() + self:SequenceDuration()
+	return altuse and false or nil
 end
+
+SWEP.AutoReloadOnEmpty = false -- 空仓走空枪音冷却（保持旧覆写行为）
 
 if not CLIENT then return end
 

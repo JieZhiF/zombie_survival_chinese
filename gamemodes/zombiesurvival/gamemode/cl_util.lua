@@ -48,19 +48,30 @@ end
 
 -- 隐藏当前武器的视图模型（即玩家的手和武器模型）
 -- 通过覆写 SWEP.GetViewModelPosition 实现
+--- 隐藏当前武器的视图模型。
 function DontDrawViewModel()
 	if SWEP then
 		SWEP.GetViewModelPosition = GetViewModelPosition
 	end
 end
 
--- 基于 1080p 分辨率缩放屏幕比例，但在低分辨率下不会让界面过小
+-- 基于 1080p 分辨率缩放屏幕比例，但在低分辨率下不会让界面过小。
+-- 同比例（如 16:9）下 ScrH/1080 是严格线性的，因此 1080p / 1440p / 4K
+-- 的布局占比一致；0.851 只是 1080p 以下的最小可读下限。
 -- 返回值：最终的缩放比例（乘上用户自定义的 InterfaceSize）
+---@return number
 function BetterScreenScale()
-	return math.max(ScrH() / 1080, 0.851) * GAMEMODE.InterfaceSize
+	local scale = math.max(ScrH() / 1080, 0.851)
+	-- 加载早期 GAMEMODE / InterfaceSize 可能还没就绪，不能裸读
+	local interface = istable(GAMEMODE) and GAMEMODE.InterfaceSize or 1
+	return scale * interface
 end
 
 -- 扩展 render.GetLightRGB：获取指定位置的光照颜色并返回独立的 R、G、B 分量
+---@param pos Vector
+---@return number r
+---@return number g
+---@return number b
 function render.GetLightRGB(pos)
 	local vec = render.GetLightColor(pos)
 	return vec.r, vec.g, vec.b
@@ -69,6 +80,11 @@ end
 -- 快速创建并配置一个 VGUI 标签（DLabel）的辅助函数
 -- parent：父面板  text：显示文本  font：字体  textcolor：文字颜色
 -- 返回值：创建好的 DLabel 实例
+---@param parent Panel
+---@param text string
+---@param font string|nil
+---@param textcolor Color|nil
+---@return DLabel
 function EasyLabel(parent, text, font, textcolor)
 	local dpanel = vgui.Create("DLabel", parent)
 	if font then
@@ -88,6 +104,12 @@ end
 -- 快速创建并配置一个 VGUI 按钮（DButton）的辅助函数
 -- parent：父面板  text：显示文本  xpadding/ypadding：内边距（增加按钮尺寸）
 -- 返回值：创建好的 DButton 实例
+---@param parent Panel
+---@param text string|nil
+---@param xpadding number|nil
+---@param ypadding number|nil
+---@param textcolor Color|nil
+---@return DButton
 function EasyButton(parent, text, xpadding, ypadding, textcolor)
 	local dpanel = vgui.Create("DButton", parent)
 	if textcolor then

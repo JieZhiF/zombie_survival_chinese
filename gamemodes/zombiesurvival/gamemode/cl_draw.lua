@@ -77,37 +77,78 @@ function draw.DrawTextBlurry(text, font, x, y, col, xalign)
 	draw_DrawText(text, font, x, y, col, xalign)
 end
 
--- 缓存圆角纹理的材质ID（8像素和16像素两种尺寸）
-local corner8 = surface.GetTextureID("gui/corner8")
-local corner16 = surface.GetTextureID("gui/corner16")
+-- 缓存圆角纹理材质（与原版 draw.RoundedBoxEx 一致的五档尺寸）
+local matCorner8 = Material("gui/corner8")
+local matCorner16 = Material("gui/corner16")
+local matCorner32 = Material("gui/corner32")
+local matCorner64 = Material("gui/corner64")
+local matCorner512 = Material("gui/corner512")
 
--- 绘制空心圆角矩形（使用四条边框矩形 + 四角圆角纹理）
+-- 按圆角半径选纹理档位（半径越大用越大的角纹理，否则角会被拉伸成硬边）
+local function ResolveHollowCornerMaterial(radius)
+    if radius > 64 then return matCorner512 end
+    if radius > 32 then return matCorner64 end
+    if radius > 16 then return matCorner32 end
+    if radius > 8 then return matCorner16 end
+    return matCorner8
+end
+
+-- 绘制空心圆角矩形（四条边框矩形 + 四角圆角纹理）
+-- [修复] 旧实现三个问题：
+--   1. 边线厚度用 borderWidth-1、角块却用 borderWidth，两者错开 1px，角与边接不上；
+--   2. 半径没有夹到宽高的一半，矮控件/细条会算出负宽高的边框，整框退化成实心方块；
+--   3. 纹理只有 8/16 两档，半径 >16 时角被拉伸。
+-- 现在：半径统一夹取 + 边线与角块同尺寸 + 五档纹理 + 退化时直接画直角描边。
 function draw.RoundedBoxHollow(borderWidth, x, y, width, height, color)
-    local halfBorder = borderWidth - 1
     x = math.Round(x)
     y = math.Round(y)
     width = math.Round(width)
     height = math.Round(height)
-    surface.SetDrawColor(color.r, color.g, color.b, color.a)
-    -- 上边框
-    surface.DrawRect(x + halfBorder, y, width - halfBorder * 2, halfBorder)
-    -- 下边框
-    surface.DrawRect(x + halfBorder, y + height - halfBorder, width - halfBorder * 2, halfBorder)
-    -- 左边框
-    surface.DrawRect(x, y + halfBorder, halfBorder, height - halfBorder * 2)
-    -- 右边框
-    surface.DrawRect(x + width - halfBorder, y + halfBorder, halfBorder, height - halfBorder * 2)
-    -- 根据边框宽度选择合适的圆角纹理
-    local texture = corner8
-    if borderWidth > 8 then 
-        texture = corner16 
+
+    if not color then return end
+    surface.SetDrawColor(color.r or 255, color.g or 255, color.b or 255, color.a or 255)
+
+    -- 线宽必须 >=1 才有可见边框
+    local line = math.max(1, math.Round(borderWidth))
+
+    -- 尺寸退化：没有任何可用面积时直接返回，避免画出负宽高矩形
+    if width <= 0 or height <= 0 then return end
+
+    -- 半径不得超过短边的一半（否则四角与四条边互相重叠成实心块）
+    local radius = math.min(line, math.floor(width / 2), math.floor(height / 2))
+    if radius < 2 then
+        -- 太小装不下圆角：退化成直角空心描边。
+        -- 不用 surface.DrawOutlinedRect 的 thickness 参数（部分 GMod 版本不认第五个参数，
+        -- 会退回 1px），这里直接用四条矩形手画，跨版本行为一致。
+        local fl = math.min(line, math.floor(width / 2), math.floor(height / 2))
+        if fl < 1 then
+            -- 连 1px 边都装不下（宽或高为 0/1）：直接实心填充，避免负宽高
+            surface.DrawRect(x, y, width, height)
+            return
+        end
+        surface.DrawRect(x, y, width, fl)                                        -- 上
+        surface.DrawRect(x, y + height - fl, width, fl)                          -- 下
+        surface.DrawRect(x, y + fl, fl, height - fl * 2)                         -- 左
+        surface.DrawRect(x + width - fl, y + fl, fl, height - fl * 2)            -- 右
+        return
     end
-    surface.SetTexture(texture)
-    -- 绘制四个角的圆角纹理
-    surface.DrawTexturedRectUV(x, y, borderWidth, borderWidth, 0, 0, 1, 1)       -- 左上角
-    surface.DrawTexturedRectUV(x + width - borderWidth, y, borderWidth, borderWidth, 1, 0, 0, 1) -- 右上角
-    surface.DrawTexturedRectUV(x, y + height - borderWidth, borderWidth, borderWidth, 0, 1, 1, 0) -- 左下角
-    surface.DrawTexturedRectUV(x + width - borderWidth, y + height - borderWidth, borderWidth, borderWidth, 1, 1, 0, 0) -- 右下角
+
+    -- 四条边：厚度与角块同尺寸，首尾正好相接。
+    -- [抗缝隙] 每条边向角块方向多伸 1px，垫在角块底下：角纹理缩小时内侧会因过滤
+    -- 变半透明，没有实色垫底就会透出背景，视觉上就是"边与角之间有条缝"。
+    local ov = 1
+    surface.DrawRect(x + radius - ov, y, width - (radius - ov) * 2, line)                       -- 上
+    surface.DrawRect(x + radius - ov, y + height - line, width - (radius - ov) * 2, line)       -- 下
+    surface.DrawRect(x, y + radius - ov, line, height - (radius - ov) * 2)                      -- 左
+    surface.DrawRect(x + width - line, y + radius - ov, line, height - (radius - ov) * 2)       -- 右
+
+    surface.SetMaterial(ResolveHollowCornerMaterial(radius))
+
+    -- 四角：统一用 radius 作为绘制尺寸（旧版这里用 borderWidth，与边线错位）
+    surface.DrawTexturedRectUV(x, y, radius, radius, 0, 0, 1, 1)                                       -- 左上
+    surface.DrawTexturedRectUV(x + width - radius, y, radius, radius, 1, 0, 0, 1)                       -- 右上
+    surface.DrawTexturedRectUV(x, y + height - radius, radius, radius, 0, 1, 1, 0)                      -- 左下
+    surface.DrawTexturedRectUV(x + width - radius, y + height - radius, radius, radius, 1, 1, 0, 0)     -- 右下
 end
 
 -- 存储四边形顶点坐标，复用此表避免重复创建表对象（性能优化）
@@ -164,12 +205,12 @@ function surface.DrawArc(centerX, centerY, innerRadius, outerRadius, startAngle,
     end
 end
 
--- 用于 HollowCircle 背景的纹理，确保半透明颜色能正确渲染（alpha混合必需）
-local alphaBackTexture = surface.GetTextureID("vgui/white")
+-- 用于 HollowCircle 背景的材质，确保半透明颜色能正确渲染（alpha 混合必需）
+local matAlphaBack = Material("vgui/white")
 
 -- 绘制圆弧段的便捷封装函数（自动设置纹理后调用 DrawArc）
 function DrawArcSegment(centerX, centerY, innerR, outerR, startAng, endAng, color, segments)
-    surface.SetTexture(alphaBackTexture)
+    surface.SetMaterial(matAlphaBack)
     surface.DrawArc(centerX, centerY, innerR, outerR, startAng, endAng, segments, color)
 end
 
@@ -183,7 +224,7 @@ end
 -- color：填充颜色
 -- ============================================================
 function draw.HollowCircle(centerX, centerY, radius, thickness, startAngle, endAngle, color, linesTable)
-    surface.SetTexture(alphaBackTexture)
+    surface.SetMaterial(matAlphaBack)
     surface.DrawArc(centerX, centerY, radius, radius + thickness, startAngle, endAngle, 36, color)
 end
 

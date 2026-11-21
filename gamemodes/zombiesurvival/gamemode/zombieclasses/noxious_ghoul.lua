@@ -32,6 +32,23 @@ CLASS.NoPlayerColor = true
 -- 绑定的武器
 CLASS.SWEP = "weapon_zs_noxiousghoul"
 
+-- [攻击档案 · 唯一声明处] 近战伤害/攻速/吼叫等攻击数据（工单 22）：
+-- 配套爪武器 weapon_zs_noxiousghoul 是解析本档案的薄 adapter（ZSZombieAttack）。
+-- damage_vs_props 显式声明：道具伤害固定 24（旧武器 MeleeHit 覆写语义）
+CLASS.Attack = {
+	damage = 32,
+	damage_vs_props = 24,
+	force_scale = 0.5,
+	slow_down_scale = 0.25,
+	enfeeble_mul = 10 / 32,
+	delay = 1.2,
+	sounds = {
+		alert = { "npc/fast_zombie/fz_alert_close1.wav", 75, 70, 80 },
+		idle = { "npc/fast_zombie/fz_alert_close1.wav", 75, 70, 80 },
+		attack = { "npc/fast_zombie/leap1.wav", 74, 110, 130 },
+	},
+}
+
 -- 客户端在此处结束
 if not CLIENT then return end
 

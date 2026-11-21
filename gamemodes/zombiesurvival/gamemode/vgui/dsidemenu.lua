@@ -91,7 +91,7 @@ function PANEL:CloseMenu()
 end
 
 -- 右侧渐变纹理
-local texRightEdge = surface.GetTextureID("gui/gradient")
+local matRightEdge = Material("gui/gradient")
 
 -- ============================================================================
 -- Paint - 绘制菜单背景渐变
@@ -99,7 +99,7 @@ local texRightEdge = surface.GetTextureID("gui/gradient")
 function PANEL:Paint()
 	surface.SetDrawColor(5, 5, 5, 180)
 	surface.DrawRect(self:GetWide() * 0.4, 0, self:GetWide() * 0.6 + 1, self:GetTall())
-	surface.SetTexture(texRightEdge)
+	surface.SetMaterial(matRightEdge)
 	surface.DrawTexturedRectRotated(self:GetWide() * 0.2, self:GetTall() * 0.5, self:GetWide() * 0.4, self:GetTall(), 180)
 end
 
@@ -108,7 +108,7 @@ end
 -- ============================================================================
 function PANEL:AddItem(item)
 	item:SetParent(self)
-	item:SetWide(self:GetWide() - 16)
+	item:SetWide(self:GetWide() - 16 * BetterScreenScale())
 
 	table.insert(self.Items, item)
 
@@ -139,10 +139,12 @@ end
 -- PerformLayout - 垂直居中排列所有可见项目
 -- ============================================================================
 function PANEL:PerformLayout()
+	-- Spacing 是 1080p 基准值，高 DPI 下按 BetterScreenScale 放大
+	local spacing = self.Spacing * BetterScreenScale()
 	local y = ScrH() / 2
 	for k, item in ipairs(self.Items) do
 		if item and item:IsValid() and item:IsVisible() then
-			y = y - (item:GetTall() + self.Spacing) / 2
+			y = y - (item:GetTall() + spacing) / 2
 		end
 	end
 
@@ -150,7 +152,7 @@ function PANEL:PerformLayout()
 		if item and item:IsValid() and item:IsVisible() then
 			item:SetPos(0, y)
 			item:CenterHorizontal()
-			y = y + item:GetTall() + self.Spacing
+			y = y + item:GetTall() + spacing
 		end
 	end
 end
@@ -158,7 +160,7 @@ end
 vgui.Register("DZSSideMenuBase", PANEL, "DPanel")
 
 -- ============================================================================
--- DSideMenu - 侧边菜单面板（人类 ALT 菜单右侧界面）
+-- DSideMenu - 旧版人类 ALT 侧栏（HumanMenu 现改用 pinventory.lua，本面板不再实例化）
 -- 按下 ALT 键后从右侧滑入，显示弹药计数器列表
 -- 根据弹药是否为空自动隐藏/显示对应的弹药行
 -- ============================================================================

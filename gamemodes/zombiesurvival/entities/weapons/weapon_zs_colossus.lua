@@ -182,8 +182,8 @@ function SWEP:SendWeaponAnimation()
 		vm:SetPlaybackRate(0.25 * speed)
 	end
 
-	-- 设置装填完成时间（2.1 秒基础装填）
-	self:SetReloadFinish(CurTime() + 2.1 / speed)
+	-- 装填完成时间走 ReloadTime 声明（GetReloadDuration 统一解析）
+	self:SetReloadFinish(CurTime() + self:GetReloadDuration() / speed)
 
 	if IsFirstTimePredicted() then
 		-- 播放重型启动音效
@@ -191,24 +191,16 @@ function SWEP:SendWeaponAnimation()
 	end
 end
 
--- ==== MockReload - 模拟装填（只计时，不消耗弹药） ====
-function SWEP:MockReload()
-	local speed = self.ReloadSpeed * self:GetReloadSpeedMultiplier()
-	self:SetReloadFinish(CurTime() + 2.1 / speed)
-end
+-- ============================================================================
+-- [pipeline 声明 · sh_pipeline.lua 契约] 模拟装填（旧 MockReload/Reload/Think 覆写已收敛）：
+-- 只计时不消耗弹药，不播换弹动画/音效、不动后坐力状态；计时 2.1 秒基准（乘速前）
+-- ============================================================================
+SWEP.ReloadStyle = "mock"
+SWEP.ReloadTime = 2.1 -- 装填计时基准（秒，乘速前）：模拟装填与慢速装填共用
 
--- ==== Reload - 换弹入口（手动触发模拟装填） ====
-function SWEP:Reload()
-	local owner = self:GetOwner()
-	-- 搬运物品时禁止换弹
-	if owner:IsHolding() then return end
-
-	-- 换弹时退出机瞄
-	if self:GetIronsights() then
-		self:SetIronsights(false)
-	end
-
-	if self:CanReload() then
+-- [每帧附加行为] 弹匣与备弹都为空时持续播放装填动作
+SWEP.PerFrame = function(self)
+	if self:Clip1() <= 0 and self:GetPrimaryAmmoCount() <= 0 then
 		self:MockReload()
 	end
 end
@@ -225,15 +217,7 @@ function SWEP:Deploy()
 	return true
 end
 
--- ==== Think - 每帧检查弹药状态 ====
-function SWEP:Think()
-	self.BaseClass.Think(self)
-
-	-- 弹匣与备弹都为空时持续播放装填动作
-	if self:Clip1() <= 0 and self:GetPrimaryAmmoCount() <= 0 then
-		self:MockReload()
-	end
-end
+-- （每帧弹药检查已迁至上方 SWEP.PerFrame 声明，Think 链由基座统一驱动）
 
 -- ==== BulletCallback - 子弹命中回调：生成猎头者命中特效 ====
 function SWEP.BulletCallback(attacker, tr, dmginfo)

@@ -9,7 +9,7 @@ SWEP.PrintName = ""..translate.Get("weapon_zs_cinderrod")
 -- 继承爆破武器基类（weapon_zs_blareduct）
 SWEP.Base = "weapon_zs_blareduct"
 
--- 单发伤害 54，一次 1 发弹丸，开火间隔 1.5 秒
+-- 单发伤害 108，一次 1 发弹丸，开火间隔 1.5 秒
 SWEP.Primary.Damage = 108
 SWEP.Primary.NumShots = 1
 SWEP.Primary.Delay = 1.5

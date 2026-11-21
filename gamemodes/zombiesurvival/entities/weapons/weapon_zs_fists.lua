@@ -442,7 +442,10 @@ function SWEP:DrawHUD()
             self:DrawMeleeHud()
         end
 
-        if crosshairMode == 1 then
+        if ZSCrosshair then
+            -- CS2 风格准星（武器设置 → 准星）
+            self:DrawWeaponCrosshair()
+        elseif crosshairMode == 1 then
             self:DrawCrosshairDot()
         elseif crosshairMode == 0 then
             self:DrawCrosshairClassic()

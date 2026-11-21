@@ -85,7 +85,7 @@ GAMEMODE:SetPrimaryWeaponModifier(SWEP, WEAPON_MODIFIER_FIRE_DELAY, -0.04)
 GAMEMODE:AttachWeaponModifier(SWEP, WEAPON_MODIFIER_MELEE_RANGE, 3, 1)
 if SERVER then
 
-	util.AddNetworkString("zs_electrohammer_skill")
+	util.AddNetworkString(NET_MSG.ELECTROHAMMER_SKILL)
 
 	local function RandomVectorInAABB(min, max)
 		return Vector(

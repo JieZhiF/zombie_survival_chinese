@@ -10,45 +10,19 @@ SWEP.PrintName = ""..translate.Get("weapon_zs_elderghoul")
 -- 基于通用僵尸武器母本
 SWEP.Base = "weapon_zs_zombie"
 
--- 近战伤害（对人）与对道具伤害
-SWEP.MeleeDamage = 22
-SWEP.MeleeDamageVsProps = 22
--- 近战击退力度倍率
-SWEP.MeleeForceScale = 0.5
--- 攻击时的减速比例
-SWEP.SlowDownScale = 0.25
+-- [攻击档案 adapter · 工单 22] 攻击数据（近战伤害/攻速/吼叫）唯一声明处是职业
+-- gamemode/zombieclasses/elder_ghoul.lua 的 CLASS.Attack；本武器只解析档案（薄 adapter）。
+-- 旧数据块与 MeleeHit/Reload/Play*Sound 样板已移入职业档案 + 基础武器配置行为
+SWEP.AttackFromClass = true
+SWEP.AlertOnReload = true -- 换弹键触发吼叫（基础武器配置行为）
 
 -- ==== ApplyMeleeDamage - 近战命中：改为施加毒素伤害 ====
 function SWEP:ApplyMeleeDamage(ent, trace, damage)
 	ent:PoisonDamage(damage, self:GetOwner(), self, trace.HitPos)
 end
 
--- ==== MeleeHit - 近战命中：非玩家目标改用道具伤害值 ====
-function SWEP:MeleeHit(ent, trace, damage, forcescale)
-	-- 非玩家目标（道具等）使用较低的对道具伤害
-	if not ent:IsPlayer() then
-		damage = self.MeleeDamageVsProps
-	end
-
-	self.BaseClass.MeleeHit(self, ent, trace, damage, forcescale)
-end
-
--- ==== Reload - 换弹键：复用母本副攻击（投掷毒肉） ====
-function SWEP:Reload()
-	self.BaseClass.SecondaryAttack(self)
-end
-
--- ==== PlayAlertSound - 警戒音效：快速僵尸的警报声 ====
-function SWEP:PlayAlertSound()
-	self:GetOwner():EmitSound("npc/fast_zombie/fz_alert_close1.wav", 75, math.Rand(70, 80))
-end
--- 空闲音效沿用警戒音效
-SWEP.PlayIdleSound = SWEP.PlayAlertSound
-
--- ==== PlayAttackSound - 攻击音效：扑击声 ====
-function SWEP:PlayAttackSound()
-	self:EmitSound("npc/fast_zombie/leap1.wav", 74, math.Rand(110, 130))
-end
+-- （对道具伤害 → CLASS.Attack.damage_vs_props 由基础 MeleeHit 档案驱动；
+--   换弹吼叫 → SWEP.AlertOnReload；Play*Sound 样板 → CLASS.Attack.sounds，均已收敛）
 
 -- 毒肉投掷的散射角度模式（俯仰/偏航偏移）
 local PoisonPatterns = {

@@ -23,10 +23,9 @@ SWEP.SlotPos = 0
 SWEP.SniperRifle = true
 
 -- ==== 瞄准镜配置（重构：基座统一实现） ====
--- PIP 画中画 + 屏幕空间合成回退（十字弓暂无镜片元素，后续加镜模可配 ScopeLensElement）
+-- 开镜：主视角 FOV 深缩放 + 经典全屏遮罩
 SWEP.Scoped = true
-SWEP.PIPScope = true
-SWEP.ScopeMagnification = 4
+SWEP.IronsightsMultiplier = 0.25
 
 -- 原版独有遮罩（红色刻线 + 圆形镜贴图）保留为经典模式回退绘制
 SWEP.ScopeLegacyStyle = function(wep)

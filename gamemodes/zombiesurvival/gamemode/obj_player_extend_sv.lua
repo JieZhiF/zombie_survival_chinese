@@ -201,7 +201,7 @@ function meta:ProcessDamage(dmginfo)
 				end
 
 				-- 大厨技能：有几率标记目标
-				if wep.Culinary and attacker:IsSkillActive(SKILL_MASTERCHEF) and math.random(9) == 1 then
+				if wep.Culinary and attacker:IsSkillActive(SKILL_MASTERCHEF) and math.random(4) == 1 then
 					self.ChefMarkOwner = attacker
 					self.ChefMarkTime = CurTime() + 1
 				end
@@ -797,7 +797,7 @@ function meta:RefreshDynamicSpawnPoint()
 	if (GAMEMODE:GetDynamicSpawning() and self:GetObserverMode() == OBS_MODE_CHASE and target and target:IsValid()) and
 			(self.ZombieEscape and target:IsPlayer() and target:Team() == TEAM_UNDEAD
 			or not self.ZombieEscape and (target.IsCreeperNest and target:GetNestBuilt() or target.MinionSpawn and target:GetSettled())
-			or string.sub(target:GetClass(), 1, 12) == "info_player_") then
+			or string.StartsWith(target:GetClass(), "info_player_")) then
 		self.ForceDynamicSpawn = target
 		self.ForceSpawnAngles = self:EyeAngles()
 	else

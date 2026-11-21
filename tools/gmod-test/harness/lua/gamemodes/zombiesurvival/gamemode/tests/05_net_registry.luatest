@@ -1,0 +1,114 @@
+-- ============================================================================
+-- 05_net_registry.luatest — NET_MSG 单一真相源的冒烟断言（工单 04）
+-- ============================================================================
+-- 这一组守住「常量表即注册表」的不变量：
+--   1. NET_MSG 每个条目都是唯一字符串，且都已被 util.AddNetworkString 注册；
+--   2. 核心源码（GLua 可枚举面 = gamemode 根）没有裸消息字符串残留。
+-- [覆盖面说明 —— GLua 文件系统的已知限制，见 tools/gmod-test/AGENTS.md]
+--   file.Find 只能枚举被引擎挂载过的路径：gamemode 子目录与 entities/ 枚举不到，
+--   所以「无裸串」在服务器内只能扫 gamemode 根。武器/实体面的裸串由壳侧
+--   grep 把关（weapon_zs_box.lua / weapon_zs_nailplacer/* 武器组迁移中）。
+-- 全部只读，不改动任何游戏状态。
+-- ============================================================================
+
+if not SERVER then return end
+if not ZS_TEST then return end
+
+-- 去掉行注释与长注释后再扫（仓库里有被注释掉的 net.Receive 示例，
+-- 把注释算成裸串会满屏假失败 —— scan-lua-registrations.sh 踩过同一个坑）。
+local function StripComments(src)
+	src = src:gsub("%-%-%[%[.-%]%]", function() return "" end)
+	src = src:gsub("%-%-[^\n]*", function() return "" end)
+	return src
+end
+
+-- util.NetworkStringToID 优先（无副作用）；老接口缺失时回落 net.Start 探测
+local function IsRegistered(name)
+	if util.NetworkStringToID then
+		return util.NetworkStringToID(name) ~= 0
+	end
+	local ok = pcall(net.Start, name)
+	return ok
+end
+
+ZS_TEST.register("netregistry/NET_MSG 条目唯一、为字符串且全部已注册", function()
+	local msgs = rawget(_G, "NET_MSG")
+	if not istable(msgs) then return false, "NET_MSG 缺失" end
+
+	local problems = {}
+	local seen = {}
+	local checked = 0
+
+	for key, name in pairs(msgs) do
+		if not isstring(name) then
+			problems[#problems + 1] = string.format("%s 不是字符串", tostring(key))
+		elseif seen[name] then
+			problems[#problems + 1] = string.format("%s 与 %s 值重复 %s", tostring(key), tostring(seen[name]), name)
+		else
+			seen[name] = key
+			checked = checked + 1
+			if not IsRegistered(name) then
+				problems[#problems + 1] = string.format("%s(%s) 未注册", tostring(key), name)
+			end
+		end
+	end
+
+	if #problems > 0 then
+		return false, string.format("%d 个问题: %s", #problems,
+			table.concat(problems, " | ", 1, math.min(#problems, 6)))
+	end
+
+	return true, string.format("%d 个条目全部唯一且已注册", checked)
+end)
+
+ZS_TEST.register("netregistry/核心源码无裸消息字符串残留", function()
+	local msgs = rawget(_G, "NET_MSG")
+	if not istable(msgs) then return false, "NET_MSG 缺失" end
+
+	local known = {}
+	for _, name in pairs(msgs) do
+		if isstring(name) then known[name] = true end
+	end
+
+	local prefix = ZS_TEST.DetectPrefix()
+	local files = file.Find(prefix .. "/gamemode/*.lua", "LUA")
+	if not istable(files) or #files == 0 then
+		return false, string.format("枚举不到 gamemode 根源码（prefix=%s，挂载路径变化？）", prefix)
+	end
+
+	local PATTERNS = {
+		'util%.AddNetworkString%s*%(%s*"([^"]+)"',
+		'net%.Start%s*%(%s*"([^"]+)"',
+		'net%.Receive%s*%(%s*"([^"]+)"',
+	}
+
+	local offenders = {}
+	local scanned = 0
+
+	for _, fname in ipairs(files) do
+		local src = file.Read(prefix .. "/gamemode/" .. fname, "LUA")
+		if isstring(src) then
+			scanned = scanned + 1
+			for _, line in ipairs(string.Explode("\n", StripComments(src))) do
+				for _, pat in ipairs(PATTERNS) do
+					for name in string.gmatch(line, pat) do
+						if not known[name] then
+							offenders[#offenders + 1] = fname .. ": " .. name
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if scanned == 0 then
+		return false, "一个源文件都没读到（file.Read 失效？）"
+	end
+
+	if #offenders > 0 then
+		return false, string.format("%d 处裸消息字符串: %s", #offenders,
+			table.concat(offenders, " | ", 1, math.min(#offenders, 6)))
+	end
+
+	return true, string.format("%d 个源文件无裸消息字符串", scanned)
+end)

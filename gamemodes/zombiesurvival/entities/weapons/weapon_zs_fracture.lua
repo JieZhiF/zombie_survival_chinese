@@ -66,7 +66,7 @@ SWEP.ShowWorldModel = false
 -- 换弹间隔（秒）
 SWEP.ReloadDelay = 0.45
 
--- 主攻击：7 弹丸 × 13 伤害，射击间隔 0.9 秒
+-- 主攻击：7 弹丸 × 26 伤害，射击间隔 0.9 秒
 SWEP.Primary.Sound = Sound("Weapon_M3.Single")
 SWEP.Primary.Damage = 26
 SWEP.Primary.NumShots = 7

@@ -54,8 +54,8 @@ SWEP.Primary.Automatic = false --全自动设置
 SWEP.Primary.Ammo = "pistol" --左键开火需要的弹药
 SWEP.RequiredClip = 1
 SWEP.TracerName = "zs_tracer" -- 曳光效果：ZS 适配版 ARC9 曳光（置 nil 回引擎默认；激光等特殊武器可各自覆盖）
-SWEP.TracerSpeed = 15000       -- 曳光飞行速度（units/s，越大尾迹越短）
--- SWEP.TracerColor = Color(255,255,255) -- 可选：曳光颜色覆写
+SWEP.TracerSpeed = 5000        -- 曳光飞行速度（units/s）；PolyArms/ARC9 的 hitscan 曳光实际是 effectdata:SetScale(5000)
+SWEP.TracerColor = Color(255, 255, 190) -- ARC9 / PolyArms 默认曳光色（淡黄白）
 -- SWEP.TracerSize = 1                   -- 可选：曳光粗细倍率
 SWEP.MuzzleFlashEffect = "zs_muzzleflash" -- 枪口焰：框架开火统一生成（序列内置引擎火光已被屏蔽；置 false 回引擎原版）
 ---------------- [右键设置] ----------------
@@ -71,7 +71,7 @@ SWEP.HUD3DPos = Vector(0, 0, 0)
 SWEP.CooldownExtraSize = 1 --冷却环大小
 ---------------- [后坐力系统] ----------------
 SWEP.Recoil_Enabled = false -- 设为 true 来为武器启用此系统（不启用则镜头/枪模弹簧层全部无效）
---SWEP.Recoil = 0 -- [旧系统遗留] 当前无任何消费者，仅为兼容保留
+--SWEP.Recoil = 0 -- [旧系统遗留] 基座已不消费；juggernaut/slinger/spm4 等武器仍自行读取 self.Recoil 施加视角冲击
 SWEP.RecoilUp = 0.4 -- 基础垂直后坐力（度，经 cl_recoil_handler 注入真实视角）
 SWEP.RecoilSide = 0.2 -- 基础水平后坐力（度）
 SWEP.RecoilRandomUp = 0.2 -- 垂直后坐力随机附加范围（度）
@@ -124,11 +124,14 @@ SWEP.AimDownSightsTime = 0.25 --完成一次开镜/收镜的平滑过渡秒数�
 SWEP.IronSightsPos = Vector(0, 0, 0)
 SWEP.IronSightsAng = Angle(0, 0, 0)
 SWEP.IronSpeed = 8
--- [ARC9 形式默认 · 主视角放大率] 除法语义：FOV ÷ Magnification（polyarms 全系 1.05~1.15）。
--- 1.15 ≈ 全开镜主视角仅收窄 13%；深倍率由 PIP 镜内画面承担，不再用深 FOV 缩放伪装狙击镜。
--- 平铺字段与 IronSights.Magnification 表键等价（表优先）；旧字段 IronsightsMultiplier
--- 仅作未迁移武器的回退，新配置一律不要再写它（灵敏度由基座按本值自动推导）
-SWEP.ADSMagnification = 1.15
+-- [ARC9 形式默认 · 主视角放大率] 统一 sighting 配置（表字段，三种拼写里优先级最高）：
+-- 除法语义：FOV ÷ Magnification（polyarms 全系 1.05~1.15）。1.15 ≈ 全开镜主视角仅收窄
+-- 13%。狙击镜的深倍率由 IronsightsMultiplier 走经典 FOV 缩放 + 全屏遮罩。
+-- 倍率解析（含扁平字段 ADSMagnification / 经典狙击遗留字段 IronsightsMultiplier 的
+-- 回退次序）统一收在 sh_sighting.lua resolver；武器文件只声明本 sighting 配置，
+-- 旧字段 IronsightsMultiplier 仅限经典狙击合法例外（原版遮罩手感，见 AGENTS.md），
+-- 新配置一律不要再写它（灵敏度由基座按 resolver 唯一答案自动推导）
+SWEP.IronSights = { Magnification = 1.15 }
 SWEP.Breathmult = 1 -- 呼吸强度系数
 
 -- 视模型摇摆/步摆（ARC9 移植，实现在 cl_sway.lua；详细说明见该文件头）

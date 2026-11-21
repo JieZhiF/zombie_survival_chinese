@@ -62,7 +62,7 @@ SWEP.UseHands = true
 
 -- 开火音效
 SWEP.Primary.Sound = Sound("weapons/zs_scar/scar_fire1.ogg")
--- 每发伤害 7.2，每次射击 3 颗子弹（扇形），间隔 0.15 秒
+-- 每发伤害 14.4，每次射击 3 颗子弹（扇形），间隔 0.15 秒
 SWEP.Primary.Damage = 14.4
 SWEP.Primary.NumShots = 3
 SWEP.Primary.Delay = 0.15
@@ -112,19 +112,22 @@ function SWEP:EmitFireSound()
 end
 
 -- ==== PrimaryAttack - 开火：机瞄时射速更慢但打出 5 发子弹，腰射打出 3 发 ====
-function SWEP:PrimaryAttack()
-	if not self:CanPrimaryAttack() then return end
-	local ironsights = self:GetIronsights()
-
-	-- 机瞄时射击间隔放大 1.2 倍
-	self:SetNextPrimaryFire(CurTime() + self:GetFireDelay() * (ironsights and 1.2 or 1))
-
-	self:EmitFireSound()
-	self:TakeAmmo()
-	-- 机瞄：伤害 ×0.6、5 发弹丸；腰射：正常伤害、3 发弹丸
-	self:ShootBullets(self.Primary.Damage * (ironsights and 0.6 or 1), ironsights and 5 or 3, self:GetCone())
-	self.IdleAnimation = CurTime() + self:SequenceDuration()
+-- ============================================================================
+-- [pipeline 声明 · sh_pipeline.lua 契约] 机瞄弹幕形态（旧 PrimaryAttack 覆写已收敛）：
+-- 机瞄时射击间隔放大 1.2 倍、伤害 ×0.6、5 发弹丸；腰射正常伤害、3 发弹丸
+-- ============================================================================
+SWEP.FireRate = function(self)
+	return self:GetIronsights() and 1.2 or 1
 end
+
+SWEP.FirePayload = function(self)
+	local ironsights = self:GetIronsights()
+	return self.Primary.Damage * (ironsights and 0.6 or 1),
+		ironsights and 5 or 3,
+		self:GetCone()
+end
+
+SWEP.AutoReloadOnEmpty = false -- 空仓走空枪音冷却（保持旧覆写行为）
 
 -- ==== SetIronsights - 切换机瞄时播放扫描仪提示音 ====
 function SWEP:SetIronsights(b)

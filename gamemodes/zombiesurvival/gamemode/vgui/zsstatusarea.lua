@@ -31,14 +31,8 @@ function statusValueFunction(statusname)
 	end
 end
 
--- 现代风格状态字体
-surface.CreateFont("ZsStatusFontModern", {
-    font = "Roboto",
-    size = 26,
-    weight = 500,
-    antialias = true,
-    extended = true
-})
+-- 现代风格状态字体：由 cl_font.lua 的 ZSFont.CreateScalingFonts 按 BetterScreenScale 创建
+-- （本文件的面板尺寸已经是缩放后的，字号固定在 26 在高 DPI 下会偏小）
  
 -- 状态效果配置列表
 local statusdisplays = {
@@ -233,7 +227,7 @@ function PANEL:Init()
 		status.MemberMaxValue = statusdisp.Max or 0
 		status.Icon = statusdisp.Icon
 		status:Dock(TOP)
-        status:DockMargin(0, spacing, 0, 0)
+        status:DockMargin(0, spacing * BetterScreenScale(), 0, 0)
 		table.insert(self.StatusPanels, status)
 	end
 
@@ -247,16 +241,17 @@ end
 function PANEL:PerformLayout()
     local visibleChildren = 0
     local children = self:GetChildren()
-    for i = 1, #children do
-        if children[i]:IsVisible() then
+    for _, child in ipairs(children) do
+        if child:IsVisible() then
             visibleChildren = visibleChildren + 1
         end
     end
 
-    local childTall = BetterScreenScale() * statustall
-    local totalHeight = (childTall * visibleChildren) + (spacing * math.max(0, visibleChildren - 1))
+    local scale = BetterScreenScale()
+    local childTall = scale * statustall
+    local totalHeight = (childTall * visibleChildren) + (spacing * scale * math.max(0, visibleChildren - 1))
 
-    self:SetSize(BetterScreenScale() * 220, totalHeight)
+    self:SetSize(scale * 220, totalHeight)
     self:AlignBottom(math.max(0, ScrH() * 0.07))
     self:AlignLeft(math.max(0, ScrW() * 0.01))
 end
@@ -350,9 +345,9 @@ local function DrawTextWithOutline(text, font, x, y, textColor, outlineColor, xA
 end
 
 -- 渐变纹理
-local texUpEdge = surface.GetTextureID("gui/gradient_up")
-local texDownEdge = surface.GetTextureID("gui/gradient_down")
-local texRightEdge = surface.GetTextureID("gui/gradient")
+local matUpEdge = Material("gui/gradient_up")
+local matDownEdge = Material("gui/gradient_down")
+local matRightEdge = Material("gui/gradient")
 
 -- ============================================================================
 -- Paint - 绘制状态面板的现代化风格
@@ -364,12 +359,12 @@ function PANEL:Paint(w, h)
     local alpha = self.animatedAlpha
 	local cornerCut = h * 0.4
 	local r,g,b = col.r - 35, col.g -35, col.b -35
-	surface.SetTexture(texDownEdge)
+	surface.SetMaterial(matDownEdge)
 	surface.SetDrawColor(255, 255, 255, 180) 
 	surface.DrawTexturedRect(0, 0, w * 0.015, h)
 	surface.SetDrawColor(r,g,b,180) 
 	surface.DrawTexturedRect(w * 0.015, 0, w * 0.075, h)
-	surface.SetTexture(texRightEdge)
+	surface.SetMaterial(matRightEdge)
 	surface.DrawTexturedRect(w * 0.125, 0, w , h)
 	if self.Icon and w > h then
 		surface.SetMaterial(self.Icon)
@@ -390,13 +385,13 @@ function PANEL:Paint(w, h)
 	-- 状态名称
 	if w > iconOffset + 60 then
 		local name = self:GetMemberName()
-		DrawTextWithOutline(name, "ZS2DFontHarmonyMiddle", iconOffset, h / 2, textColor, outlineColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+		DrawTextWithOutline(name, "ZS2DFontHarmonyMiddleS", iconOffset, h / 2, textColor, outlineColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 	end
 
 	-- 剩余时间显示
 	if w > 40 then
 		local valueText = self.MemberMaxValue > 0 and string.format("%.1f", self.lastValue) or string.format("%f", self.lastValue)
-        local font = self.MemberMaxValue > 0 and "ZS2DFontHarmonyMiddle" or "ZsStatusFontModern"
+        local font = self.MemberMaxValue > 0 and "ZS2DFontHarmonyMiddleS" or "ZsStatusFontModern"
 		DrawTextWithOutline(valueText, font, w - 8, h / 2, textColor, outlineColor, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 	end
 	

@@ -155,6 +155,7 @@ AddCSLuaFile("sh_serialization.lua")
 AddCSLuaFile("sh_globals.lua")
 AddCSLuaFile("net_messages.lua")
 AddCSLuaFile("sh_util.lua")
+AddCSLuaFile("sh_downed.lua")  -- PvE 倒地 module（参数唯一真相源 + 纯解析）
 AddCSLuaFile("sh_options.lua")
 AddCSLuaFile("sh_zombieshop.lua")
 AddCSLuaFile("sh_zombieclasses.lua")
@@ -162,16 +163,20 @@ AddCSLuaFile("sh_animations.lua")
 AddCSLuaFile("sh_sigils.lua")
 AddCSLuaFile("sh_channel.lua")
 AddCSLuaFile("sh_weaponquality.lua")
+AddCSLuaFile("sh_weaponswap.lua")  -- 换枪事务 module（升级/快速重组共用）
 AddCSLuaFile("sh_namecards.lua")  -- 名片系统（共享注册表与接口）
+AddCSLuaFile("sh_debugregistry.lua")  -- 调试选项总表（!debugmenu 的数据源）
+AddCSLuaFile("sh_crosshaircode.lua")  -- 准星分享代码（编解码）
 
 AddCSLuaFile("vault/shared.lua")
 
 AddCSLuaFile("cl_draw.lua")
 AddCSLuaFile("cl_net.lua")
-AddCSLuaFile("cl_fontdlc.lua")
+AddCSLuaFile("cl_font.lua")
 AddCSLuaFile("cl_util.lua")
 AddCSLuaFile("cl_global.lua")
 AddCSLuaFile("cl_options.lua")
+AddCSLuaFile("cl_crosshair.lua")  -- CS2 风格准星（客户端绘制）
 AddCSLuaFile("cl_namecards.lua")  -- 名片系统（客户端）
 AddCSLuaFile("cl_scoreboard.lua")
 AddCSLuaFile("cl_targetid.lua")
@@ -184,10 +189,22 @@ AddCSLuaFile("cl_hint.lua")
 AddCSLuaFile("cl_thirdperson.lua")
 AddCSLuaFile("cl_voicesets.lua")
 AddCSLuaFile("cl_tpik.lua")
+AddCSLuaFile("cl_debugmenu.lua")  -- 调试菜单（客户端网络/读写入口）
 
 AddCSLuaFile("skillweb/sh_skillweb.lua")
 AddCSLuaFile("skillweb/cl_skillweb.lua")
+-- registry.lua 为入口（兼容层），内部 include 下列拆分文件（加载顺序不可调整）
 AddCSLuaFile("skillweb/registry.lua")
+AddCSLuaFile("skillweb/registry_core.lua")
+AddCSLuaFile("skillweb/registry_consts.lua")
+AddCSLuaFile("skillweb/registry_mods.lua")
+AddCSLuaFile("skillweb/skillweb_health.lua")
+AddCSLuaFile("skillweb/skillweb_speed.lua")
+AddCSLuaFile("skillweb/skillweb_support.lua")
+AddCSLuaFile("skillweb/skillweb_building.lua")
+AddCSLuaFile("skillweb/skillweb_gun.lua")
+AddCSLuaFile("skillweb/skillweb_melee.lua")
+AddCSLuaFile("skillweb/skillweb_custom.lua")
 
 AddCSLuaFile("obj_vector_extend.lua")
 AddCSLuaFile("obj_entity_extend.lua")
@@ -230,6 +247,7 @@ AddCSLuaFile("vgui/zshealtharea.lua")
 AddCSLuaFile("vgui/zsstatusarea.lua")
 AddCSLuaFile("vgui/zsgamestate.lua")
 AddCSLuaFile("vgui/ptutorial.lua")
+AddCSLuaFile("vgui/pdebugmenu.lua")  -- 调试菜单面板（!debugmenu）
 
 AddCSLuaFile("cl_recoil_handler.lua")
 AddCSLuaFile("sck/cl_materials.lua")
@@ -245,10 +263,37 @@ include("obj_weapon_extend_sv.lua")
 AddCSLuaFile("loader.lua")
 include("loader.lua")
 
+-- 目录级登记接管（loader seam，工单 15 expand）：sck/ 客户端文件「发现 → 下发」一次调用。
+-- 双轨并行：上方旧清单的 sck 两行暂留（contract 统一删除）；客户端装载此阶段仍归
+-- cl_init 手工清单（register_only 不 include），因此不重复装载。
+loader.LoadDir("sck", { register_only = true })
+
+-- 顶层文件「发现 → 下发」（工单 16 批 A）：顶层共享/客户端文件的登记移入 loader seam。
+-- 双轨并行：上方 AddCSLuaFile 手工清单暂留（contract 统一删除）；装载腿在 shared.lua 的
+-- loader.LoadDir(".")，被入口 include 清单提及的文件（legacy-wired）自动让位，不重复装载。
+-- 显式例外见 loader.RootExceptions（mapeditor / cl_dermaskin_b，逐条注明理由）。
+loader.LoadDir(".", { register_only = true })
+
+-- 目录级登记接管（工单 17 批 B）：技能树/物品库存/NoxAPI 的登记移入 loader seam。
+-- 这三个目录的**装载**有内部装配（skillweb/registry.lua 固定拆分链、itemstocks/sv_stock.lua
+-- 引入 sh_stock.lua、noxapi/noxapi.lua 分发 shared/server/client），装载保持旧路径不动，
+-- 此处 register_only 只接管「发现 → 下发」；skillweb 的固定装载次序显式排序如下（不可调整）。
+loader.LoadDir("skillweb", { register_only = true, order = {
+	"registry.lua", "registry_core.lua", "registry_consts.lua", "registry_mods.lua",
+	"skillweb_health.lua", "skillweb_speed.lua", "skillweb_support.lua",
+	"skillweb_building.lua", "skillweb_gun.lua", "skillweb_melee.lua", "skillweb_custom.lua",
+} })
+loader.LoadDir("itemstocks", { register_only = true })
+loader.LoadDir("noxapi", { register_only = true })
+
 
 
 include("shared.lua")
 include("sv_options.lua")
+include("sv_downed.lua")  -- PvE 倒地 module（状态迁移：Enter / TrueDeath）
+include("sv_objecthealth.lua")  -- 对象生命值 module（核心 seam 组新增，工单 09）
+include("sv_damagerules.lua")  -- 伤害规则 sequence（核心 seam 组新增，工单 10）
+include("sv_effectticks.lua")  -- 特效 tick interface（核心 seam 组新增，工单 23）
 include("mapeditor.lua")
 include("sv_playerspawnentities.lua")
 include("sv_block_melee_functions.lua")
@@ -257,6 +302,7 @@ include("sv_sigils.lua")
 include("sv_concommands.lua")
 include("sv_quickremantle.lua")  -- 变体快速重组/购物余款换废料
 include("sv_devreload.lua")
+include("sv_debugmenu.lua")  -- 调试菜单服务端（!debugmenu 聊天指令 + 权限 + 状态同步）
 
 include("itemstocks/sv_stock.lua")
 
@@ -271,7 +317,9 @@ include("sv_namecards.lua")  -- 名片系统（服务端校验与同步）
 include("sv_tutorial.lua")
 include("sv_nailsave.lua")
 
-include("zsbots/init.lua")
+if not (D3bot and D3bot._Booted) then
+	include("zsbots/init.lua")
+end
 
 include_library("statistics")
 
@@ -424,6 +472,78 @@ function GM:AddResources()
 
 	resource.AddFile("particles/vman_explosion.pcf")
 
+	-- ARC9 枪口焰资源：两个 PCF 在 gamemode/particles/，材质在 content/materials/。
+	-- 客户端没装 ZS 完整内容时必须在这里登记，否则只有 Lua 下来，
+	-- game.AddParticles 找不到 PCF，枪口焰会报 unknown particle system。
+	local muzzlefx_resources = {
+		"particles/arc9_fas_muzzleflashes.pcf",
+		"particles/arc9_muzzleflashes_test_b.pcf",
+
+		"materials/effects/fas_dust_a.vmt",
+		"materials/effects/fas_dust_a.vtf",
+		"materials/effects/fas_dust_a_near.vmt",
+		"materials/effects/fas_dust_b.vmt",
+		"materials/effects/fas_dust_b.vtf",
+		"materials/effects/fas_dust_thick.vmt",
+		"materials/effects/fas_dust_thick.vtf",
+		"materials/effects/fas_flamering.vmt",
+		"materials/effects/fas_flamering.vtf",
+		"materials/effects/fas_glow_debris.vmt",
+		"materials/effects/fas_glow_debris.vtf",
+		"materials/effects/fas_heatwarp.vmt",
+		"materials/effects/fas_light_glare.vmt",
+		"materials/effects/fas_light_glare.vtf",
+		"materials/effects/fas_muzzle_break_test.vmt",
+		"materials/effects/fas_muzzle_break_test.vtf",
+		"materials/effects/fas_muzzle_break_test_b.vmt",
+		"materials/effects/fas_muzzleflash.vmt",
+		"materials/effects/fas_muzzleflash.vtf",
+		"materials/effects/fas_muzzleflash_flame.vmt",
+		"materials/effects/fas_muzzleflash_flame.vtf",
+		"materials/effects/fas_muzzleflash_test_b.vmt",
+		"materials/effects/fas_muzzleflash_test_b.vtf",
+		"materials/effects/fas_smoke_beam.vmt",
+		"materials/effects/fas_smoke_beam.vtf",
+		"materials/effects/fas_smoke_trail.vmt",
+		"materials/effects/fas_smoke_trail.vtf",
+		"materials/effects/fas_water_coast01_normal.vtf",
+		"materials/effects/hl2_muzzleflash_add.vmt",
+		"materials/effects/hl2_muzzleflash.vtf",
+		"materials/effects/sparkwires.vmt",
+		"materials/effects/sparkwires_b.vtf",
+
+		"materials/particle/anim_vapor.vmt",
+		"materials/particle/anim_vapor.vtf",
+		"materials/particle/ins_smoketrail.vmt",
+		"materials/particle/ins_smoketrail.vtf",
+		"materials/particle/muzzleflash1.vmt",
+		"materials/particle/muzzleflash1.vtf",
+		"materials/particle/particle_glow_05_additive_far.vmt",
+	}
+	for _, path in ipairs(muzzlefx_resources) do
+		if file.Exists(path, "GAME") then
+			resource.AddFile(path)
+		else
+			MsgN("[ZS] AddResources: missing muzzlefx asset " .. path)
+		end
+	end
+
+	-- zs_tracer 曳光弹材质（ARC9 适配版）：头光斑 whiteflare、尾迹 arc9/tracer、
+	-- 烟带 fas_smoke_beam（fas_smoke_beam 已在上面的枪口资源表里）。
+	local tracer_resources = {
+		"materials/arc9/tracer.vmt",
+		"materials/arc9/tracer.vtf",
+		"materials/effects/whiteflare.vmt",
+		"materials/effects/whiteflare.vtf",
+	}
+	for _, path in ipairs(tracer_resources) do
+		if file.Exists(path, "GAME") then
+			resource.AddFile(path)
+		else
+			MsgN("[ZS] AddResources: missing tracer asset " .. path)
+		end
+	end
+
 	for _, filename in pairs(file.Find("materials/zombiesurvival/*.vmt", "GAME")) do
 		resource.AddFile("materials/zombiesurvival/"..filename)
 	end
@@ -440,15 +560,6 @@ function GM:AddResources()
 		resource.AddFile("materials/zombiesurvival/killicons/"..filename)
 	end
 
-	-- PIP 瞄准镜管线（镜片 shader/画面材质 + 阴影叠层贴图）
-	for _, filename in pairs(file.Find("materials/zombiesurvival/pip/*.vmt", "GAME")) do
-		resource.AddFile("materials/zombiesurvival/pip/"..filename)
-	end
-
-	for _, filename in pairs(file.Find("materials/zombiesurvival/pip/*.png", "GAME")) do
-		resource.AddFile("materials/zombiesurvival/pip/"..filename)
-	end
-	
 	for _, filename in pairs(file.Find("materials/botavatar/*.vmt", "GAME")) do --加载机器人头像
 		resource.AddFile("materials/botavatar/"..filename)
 	end
@@ -684,111 +795,15 @@ end
 	参数：无；返回值：无
 ]]
 function GM:AddNetworkStrings()
-	util.AddNetworkString("zs_gamestate")
-	util.AddNetworkString("zs_wavestart")
-	util.AddNetworkString("zs_waveend")
-	util.AddNetworkString("zs_lasthuman")
-	util.AddNetworkString("zs_gamemodecall")
-	util.AddNetworkString("zs_lasthumanpos")
-	util.AddNetworkString("zs_endround")
-	util.AddNetworkString("zs_centernotify")
-	util.AddNetworkString("zs_topnotify")
-	util.AddNetworkString("zs_zvols")
-	util.AddNetworkString("zs_nextboss")
-	util.AddNetworkString("zs_classunlock")
-	util.AddNetworkString("zs_sigilcorrupted")
-	util.AddNetworkString("zs_sigiluncorrupted")
-	util.AddNetworkString("zs_survivor")
-	util.AddNetworkString("zs_itemstock")
-	util.AddNetworkString("zs_playerredeemed")
-	util.AddNetworkString("zs_dohulls")
-	util.AddNetworkString("zs_penalty")
-	util.AddNetworkString("zs_nextresupplyuse")
-	util.AddNetworkString("zs_stowagecaches")
-	util.AddNetworkString("zs_lifestats")
-	util.AddNetworkString("zs_lifestatsbd")
-	util.AddNetworkString("zs_lifestatshd")
-	util.AddNetworkString("zs_lifestatsbe")
-	util.AddNetworkString("zs_boss_spawned")
-	util.AddNetworkString("zs_boss_slain")
-	util.AddNetworkString("zs_commission")
-	util.AddNetworkString("zs_healother")
-	util.AddNetworkString("zs_healby")
-	util.AddNetworkString("zs_buffby")
-	util.AddNetworkString("zs_buffwith")
-	util.AddNetworkString("zs_repairobject")
-	util.AddNetworkString("zs_worldhint")
-	util.AddNetworkString("zs_honmention")
-	util.AddNetworkString("zs_floatscore")
-	util.AddNetworkString("zs_floatscore_vec")
-	util.AddNetworkString("zs_zclass")
-	util.AddNetworkString("zs_dmg")
-	util.AddNetworkString("zs_dmg_prop")
-	util.AddNetworkString("zs_legdamage")
-	util.AddNetworkString("zs_armdamage")
-	util.AddNetworkString("zs_extrastartingworth")
-	util.AddNetworkString("zs_ammopickup")
-	util.AddNetworkString("zs_ammogive")
-	util.AddNetworkString("zs_ammogiven")
-	util.AddNetworkString("zs_deployablelost")
-	util.AddNetworkString("zs_deployableclaim")
-	util.AddNetworkString("zs_deployableout")
-	util.AddNetworkString("zs_trinketconsumed")
-	util.AddNetworkString("zs_nailremoved")
-	util.AddNetworkString("zs_remantlercontent")
-	util.AddNetworkString("zs_classunlockstate")
-	util.AddNetworkString("zs_changeclass")
-	util.AddNetworkString("zs_currentround")
-	util.AddNetworkString("zs_zsfriend")
-	util.AddNetworkString("zs_zsfriendadded")
-	util.AddNetworkString("zs_namecard")  -- 名片选择上报
-	util.AddNetworkString("zs_remantleconf")
-	util.AddNetworkString("zs_nestbuilt")
-	util.AddNetworkString("zs_nestspec")
-	util.AddNetworkString("zs_tvcamera")
-	util.AddNetworkString("zs_mutations_table")
-
-	util.AddNetworkString("zs_inventoryitem")
-	util.AddNetworkString("zs_trycraft")
-	util.AddNetworkString("zs_updatealtselwep")
-	util.AddNetworkString("zs_invitem")
-	util.AddNetworkString("zs_invgiven")
-	util.AddNetworkString("zs_wipeinventory")
-
-	util.AddNetworkString("zs_skills_active")
-	util.AddNetworkString("zs_skills_unlocked")
-	util.AddNetworkString("zs_skills_desired")
-	util.AddNetworkString("zs_skill_is_desired")
-	util.AddNetworkString("zs_skill_is_unlocked")
-	util.AddNetworkString("zs_skills_all_desired")
-	util.AddNetworkString("zs_skill_set_desired")
-	util.AddNetworkString("zs_skills_init")
-	util.AddNetworkString("zs_skills_reset")
-	util.AddNetworkString("zs_skills_remort")
-	util.AddNetworkString("zs_skills_nextreset")
-	util.AddNetworkString("zs_skills_notify")
-	util.AddNetworkString("zs_skills_refunded")
-
-	util.AddNetworkString("zs_crow_kill_crow")
-	util.AddNetworkString("zs_pl_kill_pl")
-	util.AddNetworkString("zs_pls_kill_pl")
-	util.AddNetworkString("zs_pl_kill_self")
-	util.AddNetworkString("zs_death")
-	util.AddNetworkString("zs_afk_state")
-
-	util.AddNetworkString("voice_eyepain")
-	util.AddNetworkString("voice_giveammo")
-	util.AddNetworkString("voice_death")
-	util.AddNetworkString("voice_zombiedeath")
-	util.AddNetworkString("voice_pain")
-	util.AddNetworkString("voice_zombiepain")
-	util.AddNetworkString("zs_buffgun_select")
-	util.AddNetworkString("zs_spawnmenu")
-	util.AddNetworkString("zs_lastspawnchoice")
-	-- PvE 倒地系统网络消息
-	util.AddNetworkString("zs_zsdowned")
-	util.AddNetworkString("zs_zstruedeath")
-	util.AddNetworkString("zs_zsrescue")
+	-- 工单 04：注册集合从 NET_MSG 推导（常量表即注册表，单一真相源）。
+	-- 原先在此手写的 102 行平行注册清单已删除；新增消息只需在
+	-- net_messages.lua 登记一行，注册与常量引用同时生效。
+	-- util.AddNetworkString 幂等，各模块遗留的局部注册调用保留（无害）。
+	for _, name in SortedPairs(NET_MSG) do
+		if isstring(name) then
+			util.AddNetworkString(name)
+		end
+	end
 end
 
 --[[ GM:IsClassicMode 返回是否经典模式（原始ZS机制）]]
@@ -886,7 +901,7 @@ function GM:SetupSpawnPoints()
 	-- Terrorist spawns are usually in some kind of house or a main base in CS_  in order to guard the hosties. Put the humans there.
 	-- Otherwise, this is probably a DE_, ZM_, or ZH_ map. In DE_ maps, the T's spawn away from the main part of the map and are zombies in zombie plugins so let's do the same.
 	local mapname = string.lower(game.GetMap())
-	local stockspawnbehavior = string.sub(mapname, 1, 3) == "cs_" or string.sub(mapname, 1, 3) == "zs_"
+	local stockspawnbehavior = string.StartsWith(mapname, "cs_") or string.StartsWith(mapname, "zs_")
 
 	-- Only add CS:S and HL2:DM spawn points if no ZS specific spawn points exist.
 	if #ztab == 0 then
@@ -1111,7 +1126,7 @@ function GM:ReplaceMapWeapons()
 	for _, ent in pairs(ents.FindByClass("weapon_*")) do
 		local wepclass = ent:GetClass()
 		if wepclass ~= "weapon_map_base" then
-			if string.sub(wepclass, 1, 10) == "weapon_zs_" then
+			if string.StartsWith(wepclass, "weapon_zs_") then
 				local wep = ents.Create("prop_weapon")
 				if wep:IsValid() then
 					wep:SetPos(ent:GetPos())
@@ -1358,7 +1373,7 @@ function GM:PlayerSelectSpawn(pl)
 				if not self.ObjectiveMap or teamid == TEAM_UNDEAD then
 					local spawnpos = spawn:GetPos()
 					for _, ent in pairs(ents.FindInBox(spawnpos + playermins, spawnpos + playermaxs)) do
-						if not spawninplayer and IsValid(ent) and ent:IsPlayer() or string.sub(ent:GetClass(), 1, 5) == "prop_" then
+						if not spawninplayer and IsValid(ent) and ent:IsPlayer() or string.StartsWith(ent:GetClass(), "prop_") then
 							blocked = true
 							break
 						end
@@ -1441,10 +1456,12 @@ function GM:SpawnMultipleBosses(amount)
         end
     end
 
-    -- 如果没有玩家，则从机器人中选择 (保持原有逻辑)
-    if #zombies == 0 then
+    -- 如果没有玩家，则从机器人中选择（排除婴儿机器人）
+    if #zombies == 0 and D3bot and D3bot.GetBots then
         for _, ent in pairs(D3bot.GetBots()) do
-            if ent:Team() == TEAM_UNDEAD and not ent:GetZombieClassTable().Boss then
+            if IsValid(ent) and ent:Team() == TEAM_UNDEAD and not ent:GetZombieClassTable().Boss
+                and not (ent.D3bot_IsBabyBot and ent:D3bot_IsBabyBot())
+                and not ent.D3bot_BabyBot and not ent.IsBabyBot and not ent.D3bot_BabyOwner then
                 table.insert(zombies, ent)
             end
         end
@@ -1688,6 +1705,9 @@ function GM:ThinkPlayersFrame(time, wave)
 	local allplayers = player_GetAll()
 
 	for _, pl in pairs(allplayers) do
+		-- PvE：倒地状态逐帧驱动（虚血衰减 / 读条累积与中断 / DT 同步）——薄分发，实现归 downed module
+		ZSDowned.PlayerThink(pl)
+
 		if pl.ShouldFlinch then
 			pl.ShouldFlinch = nil
 			--pl:Flinch()
@@ -1705,38 +1725,6 @@ function GM:ThinkPlayersFrame(time, wave)
 			if P_GetPhantomHealth(pl) > 0 and P_Alive(pl) and pl:IsSkillActive(SKILL_BLOODLUST) then
 				pl:SetPhantomHealth(math_max(0, P_GetPhantomHealth(pl) - 5 * FrameTime()))
 			end
-
-			-- PvE：正在救援倒地的队友时，每帧累积读条进度
-			if pl.ZSRescuing and pl.ZSRescuing:IsValid() then
-				local target = pl.ZSRescuing
-				-- 松开 E / 离开范围 / 目标被救走 / 自己死亡 → 中断
-				if not pl:KeyDown(IN_USE) or not pl:Alive() or not target.ZSDowned or not target.ZSDowned:IsValid()
-				or pl:GetPos():DistToSqr(target:GetPos()) > (self.RescueRange or 120) ^ 2 then
-					pl.ZSRescuing = nil
-					local st = target.ZSDowned
-					if st and st:IsValid() then
-						st.RescueProgress = nil
-						st.Rescuer = nil
-						st:SetRescuer(NULL)
-						st:SetRescueProgress(0)
-					end
-
-					-- 通知客户端取消救援读条
-					net.Start(NET_MSG.ZSRESCUE)
-						net.WriteEntity(NULL)
-						net.WriteEntity(pl)
-					net.Broadcast()
-				else
-					local st = target.ZSDowned
-					if st and st:IsValid() then
-						st.RescueProgress = (st.RescueProgress or 0) + FrameTime()
-						if st.RescueProgress >= (self.RescueTime or 2.5) then
-							pl.ZSRescuing = nil
-							self:RescueZSDowned(target, pl)
-						end
-					end
-				end
-			end
 		end
 	end
 
@@ -1747,144 +1735,13 @@ function GM:ThinkPlayersFrame(time, wave)
 end
 
 function GM:ThinkPerSecond(time, wave)
-	local allplayers = player_GetAll()
-	local afktime = GetConVar("zs_afk_time"):GetFloat()
-
 	if NextTick <= time then
 		NextTick = time + 1
 
-		local plpos
-
-		-- AFK 检测：跟踪所有存活玩家（人类+僵尸）的位置移动，排除 bot。
-		-- 首次跟踪时初始化 LastNotAFK 作为计时起点，避免出生未移动即被判定为 AFK。
-		if afktime > 0 then
-			for _, pl in pairs(allplayers) do
-				if P_Alive(pl) and not pl:IsBot() then
-					plpos = pl:GetPos()
-					if pl.LastAFKPosition and (pl.LastAFKPosition.x ~= plpos.x or pl.LastAFKPosition.y ~= plpos.y or pl.LastAFKPosition.z ~= plpos.z) then
-						pl.LastNotAFK = time
-					elseif not pl.LastNotAFK then
-						pl.LastNotAFK = time
-					end
-					pl.LastAFKPosition = plpos
-				end
-			end
-		end
-
-		for _, pl in pairs(allplayers) do
-			if P_Team(pl) == TEAM_HUMAN and P_Alive(pl) then
-
-				if pl:WaterLevel() >= 3 and not (pl.status_drown and pl.status_drown:IsValid()) then
-					pl:GiveStatus("drown")
-				end
-
-				local healmax = pl:IsSkillActive(SKILL_D_FRAIL) and math.floor(pl:GetMaxHealth() * 0.25) or pl:GetMaxHealth()
-
-				if pl:IsSkillActive(SKILL_REGENERATOR) and time >= pl.NextRegenerate and pl:Health() < math.min(healmax, pl:GetMaxHealth() * 0.6) then
-					pl.NextRegenerate = time + 6
-					pl:SetHealth(math.min(healmax, pl:Health() + 1))
-				end
-
-				if pl:HasTrinket("regenimplant") and time >= pl.NextRegenTrinket and pl:Health() < healmax then
-					pl.NextRegenTrinket = time + 12
-					pl:SetHealth(math.min(healmax, pl:Health() + 1))
-				end
-
-				if pl:IsSkillActive(SKILL_BLOODARMOR) and pl.MaxBloodArmor > 0 and time >= pl.NextBloodArmorRegen and pl:GetBloodArmor() < pl.MaxBloodArmor then
-					pl.NextBloodArmorRegen = time + 8
-					pl:SetBloodArmor(math.min(pl.MaxBloodArmor, pl:GetBloodArmor() + (1 * pl.BloodarmorGainMul)))
-				end
-
-				if pl:KeyDown(IN_SPEED) and pl:GetVelocity() ~= vector_origin and pl:IsSkillActive(SKILL_CARDIOTONIC) then
-					if pl:GetBloodArmor() > 0 then
-						pl:SetBloodArmor(pl:GetBloodArmor() - 1)
-						if pl:GetBloodArmor() == 0 and pl:IsSkillActive(SKILL_BLOODLETTER) then
-							local bleed = pl:GiveStatus("bleed")
-							if bleed and bleed:IsValid() then
-								bleed:AddDamage(5)
-								bleed.Damager = pl
-							end
-						end
-					else
-						pl:ResetSpeed()
-					end
-				end
-
-				if pl:IsSkillActive(SKILL_D_LATEBUYER) and not pl.LateBuyerMessage then
-					local midwave = self:GetWave() < self:GetNumberOfWaves() / 2 or self:GetWave() == self:GetNumberOfWaves() / 2 and self:GetWaveActive() and time < self:GetWaveEnd() - (self:GetWaveEnd() - self:GetWaveStart()) / 2
-					if not midwave then
-						pl:CenterNotify(COLOR_CYAN, translate.ClientGet(pl, "late_buyer_finished"))
-						pl:SendLua("surface.PlaySound(\"buttons/button5.wav\")")
-						pl.LateBuyerMessage = true
-					end
-				end
-
-				pl:CheckTrinketRecharges()
-
-				if pl:HasTrinket("autoreload") and pl.OldWeaponToReload and time > (pl.NextAutomatedReload or 0) then
-					local mywep = pl.OldWeaponToReload
-					if mywep and mywep:IsValid() and mywep.FinishReload then
-						local max1 = mywep:GetPrimaryClipSize()
-
-						if max1 > 0 then
-							local ammotype = mywep:GetPrimaryAmmoType()
-							local spare = pl:GetAmmoCount(ammotype)
-							local current = mywep:Clip1()
-							local needed = max1 - current
-
-							needed = math.min(spare, needed)
-
-							mywep:SetClip1(current + needed)
-							pl:RemoveAmmo(needed, ammotype)
-						end
-					end
-
-					pl.NextAutomatedReload = math.huge
-					pl.OldWeaponToReload = nil
-				end
-
-				if pl:IsSkillActive(SKILL_STOWAGE) and self:GetWave() > 0 and time > (pl.NextResupplyUse or 0) then
-					local stockpiling = pl:IsSkillActive(SKILL_STOCKPILE)
-
-					pl.NextResupplyUse = time + self.ResupplyBoxCooldown * (pl.ResupplyDelayMul or 1) * (stockpiling and 2.12 or 1)
-					pl.StowageCaches = (pl.StowageCaches or 0) + (stockpiling and 2 or 1)
-
-					net.Start(NET_MSG.NEXTRESUPPLYUSE)
-						net.WriteFloat(pl.NextResupplyUse)
-					net.Send(pl)
-
-					net.Start(NET_MSG.STOWAGECACHES)
-						net.WriteInt(pl.StowageCaches, 8)
-					net.Send(pl)
-				end
-			end
-		end
-
-		if self:GetEscapeStage() == ESCAPESTAGE_DEATH then
-			for _, pl in pairs(allplayers) do
-				if P_Team(pl) == TEAM_HUMAN then
-					pl:TakeSpecialDamage(15, DMG_ACID)
-				end
-			end
-		end
-
-		-- AFK 状态同步（TAB 记分板显示；状态变化时才广播）。
-		-- bot 永远不视为 AFK；死亡/旁观玩家清除残留状态。
-		for _, pl in pairs(allplayers) do
-			local afk = afktime > 0 and P_Alive(pl) and not pl:IsBot() and pl.LastNotAFK and (time - pl.LastNotAFK >= afktime) or false
-			if pl.ZSAFKSent ~= afk then
-				pl.ZSAFKSent = afk
-				net.Start(NET_MSG.AFK_STATE)
-					net.WriteEntity(pl)
-					net.WriteBool(afk)
-				net.Broadcast()
-
-				-- 变 AFK 时提醒玩家本人（移动可解除）
-				if afk then
-					pl:CenterNotify(COLOR_RED, translate.ClientGet(pl, "afk_notice"))
-				end
-			end
-		end
+		-- 工单 23：每秒结算的技能/饰品效果全部是 effect-tick interface
+		--（sv_effectticks.lua 的注册项：条件 + 间隔 + 动作），主循环只留节拍，
+		-- 效果触发与效果状态都不再内联在这里。
+		ZSEffectTicks.Default:Run(self, time, player_GetAll())
 	end
 end
 
@@ -1915,8 +1772,8 @@ function GM:CalculateZombieVolunteers()
 	if #volunteers ~= #self.ZombieVolunteers then
 		mismatch = true
 	else
-		for i=1, #volunteers do
-			if volunteers[i] ~= self.ZombieVolunteers[i] then
+		for i, volunteer in ipairs(volunteers) do
+			if volunteer ~= self.ZombieVolunteers[i] then
 				mismatch = true
 				break
 			end
@@ -1956,10 +1813,12 @@ function GM:CalculateNextBoss()
         end
     end
 
-    -- 2. 如果没有人类玩家候选，尝试从 BOT 中获取 (保持你原有的逻辑)
-    if #zombies == 0 then
+    -- 2. 如果没有人类玩家候选，尝试从 BOT 中获取（排除婴儿机器人）
+    if #zombies == 0 and D3bot and D3bot.GetBots then
         for _, ent in pairs(D3bot.GetBots()) do
-            if IsValid(ent) and ent:Team() == TEAM_UNDEAD and not ent:GetZombieClassTable().Boss then
+            if IsValid(ent) and ent:Team() == TEAM_UNDEAD and not ent:GetZombieClassTable().Boss
+                and not (ent.D3bot_IsBabyBot and ent:D3bot_IsBabyBot())
+                and not ent.D3bot_BabyBot and not ent.IsBabyBot and not ent.D3bot_BabyOwner then
                 table.insert(zombies, ent)
             end
         end
@@ -2873,22 +2732,20 @@ function GM:AttemptHumanDynamicSpawn(pl)
 		return true
 	end
 
-	local group, pos, nearzombie
+	local pos, nearzombie
 
 	local allplayers = team.GetPlayers(TEAM_HUMAN)
 
 	local groups = self:GetTeamRallyGroups(TEAM_HUMAN)
 	table.sort(groups, groupsort)
 
-	for i=1, #groups do
-		group = groups[i]
-
-		for _, otherpl in pairs(group) do
+	for _, group in ipairs(groups) do
+		for _, otherpl in ipairs(group) do
 			if otherpl ~= pl then
 				pos = otherpl:GetPos() + Vector(0, 0, 1)
 				if otherpl:Alive() and otherpl:GetMoveType() == MOVETYPE_WALK and not util.TraceHull({start = pos, endpos = pos + playerheight, mins = playermins, maxs = playermaxs, mask = MASK_SOLID, filter = allplayers}).Hit then
 					nearzombie = false
-					for __, ent in pairs(team.GetPlayers(TEAM_UNDEAD)) do
+					for _, ent in ipairs(team.GetPlayers(TEAM_UNDEAD)) do
 						if ent:Alive() and ent:GetPos():DistToSqr(pos) <= 65536 then --256^2
 							nearzombie = true
 						end
@@ -3003,7 +2860,8 @@ function GM:PlayerInitialSpawnRound(pl, noMenu)
 	-- Boss Mutations (Z-Shop)
 	pl.m_Shade_Force = nil
 
-	pl.ZSInventory = {}
+	-- 背包状态创建归库存 module（唯一创建点在 ZSInventory.Ensure/Reset）
+	ZSInventory.Reset(pl)
 
 	--local nosend = not pl.DidInitPostEntity
 	pl.DamageVulnerability = nil
@@ -3090,6 +2948,23 @@ end
 ]]
 function GM:AutoAssignTeam(pl, prefer)
 	local uniqueid = pl:SteamID64()
+
+	-- DEbot 人口调度器预设阵营：优先按 D3bot_SpawnTeam 分配并清除标记，无需依赖 PreviouslyDied hack
+	if pl:IsBot() and pl.D3bot_SpawnTeam then
+		local forcedTeam = pl.D3bot_SpawnTeam
+		pl.D3bot_SpawnTeam = nil
+		pl.SpawnedTime = CurTime()
+		pl:ChangeTeam(forcedTeam)
+		if forcedTeam == TEAM_HUMAN and self.DynamicSpawning then
+			timer.Simple(1, function()
+				if IsValid(pl) and pl:Team() == TEAM_HUMAN then
+					GAMEMODE:AttemptHumanDynamicSpawn(pl)
+					pl:SetBarricadeGhosting(true, true)
+				end
+			end)
+		end
+		return
+	end
 
 	-- 自愿当初始僵尸：无论波数与历史直接僵尸
 	if pl:GetInfo("zs_alwaysvolunteer") == "1" then
@@ -3618,7 +3493,7 @@ function GM:PlayerDeathThink(pl)
 		pl.StartCrowing = nil
 
 		-- PvE：倒地的死亡人类不做任何处理（等待被救/虚血归零变僵尸）；
-		-- 真死变僵尸后由 DelayedChangeToZombie 转到 TEAM_UNDEAD，走僵尸重生逻辑。
+		-- 真死变僵尸后由 ZSDowned.ChangeToZombieDelayed（downed module）转到 TEAM_UNDEAD，走僵尸重生逻辑。
 		pl.StartSpectating = nil
 
 		return
@@ -3787,359 +3662,12 @@ end
 
 --[[
 	函数名: GM:EntityTakeDamage (实体受伤害主处理)
-	功能: 核心伤害处理函数，处理所有实体受到的伤害
-	参数: ent - 受伤害实体, dmginfo - 伤害信息
-	说明: 处理投射物修正、道具3倍伤害、防团队误伤、波次0保护、
-	      钉子转发、玩家得分统计、可破坏道具颜色变化/破坏逻辑、
-	      浮动伤害显示等
---]]
+	薄派发器（工单 10）：所有伤害策略（PvP 计分与统计、职业/状态减免、反破坏顺序、
+	世界物件血量、伤害飘字等）都是 sv_damagerules.lua 里的有序规则 sequence，
+	顺序是该 module 的内部知识；本钩子只构造上下文并派发，规则可独立验证。
+]]
 function GM:EntityTakeDamage(ent, dmginfo)
-	local attacker, inflictor = dmginfo:GetAttacker(), dmginfo:GetInflictor()
-
-	if attacker == inflictor and attacker:IsProjectile() and dmginfo:GetDamageType() == DMG_CRUSH then -- Fixes projectiles doing physics-based damage.
-		dmginfo:SetDamage(0)
-		dmginfo:ScaleDamage(0)
-		return
-	end
-
-	if ent.LastHeld and CurTime() < ent.LastHeld + 0.1 and attacker:IsPlayer() and P_Team(attacker) == TEAM_HUMAN then
-		dmginfo:SetDamage(0)
-		dmginfo:SetDamageType(0)
-		dmginfo:ScaleDamage(0)
-		dmginfo:SetDamageForce(vector_origin)
-		return
-	end
-
-	-- Props about to be broken props take 3x damage from anything except zombies
-	if ent._BARRICADEBROKEN and not (attacker:IsPlayer() and attacker:Team() == TEAM_UNDEAD) then
-		dmginfo:SetDamage(dmginfo:GetDamage() * 3)
-	end
-
-	if ent.GetObjectHealth and not (attacker:IsPlayer() and attacker:Team() == TEAM_HUMAN) then
-		ent.m_LastDamaged = CurTime()
-	end
-
-	if ent.ProcessDamage and ent:ProcessDamage(dmginfo) then return end
-	attacker, inflictor = dmginfo:GetAttacker(), dmginfo:GetInflictor()
-
-	-- Don't allow blowing up props during wave 0.
-	if self:GetWave() <= 0 and string.sub(ent:GetClass(), 1, 12) == "prop_physics" and inflictor.NoPropDamageDuringWave0 then
-		dmginfo:SetDamage(0)
-		dmginfo:SetDamageType(DMG_ALWAYSGIB)
-		return
-	end
-
-	-- We need to stop explosive chains team killing.
-	if inflictor:IsValid() then
-		local dmgtype = dmginfo:GetDamageType()
-		if ent:IsPlayer() and (dmgtype == DMG_ALWAYSGIB or dmgtype == DMG_BURN or dmgtype == DMG_SLOWBURN) and string.sub(inflictor:GetClass(), 1, 12) == "prop_physics" then -- We'll assume a barrel did this damage to a player
-			if inflictor.LastDamagedByTeam == ent:Team() and inflictor.LastDamagedBy ~= ent then -- A team member is trying to screw with us
-				dmginfo:SetDamage(0)
-				dmginfo:ScaleDamage(0)
-				return
-			end
-		elseif string.sub(ent:GetClass(), 1, 12) == "prop_physics" then -- Physics object damaged by...
-			if inflictor:IsPlayer() then
-				ent.LastDamagedByTeam = inflictor:Team()
-				ent.LastDamagedBy = inflictor
-			elseif (dmgtype == DMG_ALWAYSGIB or dmgtype == DMG_BURN or dmgtype == DMG_SLOWBURN) and string.sub(inflictor:GetClass(), 1, 12) == "prop_physics" then -- A barrel damaging a barrel. Probably.
-				if inflictor.LastDamagedByTeam then
-					ent.LastDamagedByTeam = inflictor.LastDamagedByTeam
-					ent.LastDamagedBy = inflictor.LastDamagedBy
-				end
-			end
-		end
-	end
-
-	-- Prop is nailed. Forward damage to the nails.
-	if ent:DamageNails(attacker, inflictor, dmginfo:GetDamage(), dmginfo) then return end
-
-	local dispatchdamagedisplay = false
-	local entclass = ent:GetClass()
-
-	if ent:IsPlayer() then
-		dispatchdamagedisplay = true
-
-		-- 完全冻结的玩家受到额外伤害（冰冻伤害倍率）
-		if ent:IsFrozenFull() and dmginfo:GetDamage() > 0 then
-			dmginfo:SetDamage(dmginfo:GetDamage() * FREEZE_DAMAGE_MULT)
-		end
-
-		if attacker.PBAttacker and attacker.PBAttacker:IsValid() then
-			attacker = attacker.PBAttacker
-		end
-
-		if attacker:IsValid() then
-			if attacker:IsPlayer() then
-				ent:SetLastAttacker(attacker)
-
-				local myteam = attacker:Team()
-				local otherteam = ent:Team()
-
-				if myteam ~= otherteam then
-					local damage = math.min(dmginfo:GetDamage(), ent:Health())
-					if damage > 0 then
-						local time = CurTime()
-
-						attacker.DamageDealt[myteam] = attacker.DamageDealt[myteam] + damage
-
-						if myteam == TEAM_UNDEAD then
-							if otherteam == TEAM_HUMAN then
-								attacker:AddLifeHumanDamage(damage)
-								GAMEMODE.StatTracking:IncreaseElementKV(STATTRACK_TYPE_ZOMBIECLASS, attacker:GetZombieClassTable().Name, "HumanDamage", damage)
-							end
-						elseif myteam == TEAM_HUMAN and otherteam == TEAM_UNDEAD then
-							ent.DamagedBy[attacker] = (ent.DamagedBy[attacker] or 0) + damage
-							if time >= ent.m_LastWaveStartSpawn + 3 and time >= ent.m_LastGasHeal + 2 then
-								local points = damage / ent:GetMaxHealth() * ent:GetZombieClassTable().Points
-								if POINTSMULTIPLIER then
-									points = points * POINTSMULTIPLIER
-								end
-								if ent.PointsMultiplier then
-									points = points * ent.PointsMultiplier
-								end
-								attacker.PointQueue = attacker.PointQueue + points
-
-								GAMEMODE.StatTracking:IncreaseElementKV(STATTRACK_TYPE_WEAPON, inflictor:GetClass(), "PointsEarned", points)
-								GAMEMODE.StatTracking:IncreaseElementKV(STATTRACK_TYPE_WEAPON, inflictor:GetClass(), "Damage", damage)
-							end
-
-							local pos = ent:GetPos()
-							pos.z = pos.z + 32
-							attacker.LastDamageDealtPos = pos
-							attacker.LastDamageDealtTime = time
-						end
-					end
-				end
-			elseif attacker:GetClass() == "trigger_hurt" then
-				ent.LastHitWithTriggerHurt = CurTime()
-			end
-		end
-	elseif ent.PropHealth then -- A prop that was invulnerable and converted to vulnerable.
-		if ent._PROPBROKEN or self.NoPropDamageFromHumanMelee and attacker:IsPlayer() and attacker:Team() == TEAM_HUMAN and inflictor.IsMelee then
-			dmginfo:SetDamage(0)
-			return
-		end
-
-		if gamemode.Call("ShouldAntiGrief", ent, attacker, dmginfo, ent.PropHealth) then
-			attacker:AntiGrief(dmginfo)
-			if dmginfo:GetDamage() <= 0 then return end
-		end
-
-		ent.PropHealth = ent.PropHealth - dmginfo:GetDamage()
-
-		dispatchdamagedisplay = true
-
-		if ent.PropHealth <= 0 then
-			local effectdata = EffectData()
-				effectdata:SetOrigin(ent:GetPos())
-			util.Effect("Explosion", effectdata, true, true)
-			ent:Fire("break")
-
-			gamemode.Call("PropBroken", ent, attacker)
-		else
-			local brit = math.Clamp(ent.PropHealth / ent.TotalHealth, 0, 1)
-			local col = ent:GetColor()
-			col.r = 255
-			col.g = 255 * brit
-			col.b = 255 * brit
-			ent:SetColor(col)
-		end
-	elseif entclass == "func_door_rotating" then
-		if ent:GetKeyValues().damagefilter == "invul" or ent.Broken then return end
-
-		if self.ZombieEscape then
-			return
-		end
-
-		if not ent.Heal then
-			local br = ent:BoundingRadius()
-			if br > 80 then return end -- Don't break these kinds of doors that are bigger than this.
-
-			local health = br * 35
-			ent.Heal = health
-			ent.TotalHeal = health
-		end
-
-		if gamemode.Call("ShouldAntiGrief", ent, attacker, dmginfo, ent.TotalHeal) then
-			attacker:AntiGrief(dmginfo)
-			if dmginfo:GetDamage() <= 0 then return end
-		end
-
-		if dmginfo:GetDamage() >= 20 and attacker:IsPlayer() and attacker:Team() == TEAM_UNDEAD then
-			ent:EmitSound(math.random(2) == 1 and "npc/zombie/zombie_pound_door.wav" or "ambient/materials/door_hit1.wav")
-		end
-
-		ent.Heal = ent.Heal - dmginfo:GetDamage()
-		local brit = math.Clamp(ent.Heal / ent.TotalHeal, 0, 1)
-		local col = ent:GetColor()
-		col.r = 255
-		col.g = 255 * brit
-		col.b = 255 * brit
-		ent:SetColor(col)
-
-		dispatchdamagedisplay = true
-
-		if ent.Heal <= 0 then
-			ent.Broken = true
-
-			ent:EmitSound("Breakable.Metal")
-			ent:Fire("unlock", "", 0)
-			ent:Fire("open", "", 0.01) -- Trigger any area portals.
-			ent:Fire("break", "", 0.1)
-			ent:Fire("kill", "", 0.15)
-		end
-	elseif entclass == "prop_door_rotating" then
-		if ent:GetKeyValues().damagefilter == "invul" or ent:HasSpawnFlags(2048) and ent:IsDoorLocked() or ent.Broken then return end
-
-		if not ent.Heal then
-			ent.Heal = ent:BoundingRadius() * 35
-			ent.TotalHeal = ent.Heal
-		end
-
-		if dmginfo:GetDamage() >= 20 and attacker:IsPlayer() and attacker:Team() == TEAM_UNDEAD then
-			ent:EmitSound(math.random(2) == 1 and "npc/zombie/zombie_pound_door.wav" or "ambient/materials/door_hit1.wav")
-		end
-
-		if self.ZombieEscape then
-			return
-		end
-
-		if gamemode.Call("ShouldAntiGrief", ent, attacker, dmginfo, ent.TotalHeal) then
-			attacker:AntiGrief(dmginfo)
-			if dmginfo:GetDamage() <= 0 then return end
-		end
-
-		ent.Heal = ent.Heal - dmginfo:GetDamage()
-		local brit = math.Clamp(ent.Heal / ent.TotalHeal, 0, 1)
-		local col = ent:GetColor()
-		col.r = 255
-		col.g = 255 * brit
-		col.b = 255 * brit
-		ent:SetColor(col)
-
-		dispatchdamagedisplay = true
-
-		if ent.Heal <= 0 then
-			ent.Broken = true
-
-			ent:EmitSound("Breakable.Metal")
-			ent:Fire("unlock", "", 0)
-			ent:Fire("open", "", 0.01) -- Trigger any area portals.
-			ent:Fire("break", "", 0.1)
-			ent:Fire("kill", "", 0.15)
-
-			local physprop = ents.Create("prop_physics")
-			if physprop:IsValid() then
-				physprop:SetPos(ent:GetPos())
-				physprop:SetAngles(ent:GetAngles())
-				physprop:SetSkin(ent:GetSkin() or 0)
-				physprop:SetMaterial(ent:GetMaterial())
-				physprop:SetModel(ent:GetModel())
-				physprop:Spawn()
-				physprop:SetPhysicsAttacker(attacker)
-				if attacker:IsValid() then
-					local phys = physprop:GetPhysicsObject()
-					if phys:IsValid() then
-						phys:SetVelocityInstantaneous((physprop:NearestPoint(attacker:EyePos()) - attacker:EyePos()):GetNormalized() * math.Clamp(dmginfo:GetDamage() * 3, 40, 300))
-					end
-				end
-				if physprop:GetMaxHealth() == 1 and physprop:Health() == 0 then
-					local health = math.ceil((physprop:OBBMins():Length() + physprop:OBBMaxs():Length()) * 2)
-					if health < 2000 then
-						physprop.PropHealth = health
-						physprop.TotalHealth = health
-					end
-				end
-			end
-		end
-	elseif entclass == "func_breakable" then
-		if ent:GetKeyValues().damagefilter == "invul" then return end
-
-		if self.ZombieEscape then
-			dispatchdamagedisplay = true
-			return
-		end
-
-		if gamemode.Call("ShouldAntiGrief", ent, attacker, dmginfo, ent:GetMaxHealth()) then
-			attacker:AntiGrief(dmginfo, true)
-			if dmginfo:GetDamage() <= 0 then return end
-		end
-
-		if ent:Health() == 0 and ent:GetMaxHealth() == 1 then return end
-
-		local brit = math.Clamp(ent:Health() / ent:GetMaxHealth(), 0, 1)
-		local col = ent:GetColor()
-		col.r = 255
-		col.g = 255 * brit
-		col.b = 255 * brit
-		ent:SetColor(col)
-
-		dispatchdamagedisplay = true
-	elseif string.sub(entclass, 1, 12) == "func_physbox" then
-		local holder, status = ent:GetHolder()
-		if holder then status:Remove() end
-
-		if ent:GetKeyValues().damagefilter == "invul" then return end
-
-		if not ent.IgnoreZEProtect and self.ZombieEscape then
-			dispatchdamagedisplay = true
-			return
-		end
-
-		ent.Heal = ent.Heal or ent:BoundingRadius() * 35
-		ent.TotalHeal = ent.TotalHeal or ent.Heal
-
-		if gamemode.Call("ShouldAntiGrief", ent, attacker, dmginfo, ent.TotalHeal) then
-			attacker:AntiGrief(dmginfo)
-			if dmginfo:GetDamage() <= 0 then return end
-		end
-
-		ent.Heal = ent.Heal - dmginfo:GetDamage()
-		local brit = math.Clamp(ent.Heal / ent.TotalHeal, 0, 1)
-		local col = ent:GetColor()
-		col.r = 255
-		col.g = 255 * brit
-		col.b = 255 * brit
-		ent:SetColor(col)
-
-		dispatchdamagedisplay = true
-
-		if ent.Heal <= 0 then
-			local foundaxis = false
-			local entname = ent:GetName()
-			local allaxis = ents.FindByClass("phys_hinge")
-			for _, axis in pairs(allaxis) do
-				local keyvalues = axis:GetKeyValues()
-				if keyvalues.attach1 == entname or keyvalues.attach2 == entname then
-					foundaxis = true
-					axis:Remove()
-					ent.Heal = ent.Heal + 120
-				end
-			end
-
-			if not foundaxis then
-				ent:Fire("break", "", 0)
-			end
-		end
-	elseif ent:IsBarricadeProp() and attacker:IsValidLivingZombie() or ent.ZombieConstruction and attacker:IsValidLivingHuman() then
-		dispatchdamagedisplay = true
-	end
-
-	local dmg = dmginfo:GetDamage()
-	if dmg > 0 then
-		local holder, status = ent:GetHolder()
-		if holder and not holder.BuffTaut then status:Remove() end
-
-		local dmgpos = dmginfo:GetDamagePosition()
-		local hasdmgsess = attacker:IsPlayer() and attacker:HasDamageNumberSession()
-
-		if attacker:IsPlayer() and dispatchdamagedisplay and not hasdmgsess then
-			self:DamageFloater(attacker, ent, dmgpos, dmg)
-		elseif hasdmgsess and dispatchdamagedisplay then
-			attacker:CollectDamageNumberSession(dmg, dmgpos, ent:IsPlayer())
-		end
-	end
+	return ZSDamageRules.Run(self, ent, dmginfo)
 end
 
 -- 向攻击者显示浮动伤害数字
@@ -4147,7 +3675,7 @@ function GM:DamageFloater(attacker, victim, dmgpos, dmg, definiteply)
 	if attacker == victim then return end
 	if dmgpos == vector_origin then dmgpos = victim:NearestPoint(attacker:EyePos()) end
 
-	net.Start((definiteply or victim:IsPlayer()) and "zs_dmg" or "zs_dmg_prop")
+	net.Start((definiteply or victim:IsPlayer()) and NET_MSG.DMG or NET_MSG.DMG_PROP)
 		if INFDAMAGEFLOATER then
 			INFDAMAGEFLOATER = nil
 			net.WriteUInt(9999, 16)
@@ -4585,13 +4113,9 @@ function GM:KeyPress(pl, key)
 			end
 		end
 	elseif key == IN_RELOAD then
-		-- PvE：倒地时按 R 使用自救道具（服务端直接处理，绕开客户端命令链路）
-		if pl.ZSDowned and pl.ZSDowned:IsValid() and (pl.ZSSelfRevives or 0) > 0 then
-			pl.ZSSelfRevives = pl.ZSSelfRevives - 1
-			self:RescueZSDowned(pl, pl)
-			pl:CenterNotify(COLOR_GREEN, "你使用自救道具站了起来（剩余 " .. pl.ZSSelfRevives .. " 次）")
-		elseif pl.ZSDowned and pl.ZSDowned:IsValid() then
-			pl:CenterNotify(COLOR_RED, "你没有自救道具（在军火箱商店购买）")
+		-- PvE：倒地时按 R 使用自救道具（与 zs_selfrevive 命令走 downed module 同一入口，文案一致）
+		if pl.ZSDowned and pl.ZSDowned:IsValid() then
+			ZSDowned.SelfRevive(pl)
 		end
 	elseif key == IN_SPEED then
 		if pl:Alive() then
@@ -4887,239 +4411,62 @@ end
 function GM:PostZombieKilledHuman(pl, attacker, inflictor, dmginfo, headshot, suicide)
 end
 
--- 延迟变僵尸：防止人类死亡时爆炸连锁误伤队友
-local function DelayedChangeToZombie(pl)
-	if pl:IsValid() then
-		if pl.ChangeTeamFrags then
-			pl:SetFrags(pl.ChangeTeamFrags)
-			pl.ChangeTeamFrags = 0
-		end
-
-		pl:ChangeTeam(TEAM_UNDEAD)
-	end
-end
+-- 延迟变僵尸（防爆炸连锁误伤队友）：转僵尸执行体已收进 downed module
+-- （sv_downed.lua 的 ZSDowned.ChangeToZombieDelayed，真死与环境/自爆死亡共用）
 
 -- ============================================================================
 -- PvE 倒地系统
 -- 人类被僵尸攻击致死 → 倒地（虚血+等待救援）；虚血归零/次数用尽 → 真死（变僵尸）。
 -- 被队友救起/自救道具/波间自动爬起 → 回人类。
--- 限次倒地：每局每人可倒地 ZSDownedLimit 次，次数越多虚血越短。
+-- 限次倒地：每局每人可倒地 ZSDowned.Limit 次，次数越多虚血越短。
+--
+-- owning module：sh_downed.lua（参数唯一真相源 + 纯解析）/ sv_downed.lua
+-- （Enter / TrueDeath / 转僵尸执行体）。下方 GM: 入口保留为薄委托，
+-- 外部调用点（DoPlayerDeath、status 实体、地图脚本）按原接口不变。
 -- ============================================================================
 
--- 每局最大倒地次数（超过则被放倒直接真死）——由 ConVar zs_downlimit 控制（sh_options.lua）
--- GM.ZSDownedLimit = 3
--- 虚血比例随倒地次数递减：第1次 50%，第2次 35%，第3次 20%
-GM.ZSDownedHealthRatios = { 0.5, 0.35, 0.2 }
--- 倒地虚血每秒衰减量——由 ConVar zs_downdrain 控制（sh_options.lua）
--- GM.ZSDownedHealthDrain = 8
+-- 参数（倒地上限 / 虚血比例 / 虚血流失速率 / 救援读条时长与距离）与 zs_down* ConVar
+-- 已收进 downed module（sh_downed.lua），唯一真相源是 ZSDowned.Defaults。
 
--- 人类被僵尸攻击致死：进入倒地状态
+-- 人类被僵尸攻击致死：进入倒地状态（薄委托 → downed module）
 function GM:EnterZSDowned(pl, attacker)
-	if not pl:IsValid() or pl:IsBot() then return end
-	if self.RoundEnded or pl:Team() ~= TEAM_HUMAN then return end
-
-	-- 限次倒地：超过上限直接真死
-	pl.ZSDownedCount = (pl.ZSDownedCount or 0) + 1
-	local downcount = pl.ZSDownedCount
-	if downcount > self.ZSDownedLimit then
-		self:EnterZSDownedTrueDeath(pl)
-		return
-	end
-
-	-- 计算虚血（按倒地次数递减，超出次数表用最后一项）
-	local ratio = self.ZSDownedHealthRatios[downcount] or self.ZSDownedHealthRatios[#self.ZSDownedHealthRatios] or 0.2
-	local downedmax = math.max(1, math.floor(pl:GetMaxHealth() * ratio))
-	local drain = self.ZSDownedHealthDrain or 8
-
-	-- 记录倒地前的武器（拉起后补回，L4D2 式"倒地起来保留武器"）
-	local weapons = {}
-	for _, wep in pairs(pl:GetWeapons()) do
-		if wep:IsValid() and wep.GetClass and not wep.Undroppable then
-			local class = wep:GetClass()
-			local ammo = wep.GetPrimaryAmmoCount and wep:GetPrimaryAmmoCount() or 0
-			local clip1 = wep.GetClip1 and wep:Clip1() or -1
-			local clip2 = wep.GetClip2 and wep:Clip2() or -1
-			weapons[#weapons + 1] = { Class = class, Ammo = ammo, Clip1 = clip1, Clip2 = clip2 }
-		end
-	end
-	pl.ZSDownedWeapons = weapons
-
-	local status = pl:GiveStatus("zsdowned")
-	if status and status:IsValid() then
-		status:SetDownedHealth(downedmax)
-		status:SetDownedHealthMax(downedmax)
-		status:SetDownedCount(downcount)
-
-		-- 固定倒地位置到状态实体（服务端同步到客户端，供存活玩家标记使用）
-		-- 死亡玩家实体位置在客户端可能不同步，状态实体位置是可靠的
-		status:SetPos(pl:GetPos())
-		status:SetAngles(pl:GetAngles())
-
-		-- 通知客户端显示倒地
-		net.Start(NET_MSG.ZSDOWNED)
-			net.WriteEntity(pl)
-			net.WriteUInt(downcount, 8)
-			net.WriteFloat(downedmax)
-		net.Broadcast()
-	end
+	return ZSDowned.Enter(pl, attacker)
 end
 
--- 虚血归零 / 倒地次数耗尽：真死（变僵尸，走原版"被感染"循环）
+-- 虚血归零 / 倒地次数耗尽：真死（变僵尸，走原版"被感染"循环）（薄委托 → downed module）
 function GM:EnterZSDownedTrueDeath(pl)
-	if not pl:IsValid() then return end
-
-	pl:RemoveStatus("zsdowned", true, true)
-	pl.ZSDownedWeapons = nil -- 真死变僵尸，不再需要补回武器
-
-	-- 真死 = 变僵尸（走原版"被感染"循环：真人僵尸补位，d3bot 自动减少僵尸 bot）
-	if pl:Team() == TEAM_HUMAN then
-		timer.Simple(0, function()
-			if pl:IsValid() then
-				DelayedChangeToZombie(pl)
-			end
-		end)
-	end
-
-	net.Start(NET_MSG.ZSTRUEDEATH)
-		net.WriteEntity(pl)
-	net.Broadcast()
+	return ZSDowned.TrueDeath(pl)
 end
 
--- 被队友救起/自救道具：爬起回血
--- 在倒地位置附近找安全复活点（无碰撞），避免重生后卡墙/卡模型
+-- 复活善后脊柱（移除状态 → 恢复 → 安全落点 → 视角）与三种复活变体已收进
+-- downed module（sv_downed.lua 的 ZSDowned.Revive / .AutoRevive / .SelfRevive）；
+-- 下面的 GM: 入口保留为薄委托，外部调用点按原接口不变。
+
+-- 在倒地位置附近找安全复活点（无碰撞），避免重生后卡墙/卡模型（薄委托 → downed module）
 function GM:FindSafeRevivePos(pl, pos)
-	-- 玩家包围盒尺寸（站立）
-	local mins = pl:OBBMins()
-	local maxs = pl:OBBMaxs()
-	local filter = pl
-
-	-- 候选点：原位置、向上 0/32/64 单位、向四周 50 单位偏移
-	local candidates = {
-		pos,
-		pos + Vector(0, 0, 32),
-		pos + Vector(0, 0, 64),
-		pos + Vector(50, 0, 0),
-		pos + Vector(-50, 0, 0),
-		pos + Vector(0, 50, 0),
-		pos + Vector(0, -50, 0),
-		pos + Vector(0, 0, 128),
-	}
-
-	for _, cand in ipairs(candidates) do
-		-- 检查该点是否有足够空间容纳玩家（TraceHull 无碰撞）
-		local tr = util.TraceHull({
-			start = cand,
-			endpos = cand + Vector(0, 0, 2),
-			mins = mins,
-			maxs = maxs,
-			mask = MASK_SOLID,
-			filter = filter,
-		})
-
-		if not tr.Hit then
-			return cand
-		end
-	end
-
-	-- 全部候选都卡，退回原位置（最差情况）
-	return pos
+	return ZSDowned.FindSafeRevivePos(pl, pos)
 end
 
+-- 被队友救起/自救道具：爬起回血（薄委托 → downed module 的统一复活入口）
 function GM:RescueZSDowned(pl, rescuer)
-	if not pl:IsValid() then return end
-
-	-- 必须处于倒地状态
-	if not pl.ZSDowned or not pl.ZSDowned:IsValid() then return end
-
-	-- 记录倒地位置（原地爬起用）
-	local pos = pl:GetPos()
-	local angles = pl:EyeAngles()
-
-	pl:RemoveStatus("zsdowned", true, true)
-
-	-- 恢复玩家本体与武器显示（PlayerSet 时隐藏了）
-	pl:DrawWorldModel(true)
-	pl:DrawViewModel(true)
-
-	-- 倒地玩家是死亡状态，救起 = 原地重生回人类（不回到出生点）
-	if not pl:Alive() then
-		pl:UnSpectateAndSpawn()
-		-- 在倒地位置附近找安全复活点（无碰撞），避免重生后卡墙
-		pl:SetPos(self:FindSafeRevivePos(pl, pos))
-		pl:SetEyeAngles(angles)
-	end
-
-	-- 爬起回血（回一半虚血上限对应的血量）
-	local maxhp = pl:GetMaxHealth()
-	pl:SetHealth(math.min(maxhp, pl:Health() + math.floor(maxhp * 0.5)))
-
-	if rescuer and rescuer:IsValid() and rescuer ~= pl then
-		pl:CenterNotify(COLOR_GREEN, "你已被 " .. rescuer:Name() .. " 救起")
-		rescuer:CenterNotify(COLOR_GREEN, "你救起了 " .. pl:Name())
-	elseif rescuer == pl then
-		pl:CenterNotify(COLOR_GREEN, "你使用自救道具站了起来")
-	end
+	return ZSDowned.Revive(pl, rescuer)
 end
 
--- 波间自动爬起（无人拉兜底）：由 WaveStateChanged 波间分支调用
+-- 波间自动爬起（无人拉兜底）：由 WaveStateChanged 波间分支调用（薄委托 → downed module）
 function GM:AutoReviveDowned()
-	for _, pl in pairs(team.GetPlayers(TEAM_HUMAN)) do
-		if pl.ZSDowned and pl.ZSDowned:IsValid() and not pl:Alive() then
-			local pos = pl:GetPos()
-			local angles = pl:EyeAngles()
-			pl:RemoveStatus("zsdowned", true, true)
-			pl:UnSpectateAndSpawn()
-			-- 在倒地位置附近找安全复活点（无碰撞），避免重生后卡墙
-			pl:SetPos(self:FindSafeRevivePos(pl, pos))
-			pl:SetEyeAngles(angles)
-		end
-	end
+	return ZSDowned.AutoRevive()
 end
 
--- 救援读条时长（秒）——由 ConVar zs_downrescuetime 控制（sh_options.lua）
--- GM.RescueTime = 2.5
--- 救援距离（单位）——由 ConVar zs_downrescuerange 控制（sh_options.lua）
--- GM.RescueRange = 120
+-- 救援读条时长 / 救援距离参数见 downed module（sh_downed.lua 的 ZSDowned.RescueTime / .RescueRange）
 
--- 查找救援者附近可救援的倒地队友
+-- 查找救援者附近可救援的倒地队友（薄委托 → downed module）
 function GM:FindDownedTargetNear(pl)
-	local plpos = pl:GetPos()
-	local best
-	local bestdist = self.RescueRange ^ 2
-
-	for _, other in pairs(team.GetPlayers(TEAM_HUMAN)) do
-		if other ~= pl and not other:Alive() and other.ZSDowned and other.ZSDowned:IsValid() then
-			local d = other:GetPos():DistToSqr(plpos)
-			if d <= bestdist then
-				bestdist = d
-				best = other
-			end
-		end
-	end
-
-	return best
+	return ZSDowned.FindTargetNear(pl)
 end
 
--- 开始救援：按下 E 发起，读条进度由 ThinkPlayersFrame 每帧驱动
+-- 开始救援：按下 E 发起，读条进度由 downed module 的 ZSDowned.RescueThink 每帧驱动（薄委托 → downed module）
 function GM:StartRescueDowned(rescuer, target)
-	if not rescuer:IsValid() or not target:IsValid() or not target.ZSDowned or not target.ZSDowned:IsValid() then return end
-
-	local status = target.ZSDowned
-
-	-- 若已有其他救援者，允许接管并重置进度
-	if status.Rescuer and status.Rescuer:IsValid() and status.Rescuer ~= rescuer then
-		status.RescueProgress = nil
-	end
-
-	status.Rescuer = rescuer
-	status:SetRescuer(rescuer)
-	rescuer.ZSRescuing = target
-
-	-- 通知客户端显示读条
-	net.Start(NET_MSG.ZSRESCUE)
-		net.WriteEntity(target)
-		net.WriteEntity(rescuer)
-	net.Broadcast()
+	return ZSDowned.StartRescue(rescuer, target)
 end
 
 --[[
@@ -5267,7 +4614,7 @@ function GM:DoPlayerDeath(pl, attacker, dmginfo)
 		else
 			-- 环境/自爆致死：直接变僵尸（PvE 规则：只有僵尸攻击才触发倒地）
 			pl:DropAll()
-			timer.Simple(0, function() DelayedChangeToZombie(pl) end)
+			timer.Simple(0, function() ZSDowned.ChangeToZombieDelayed(pl) end)
 		end
 
 		local frags = pl:Frags()
@@ -5679,35 +5026,8 @@ function GM:PlayerSpawn(pl)
 		end
 
 		-- PvE：倒地拉起后补回倒地前的武器（L4D2 式"倒地起来保留武器"）
-		if pl.ZSDownedWeapons then
-			local saved = pl.ZSDownedWeapons
-			pl.ZSDownedWeapons = nil
-
-			for _, data in ipairs(saved) do
-				if not pl:HasWeapon(data.Class) then
-					pl:Give(data.Class)
-				end
-
-				local wep = pl:GetWeapon(data.Class)
-				if wep and wep:IsValid() then
-					if data.Ammo > 0 and wep.GetPrimaryAmmoCount then
-						local cur = wep:GetPrimaryAmmoCount()
-						if cur < data.Ammo then
-							local ammotype = wep.Primary and wep.Primary.Ammo
-							if ammotype and ammotype ~= "none" then
-								pl:GiveAmmo(data.Ammo - cur, ammotype, true)
-							end
-						end
-					end
-					if data.Clip1 >= 0 and wep.SetClip1 then
-						wep:SetClip1(data.Clip1)
-					end
-					if data.Clip2 >= 0 and wep.SetClip2 then
-						wep:SetClip2(data.Clip2)
-					end
-				end
-			end
-		end
+		-- 保存/补回归同一 module（downed module 的 ZSDowned.SaveWeapons / .RestoreWeapons）
+		ZSDowned.RestoreWeapons(pl)
 		
 		local oldhands = pl:GetHands()
 		if IsValid(oldhands) then

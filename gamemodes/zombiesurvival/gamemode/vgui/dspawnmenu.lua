@@ -35,7 +35,7 @@ end
 -- ============================================================================
 function PANEL:AddItem(item)
 	item:SetParent(self)
-	item:SetWide(self:GetWide() - 16)
+	item:SetWide(self:GetWide() - 16 * BetterScreenScale())
 
 	table.insert(self.Items, item)
 end
@@ -59,7 +59,8 @@ function PANEL:RefreshContents()
 			occurs[nown] = (occurs[nown] or 0) + 1
 			local ownname = nown:IsValidZombie() and nown:ClippedName() or ""
 
-			local item = EasyButton(self, "巢 (" .. ownname .. " - " .. occurs[nown] .. ")", 8, 4)
+			local scale = BetterScreenScale()
+			local item = EasyButton(self, "巢 (" .. ownname .. " - " .. occurs[nown] .. ")", 8 * scale, 4 * scale)
 			item:SetFont("ZSHUDFontSmall")
 			item:SizeToContents()
 			item.DoClick = function()
@@ -84,7 +85,8 @@ function PANEL:RefreshContents()
 				end
 			end
 
-			local item = EasyButton(self, label, 8, 4)
+			local scale = BetterScreenScale()
+			local item = EasyButton(self, label, 8 * scale, 4 * scale)
 			item:SetFont("ZSHUDFontSmall")
 			item:SizeToContents()
 			item.DoClick = function()

@@ -1,8 +1,10 @@
 # zombieclasses/
 
+**Updated:** 2026-09-23
+
 ## OVERVIEW
 
-Zombie class definitions, one global `CLASS` table per file or folder, loaded and registered by `GM:RegisterZombieClasses()` in `../sh_zombieclasses.lua`.
+Zombie class definitions, one global `CLASS` table per file or folder, loaded and registered by `GM:RegisterZombieClasses()` in `../sh_zombieclasses.lua`. ~100 Lua files. The folder set has not grown since the 2026-09-06 pass; the loader rules below are unchanged.
 
 ## STRUCTURE
 
@@ -22,6 +24,7 @@ Zombie class definitions, one global `CLASS` table per file or folder, loaded an
 | Multi-file example | `bloated_zombie/` | `server.lua` and `client.lua` each `include("shared.lua")` |
 | Paired attack weapon | `../../entities/weapons/<CLASS.SWEP>` | `CLASS.SWEP = "weapon_zs_fastzombie"` maps to `entities/weapons/weapon_zs_fastzombie.lua` |
 | Display strings | `../languages/` | `TranslationName`, `Description`, `Help` are translation keys, not literals |
+| Human downed rescue (not this folder) | `../init.lua` `GM:EnterZSDowned` + `entities/entities/status_zsdowned/` | PvE human knockdown. Do not implement it as a zombie class or via `CLASS.Revives` |
 
 ## CONVENTIONS
 
@@ -34,14 +37,16 @@ Zombie class definitions, one global `CLASS` table per file or folder, loaded an
 - `CLASS.Infliction = 0.5` unlocks the class once half the humans have died, independent of wave.
 - `CLASS.BetterVersion = "Lacerator"` sets an evolution target; the loader back-links `BetterVersionOf` on the target.
 - `CLASS.SWEP` weapon holds attack logic (claws, projectiles); the class holds stats, model, sounds, animation, movement hooks.
+- `CLASS.Revives` is the **zombie** self-revive (leg-shot / `ReviveCallback` / `status_revive`). It is unrelated to the PvE human downed system. Setting `CLASS.Revives = false` only disables that zombie revive.
 - Realm split in single files: `if SERVER then` blocks, client tail after `if not CLIENT then return end` (`Icon`, `PrePlayerDraw`, `BuildBonePositions`).
 - Typical `CLASS:` hooks: `Move`, `CalcMainActivity`, `UpdateAnimation`, `DoAnimationEvent`, `PlayerFootstep`, `OnSpawned` (SV), `OnKilled` (SV), `AltUse`, `PrePlayerDraw`/`PostPlayerDraw` (CL), `BuildBonePositions` (CL).
 - Multi-file classes: the loader includes only `client.lua` (CL) or `server.lua` (SV); both must `AddCSLuaFile`/`include("shared.lua")` themselves.
 - Inheritance chains are short and linear: `ghoul` > `elder_ghoul` > `noxious_ghoul`, `titan` > `titan2` > `titan3`.
 
-## ANTI-PATTERNS
+## GOTCHAS
 
-- Do not key class lookups by filename; registration and all `ZombieClasses[...]` string keys use `CLASS.Name`.
-- New folder class without `include("shared.lua")` in both realm files loads with stats missing on one realm.
-- Typo in `CLASS.Base` only raises ErrorNoHalt; the class still registers with inherited fields silently missing.
-- Client-only code placed before the `if not CLIENT then return end` guard in single-file classes runs on the server.
+- Look up a class by `CLASS.Name`. Filename and the `ZombieClasses[...]` key are different strings (`classic_zombie.lua` registers "Classic Zombie").
+- A new folder class includes `shared.lua` from both `client.lua` and `server.lua`. The loader includes only the realm file.
+- A typo in `CLASS.Base` only raises ErrorNoHalt. The class still registers, with the inherited fields silently missing — check the base name against a real filename or folder.
+- In a single-file class, client-only code (`Icon`, `PrePlayerDraw`, `BuildBonePositions`) goes after `if not CLIENT then return end`. Anything before that guard runs on the server.
+- Human knockdown is `status_zsdowned` (`GM:EnterZSDowned`). `CLASS.Revives` / `status_revive` is the zombie leg-shot revive only.

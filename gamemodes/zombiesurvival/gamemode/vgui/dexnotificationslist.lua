@@ -27,7 +27,8 @@ local DefaultFontEntity = "ZSHUDFontSmallest"
 local PANEL  = {}
 
 function PANEL:Init()
-	self:DockPadding(8, 2, 8, 2)
+	local scale = BetterScreenScale()
+	self:DockPadding(8 * scale, 2 * scale, 8 * scale, 2 * scale)
 
 	self:SetKeyboardInputEnabled(false)
 	self:SetMouseInputEnabled(false)
@@ -155,7 +156,7 @@ function PANEL:SetNotification(...)
 			end
 		elseif vtype == "Player" then
 			local avatar = vgui.Create("AvatarImage", self)
-			local size = self:GetTall() >= 32 and 32 or 16
+			local size = self:GetTall() >= 32 * BetterScreenScale() and math.floor(32 * BetterScreenScale()) or math.floor(16 * BetterScreenScale())
 			avatar:SetSize(size, size)
 			if v:IsValid() then
 				avatar:SetPlayer(v, size)
@@ -220,6 +221,7 @@ end
 
 -- 重新计算某条通知的 DockPadding（因为堆叠计数标签会改变总宽度）
 function PANEL:RelayoutNotification(notif)
+	local scale = BetterScreenScale()
 	local w = 0
 	for _, p in pairs(notif:GetChildren()) do
 		if p:IsVisible() then
@@ -228,11 +230,11 @@ function PANEL:RelayoutNotification(notif)
 	end
 
 	if self:GetAlign() == RIGHT then
-		notif:DockPadding(self:GetWide() - w - 32, 0, 8, 0)
+		notif:DockPadding(self:GetWide() - w - 32 * scale, 0, 8 * scale, 0)
 	elseif self:GetAlign() == CENTER then
 		notif:DockPadding((self:GetWide() - w) / 2, 0, 0, 0)
 	else
-		notif:DockPadding(8, 0, 8, 0)
+		notif:DockPadding(8 * scale, 0, 8 * scale, 0)
 	end
 
 	notif:InvalidateLayout(true)

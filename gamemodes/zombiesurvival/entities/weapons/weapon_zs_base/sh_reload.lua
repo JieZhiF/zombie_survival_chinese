@@ -1,32 +1,96 @@
 -- sh_reload.lua
 
-function SWEP:Reload()
-	local owner = self:GetOwner()
-	if owner:IsHolding() then return end
+-- ============================================================================
+-- [pipeline executor · 换弹] 按 ZSFirePipeline.PlanReload（sh_pipeline.lua）的
+-- 阶段序列逐一派发。顺序不变量（留弹记账 → 计时 → 后坐力重置 → 事件/音效）收在
+-- pipeline 内部；武器文件只声明 ReloadTime（换弹计时）/ ReloadStyle（mock=模拟换弹），
+-- 不再覆写 Reload / ProcessReloadEndTime 重演调用顺序。
+-- ============================================================================
+local RELOAD_DISPATCH = {
+	-- 搬运物体时禁止换弹
+	holdgate = function(self)
+		return not self:GetOwner():IsHolding()
+	end,
 
-	if self:GetIronsights() then
-		self:SetIronsights(false)
-	end
+	-- 换弹时关闭机瞄
+	ironoff = function(self)
+		if self:GetIronsights() then
+			self:SetIronsights(false)
+		end
+		return true
+	end,
 
-	-- Custom reload function to change reload speed.
-	if self:CanReload() then
-		-- Store whether there's a round chambered before reloading
+	gate = function(self)
+		return self:CanReload()
+	end,
+
+	-- [不变量] 弹仓内留弹记账先于计时（FinishReload 的 +1 装填依赖本次记账）
+	state = function(self)
 		self.HasChamberedRound = self:Clip1() > 0
 		self.HasChamberedRoundSecondary = self:Clip2() > 0
 
 		self.IdleAnimation = CurTime() + self:SequenceDuration()
 		self:SetNextReload(self.IdleAnimation)
 		self:SetReloadStart(CurTime())
+		return true
+	end,
 
+	anim = function(self)
 		self:SendReloadAnimation()
+		return true
+	end,
+
+	-- [不变量] 计时先于后坐力重置（GetReloadFinish 是换弹期的总闸）
+	timing = function(self)
 		self:ProcessReloadEndTime()
+		return true
+	end,
+
+	reset = function(self)
 		self:ResetRecoilState(true)
 		self.last_shot_time = 0
 		self.ShotCount = 0 -- 连射计数重置
-		owner:DoReloadEvent()
+		return true
+	end,
 
+	event = function(self)
+		self:GetOwner():DoReloadEvent()
+		return true
+	end,
+
+	sound = function(self)
 		self:EmitReloadSound()
+		return true
+	end,
+
+	-- mock 形态（模拟换弹/栓动）：只推进计时与完成装填，无记账/动画/音效/事件
+	mocktiming = function(self, stage)
+		local speed = self.ReloadSpeed * self:GetReloadSpeedMultiplier()
+		self:SetReloadFinish(CurTime() + stage.duration / speed)
+		return true
+	end,
+}
+
+function SWEP:Reload()
+	local plan = ZSFirePipeline.PlanReload(self, { sequence_duration = self:SequenceDuration() })
+
+	for _, stage in ipairs(plan) do
+		if not RELOAD_DISPATCH[stage.name](self, stage) then return end
 	end
+end
+
+-- ==== GetReloadDuration - 换弹计时基准（乘速前） ====
+-- [声明解析] ReloadTime（number 或 function）优先，缺省 SequenceDuration()
+--（动画序列时长）；解析规则在 sh_pipeline.lua 的 ZSFirePipeline.ResolveReloadTime
+function SWEP:GetReloadDuration()
+	return ZSFirePipeline.ResolveReloadTime(self, { sequence_duration = self:SequenceDuration() })
+end
+
+-- ==== MockReload - 模拟换弹（不实际换弹，仅推进换弹计时） ====
+-- 栓动拉栓 / 空仓反馈等入口共用；换弹时长走 GetReloadDuration（ReloadTime 声明）
+function SWEP:MockReload()
+	local speed = self.ReloadSpeed * self:GetReloadSpeedMultiplier()
+	self:SetReloadFinish(CurTime() + self:GetReloadDuration() / speed)
 end
 
 function SWEP:CanReload()
@@ -81,8 +145,8 @@ function SWEP:GetReloadSpeedMultiplier()
 	local hasQualityTier = self.QualityTier ~= nil
 
 	if hasSuperTrinket and isLowTier and hasNoRemantleMod and hasQualityTier then
-		-- 从全局配置中查找对应品质的加成值
-		qualityMultiplier = GAMEMODE.WeaponQualities[self.QualityTier][2]
+		-- 从全局配置中查找对应品质的加成值（命名访问：DamageMult，品质档位数值不再裸索引）
+		qualityMultiplier = GAMEMODE.WeaponQualities[self.QualityTier].DamageMult
 	end
 
 
@@ -95,7 +159,7 @@ end
 function SWEP:ProcessReloadEndTime()
 	local reloadspeed = self.ReloadSpeed * self:GetReloadSpeedMultiplier()
 
-	self:SetReloadFinish(CurTime() + self:SequenceDuration() / reloadspeed)
+	self:SetReloadFinish(CurTime() + self:GetReloadDuration() / reloadspeed)
 	if not self.DontScaleReloadSpeed then
 		self:GetOwner():GetViewModel():SetPlaybackRate(reloadspeed)
 	end

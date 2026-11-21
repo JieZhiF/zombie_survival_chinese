@@ -199,18 +199,18 @@ function MakepWeapons(silent)
 
 	-- 武器树
 	local tree = vgui.Create("DTree", propertysheet)
-	tree:SetWide(propertysheet:GetWide() - 16)
+	tree:SetWide(propertysheet:GetWide() - 16 * screenscale)
 	local sheet = propertysheet:AddSheet("Weapons", tree, nil, false, false)
-	sheet.Panel:SetPos(0, tabhei + 2)
-	tree:SetIndentSize(4)
+	sheet.Panel:SetPos(0, tabhei + 2 * screenscale)
+	tree:SetIndentSize(4 * screenscale)
 	frame.WeaponsTree = tree
 
 	-- 合成品树
 	tree = vgui.Create("DTree", propertysheet)
-	tree:SetWide(propertysheet:GetWide() - 16)
+	tree:SetWide(propertysheet:GetWide() - 16 * screenscale)
 	sheet = propertysheet:AddSheet("Crafts", tree, nil, false, false)
-	sheet.Panel:SetPos(0, tabhei + 2)
-	tree:SetIndentSize(4)
+	sheet.Panel:SetPos(0, tabhei + 2 * screenscale)
+	tree:SetIndentSize(4 * screenscale)
 	frame.CraftsTree = tree
 
 	-- 配置标签样式

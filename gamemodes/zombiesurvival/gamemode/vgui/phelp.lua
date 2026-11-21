@@ -40,9 +40,12 @@ Content = "help_cont_being_a_zombie"}
 function MakepCredits()
 	PlayMenuOpenSound()
 
-	local wid = math.min(ScrW(), 750)
+	-- 窗口宽度、行距与内边距全部按 1080p 基准缩放（见 cl_util.lua BetterScreenScale）
+	local s = BetterScreenScale()
 
-	local y = 8
+	local wid = math.min(ScrW(), 750 * s)
+
+	local y = 8 * s
 
 	local frame = vgui.Create("DEXRoundedFrame")
 	frame:SetColorAlpha(230)
@@ -53,7 +56,7 @@ function MakepCredits()
 	local label = EasyLabel(frame, GAMEMODE.Name.." Credits", "ZSHUDFontNS", color_white)
 	label:AlignTop(y)
 	label:CenterHorizontal()
-	y = y + label:GetTall() + 8
+	y = y + label:GetTall() + 8 * s
 
 	-- 遍历贡献者列表
 	for authorindex, authortab in ipairs(GAMEMODE.Credits) do
@@ -62,12 +65,12 @@ function MakepCredits()
 		local lineright = EasyLabel(frame, authortab[3], "ZSHUDFontSmallestNS", color_white)
 		local linesub
 		if authortab[2] then
-			linesub = EasyLabel(frame, authortab[2], "DefaultFont", color_white)
+			linesub = EasyLabel(frame, authortab[2], "ZSDefaultFontSmall", color_white)
 		end
 
-		lineleft:AlignLeft(8)
+		lineleft:AlignLeft(8 * s)
 		lineleft:AlignTop(y)
-		lineright:AlignRight(8)
+		lineright:AlignRight(8 * s)
 		lineright:AlignTop(y)
 		linemid:CenterHorizontal()
 		linemid:AlignTop(y)
@@ -75,13 +78,13 @@ function MakepCredits()
 		y = y + lineleft:GetTall()
 		if linesub then
 			linesub:AlignTop(y)
-			linesub:AlignLeft(8)
+			linesub:AlignLeft(8 * s)
 			y = y + linesub:GetTall()
 		end
-		y = y + 10
+		y = y + 10 * s
 	end
 
-	frame:SetTall(y + 8)
+	frame:SetTall(y + 8 * s)
 	frame:Center()
 	frame:SetAlpha(0)
 	frame:AlphaTo(255, 0.15, 0)
@@ -103,7 +106,8 @@ function MakepHelp()
 		return
 	end
 
-	local wide, tall = 500, 480
+	local s = BetterScreenScale()
+	local wide, tall = 500 * s, 480 * s
 
 	local Window = vgui.Create("DFrame")
 	Window:SetSize(wide, tall)
@@ -117,36 +121,36 @@ function MakepHelp()
 
 	local label = EasyLabel(Window, translate.Get("help_title"), "ZSHUDFont", color_white)
 	label:CenterHorizontal()
-	label:AlignTop(8)
+	label:AlignTop(8 * s)
 
 	-- 帮助内容分页属性表
 	local propertysheet = vgui.Create("DPropertySheet", Window)
-	propertysheet:StretchToParent(12, 52, 12, 64)
+	propertysheet:StretchToParent(12 * s, 52 * s, 12 * s, 64 * s)
 
 	-- 遍历每个帮助类别，用 HTML 渲染内容
 	for _, helptab in ipairs(GAMEMODE.Help) do
 		local htmlpanel = vgui.Create("DHTML", propertysheet)
-		htmlpanel:StretchToParent(4, 4, 4, 24)
+		htmlpanel:StretchToParent(4 * s, 4 * s, 4 * s, 24 * s)
 		htmlpanel:SetHTML([[<html>
 		<head>
 		<style type="text/css">
 		body
 		{
 			font-family:tahoma;
-			font-size:11px;
+			font-size:]].. math.floor(11 * s) ..[[px;
 			color:white;
 			background-color:black;
-			width:]].. htmlpanel:GetWide() - 48 ..[[px;
+			width:]].. math.floor(htmlpanel:GetWide() - 48 * s) ..[[px;
 		}
 		div p
 		{
-			margin:10px;
-			padding:2px;
+			margin:]].. math.floor(10 * s) ..[[px;
+			padding:]].. math.floor(2 * s) ..[[px;
 		}
 		</style>
 		</head>
 		<body>
-<center><span style="font-size:22px;font-weight:bold;color:limegreen;text-decoration:underline;">Zombie Survival</span><br>
+<center><span style="font-size:]].. math.floor(22 * s) ..[[px;font-weight:bold;color:limegreen;text-decoration:underline;">Zombie Survival</span><br>
 ]]..translate.Get(helptab.Name)..[[</center><br><br><div>]]..translate.Get(helptab.Content)..[[</div>
 </body>
 </html>]])
@@ -157,8 +161,8 @@ function MakepHelp()
 	Window:MakePopup()
 
 	-- 致谢按钮
-	local button = EasyButton(Window, "Credits", 8, 4)
-	button:SetPos(wide - button:GetWide() - 12, tall - button:GetTall() - 12)
+	local button = EasyButton(Window, "Credits", 8 * s, 4 * s)
+	button:SetPos(wide - button:GetWide() - 12 * s, tall - button:GetTall() - 12 * s)
 	button:SetText("Credits")
 	button.DoClick = function(btn) MakepCredits() end
 

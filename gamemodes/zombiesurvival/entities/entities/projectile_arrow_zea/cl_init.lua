@@ -76,7 +76,7 @@ function ENT:Initialize()
 	self.TrailPositions = {}
 end
 
--- ==== Think - 记录最近 24 个轨迹点，并按最远轨迹点扩展渲染包围盒 ====
+-- ==== Think - 记录最近 23 个轨迹点，并按最远轨迹点扩展渲染包围盒 ====
 function ENT:Think()
 	table.insert(self.TrailPositions, 1, self:GetPos())
 	if self.TrailPositions[24] then

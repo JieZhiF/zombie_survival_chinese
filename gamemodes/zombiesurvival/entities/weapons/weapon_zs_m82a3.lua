@@ -44,7 +44,6 @@ if CLIENT then
 		["clip"] = { type = "Model", model = "models/props_c17/consolebox01a.mdl", bone = "v_weapon.sg550_Clip", rel = "", pos = Vector(0.902, 3.177, 0.266), angle = Angle(0, 90, -90), size = Vector(0.104, 0.134, 0.15), color = Color(115, 115, 115, 255), surpresslightning = false, bonemerge = false, highrender = false, nocull = false, material = "models/weapons/v_stunbaton/w_shaft01a", skin = 0, bodygroup = {} },
 		["kickstand"] = { type = "Model", model = "models/props_c17/metalladder002b.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "barrel", pos = Vector(-6.031, 0, 25.576), angle = Angle(135, 0, 180), size = Vector(0.164, 0.245, 0.368), color = Color(75, 75, 75, 255), surpresslightning = false, bonemerge = false, highrender = false, nocull = false, material = "models/props_c17/metalladder001", skin = 0, bodygroup = {} },
 		["kickstand_hold"] = { type = "Model", model = "models/Mechanics/robotics/a1.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "canister_front", pos = Vector(-0.242, 0, 4.394), angle = Angle(0, 90, 90), size = Vector(0.254, 0.144, 0.144), color = Color(75, 75, 75, 255), surpresslightning = false, bonemerge = false, highrender = false, nocull = false, material = "models/props_c17/metalladder001", skin = 0, bodygroup = {} },
-		["pip_lens"] = { type = "Quad", bone = "ValveBiped.Bip01_Spine4", rel = "scope", pos = Vector(-5.532, 0, 1.637), angle = Angle(0, -90, 90), size = 0.05, draw_func = nil}, -- 直径=size×40=2.0，收进筒口内
 		["scope"] = { type = "Model", model = "models/props_lab/citizenradio.mdl", bone = "v_weapon.sg550_Parent", rel = "", pos = Vector(0, -6.222, -4.554), angle = Angle(-90, 90, 0), size = Vector(0.731, 0.127, 0.182), color = Color(75, 65, 55, 255), surpresslightning = false, bonemerge = false, highrender = false, nocull = false, material = "models/props_combine/metal_combinebridge001", skin = 0, bodygroup = {} },
 		["scope_screen"] = { type = "Model", model = "models/props_junk/cardboard_box001a.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "scope", pos = Vector(-3.105, 0, 1.746), angle = Angle(0, -90, 0), size = Vector(0.078, 0.116, 0.064), color = Color(115, 115, 115, 255), surpresslightning = false, bonemerge = false, highrender = false, nocull = false, material = "models/props_combine/masterinterface_alert", skin = 0, bodygroup = {} },
 		["scopebase"] = { type = "Model", model = "models/Mechanics/roboticslarge/g1.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "scope", pos = Vector(-2.064, 0, -0.262), angle = Angle(0, 0, 90), size = Vector(0.061, 0.037, 0.129), color = Color(115, 115, 115, 255), surpresslightning = false, bonemerge = false, highrender = false, nocull = false, material = "models/weapons/v_stunbaton/w_shaft01a", skin = 0, bodygroup = {} },
@@ -70,9 +69,6 @@ if CLIENT then
 	}
 end
 
-		-- [PIP 镜片面片] Unity Quad 方案：开镜时此面片实时显示放大画面（draw_func 由基座自动注入）
-		-- 调参指南：pos 沿镜筒轴向挪到目镜内侧；angle 让面片正对眼睛（看不见就 roll 加 180）；
-		-- size 即面片物理半宽；调好可删掉上面的 scope_screen 纸箱
 -- 注册音效：重型狙击枪开火声
 sound.Add(
 {
@@ -177,15 +173,12 @@ end
 
 -- ==== 瞄准镜配置（重构说明） ====
 -- IsScoped / 隐藏枪模 / 遮罩绘制已收敛进 weapon_zs_base（sh_scope.lua + cl_scope.lua），
--- 武器只需声明配置：PIP 画中画 + 3D 镜片（scope_screen 元素开镜时贴 RT 画面）
+-- 武器只需声明 Scoped 与经典 FOV 倍率（IronsightsMultiplier）
 SWEP.SniperRifle = true
 SWEP.Scoped = true
-SWEP.IronsightsMultiplier = 0.25 --经典模式（zs_pipscope=0）完全瞄准的主视角倍率（原版数值）
-SWEP.PIPScope = true
--- Unity Quad 方案：VElements 里的 pip_lens 面片开镜时显示 RT 放大画面（draw_func 基座自动注入）
-SWEP.ScopeLensElement = "pip_lens"
-SWEP.ScopeMagnification = 4 -- 默认 4×（室内可用）；开镜后滚轮可在 2~8× 间调节
+SWEP.IronsightsMultiplier = 0.25 --【经典狙击合法例外 · 原版遮罩手感】完全瞄准时的主视角 FOV 倍率（原版数值 0.25）；仅限 Scoped 狙击镜武器保留（AGENTS.md ADS / 狙击镜 节），普通倍率一律走 IronSights.Magnification
 
 if CLIENT then
-	-- 机瞄灵敏度倍率；经典模式（zs_pipscope=0）下兼作 FOV 缩放倍率
+	-- 原版独有遮罩（科幻风蓝色线条 + 光晕）保留为经典遮罩样式
+	SWEP.ScopeLegacyStyle = "futuristic"
 end

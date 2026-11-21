@@ -45,7 +45,7 @@ function SWEP:EmitReloadSound()
 	end
 end
 
--- [重构] IsScoped 已收敛进 weapon_zs_base/sh_scope.lua（PIP 配置见 cl_init.lua）
+-- [重构] IsScoped 已收敛进 weapon_zs_base/sh_scope.lua（瞄准镜配置见 cl_init.lua）
 
 function SWEP:ProcessReloadEndTime()
 	local reloadspeed = self.ReloadSpeed * self:GetReloadSpeedMultiplier()

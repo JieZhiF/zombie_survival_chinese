@@ -181,7 +181,7 @@ function PANEL:Init()
 
 	-- 顶部信息面板
 	local top = vgui.Create("Panel", self)
-	top:SetSize(ScrW(), 256)
+	top:SetSize(ScrW(), 256 * BetterScreenScale())
 	top:SetMouseInputEnabled(false)
 
 	local qualityname = vgui.Create("DLabel", top)
@@ -414,7 +414,8 @@ function PANEL:Paint(w, h)
 
 				local quals = GAMEMODE.WeaponQualities[id]
 				if quals then
-					txt = node.Name or branch == 0 and quals[1] or quals[3]
+					-- 命名访问品质档位数据（Name / BranchSuffix），不再用位置索引
+					txt = node.Name or branch == 0 and quals.Name or quals.BranchSuffix
 				end
 
 				draw.SimpleText(txt, "ZS3D2DFont2", -x, -y, selected and color_white or COLOR_GRAY, TEXT_ALIGN_CENTER)
@@ -469,7 +470,7 @@ function PANEL:Paint(w, h)
 	
 			local quals = GAMEMODE.WeaponQualities[hovquality]
 			if quals then
-				txt = self.RemantleNodes[hovbranch][hovquality].Name or hovbranch == 0 and quals[1] or quals[3]
+				txt = self.RemantleNodes[hovbranch][hovquality].Name or hovbranch == 0 and quals.Name or quals.BranchSuffix
 				scost = GAMEMODE:GetUpgradeScrap(self.GunTab, hovquality)
 			end
 			
@@ -565,6 +566,19 @@ function PANEL:OnMousePressed(mc)
 
 				return
 			else
+				-- 自动购买所缺零件：开关（zs_buyscrap）开启且点数足以补足差额时放行，
+				-- 由服务端校验后扣点补差额零件；点数也不够才提示
+				if MySelf:GetInfoNum("zs_buyscrap", 0) > 0 then
+					local shortfall = scost - MySelf:GetAmmoCount("scrap")
+					local needpoints = math.ceil(GAMEMODE:ScrapToPoints(shortfall))
+					if MySelf:GetPoints() >= needpoints then
+						GAMEMODE.RemantlerInterface.BranchCache = hovbranch
+						RunConsoleCommand("zs_upgrade", hovbranch ~= 0 and hovbranch)
+
+						return
+					end
+				end
+
 				GAMEMODE:CenterNotify(COLOR_RED, ""..translate.Get("Upgrade_NotEnoughScrap"))
 				surface.PlaySound("buttons/button8.wav")
 				return
@@ -738,10 +752,10 @@ function GM:OpenRemantlerMenu(remantler)
 	
 			local subcats = GAMEMODE.ItemSubCategories
 			local tbn
-			for j = 1, #subcats do
+			for j, subcat in ipairs(subcats) do
 				local ispacer = ((j-1) % 3)+1
 	
-				tbn = EasyButton(tabpane, subcats[j], 8, 4)
+				tbn = EasyButton(tabpane, subcat, 8, 4)
 				tbn:SetFont("ZSHUDFontSmallest")
 				tbn:SetAlpha(j == 1 and 255 or 70)
 				tbn:AlignRight(800 * screenscale - (ispacer - 1) * 190 * screenscale)

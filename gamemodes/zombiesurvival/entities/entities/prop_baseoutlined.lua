@@ -79,8 +79,8 @@ function ENT:DrawTranslucent()
             
             -- 2. 检查这个表是否存在
 			if quality_color_table then
-                -- 3. 如果存在，才继续执行原始逻辑
-				local qcolt = quality_color_table[self.Branch and 2 or 1]
+                -- 3. 如果存在，才继续执行原始逻辑（命名访问颜色字段：Branch 取 Killicon 色，否则 Main 色）
+				local qcolt = self.Branch and quality_color_table.Killicon or quality_color_table.Main
 				qcol = {qcolt.r/255, qcolt.g/255, qcolt.b/255}
 			end
             -- ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲【核心修改区域】▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲

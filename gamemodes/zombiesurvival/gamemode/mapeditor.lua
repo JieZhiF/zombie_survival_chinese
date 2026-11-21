@@ -403,7 +403,7 @@ function GM:LoadMapEditorFile()
 	-- 如果成功读取到文件内容
 	if red then
 		-- 判断数据格式：以 "SRL" 开头表示序列化格式
-		if string.sub(red, 1, 3) == "SRL" then
+		if string.StartsWith(red, "SRL") then
 			-- 反序列化数据
 			for _, enttab in pairs(Deserialize(red)) do
 				-- 创建实体
@@ -428,9 +428,9 @@ function GM:LoadMapEditorFile()
 			end
 		else
 			-- 旧版逗号分隔格式兼容
-			for _, stuff in pairs(string.Explode(",", red)) do
+			for _, stuff in pairs(string.Split(red, ",")) do
 				-- 按空格分割每条数据
-				local expstuff = string.Explode(" ", stuff)
+				local expstuff = string.Split(stuff, " ")
 				-- 创建实体
 				local ent = ents.Create(string.lower(expstuff[1]))
 				-- 验证实体有效
@@ -439,7 +439,7 @@ function GM:LoadMapEditorFile()
 					ent:SetPos(Vector(tonumber(expstuff[2]), tonumber(expstuff[3]), tonumber(expstuff[4])))
 					-- 从第 5 个字段开始解析键值对
 					for i = 5, #expstuff do
-						local kv = string.Explode(string.char(65533), expstuff[i])
+						local kv = string.Split(expstuff[i], string.char(65533))
 						ent:SetKeyValue(kv[1], kv[2])
 					end
 					-- 生成实体
@@ -591,7 +591,7 @@ local function MakeTable(tab, done)
 	end
 
 	-- 移除末尾多余的逗号
-	if string.sub(str, -1) == "," then
+	if string.EndsWith(str, ",") then
 		return string.sub(str, 1, #str - 1)
 	else
 		return str

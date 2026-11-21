@@ -109,7 +109,7 @@ local function MakeTable(tab, done)
 	end
 
 	-- 去掉末尾多余的逗号
-	if string.sub(str, -1) == "," then
+	if string.EndsWith(str, ",") then
 		return string.sub(str, 1, #str - 1)
 	else
 		return str

@@ -54,7 +54,7 @@ SWEP.WorldModel = "models/weapons/w_pist_glock18.mdl"
 -- 使用 C 模型手部
 SWEP.UseHands = true
 
--- 主攻击设置：伤害14、3发子弹、0.3秒延迟
+-- 主攻击设置：伤害28、3发子弹、0.3秒延迟
 SWEP.Primary.Damage = 28
 SWEP.Primary.NumShots = 3
 SWEP.Primary.Delay = 0.3

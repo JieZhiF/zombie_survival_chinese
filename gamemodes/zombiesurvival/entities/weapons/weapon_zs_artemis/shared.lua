@@ -93,8 +93,11 @@ function SWEP:SendWeaponAnimation()
 	self.IdleAnimation = CurTime() + self:SequenceDuration()
 end
 
--- ==== ProcessReloadEndTime - 根据换弹速度加成计算换弹完成时间 ====
-function SWEP:ProcessReloadEndTime()
-	local reloadspeed = self.ReloadSpeed * self:GetReloadSpeedMultiplier()
-	self:SetReloadFinish(CurTime() + self.ReloadDelay / reloadspeed)
+-- ============================================================================
+-- [pipeline 声明 · sh_pipeline.lua 契约] 自定换弹计时（旧 ProcessReloadEndTime 覆写已收敛）：
+-- 换弹耗时走 ReloadDelay 字段（3.5 秒基准，乘 ReloadSpeed×GetReloadSpeedMultiplier；
+-- DontScaleReloadSpeed 保持不变，基座不再写播放速率）
+-- ============================================================================
+SWEP.ReloadTime = function(self)
+	return self.ReloadDelay
 end

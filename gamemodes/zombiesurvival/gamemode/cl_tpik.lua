@@ -244,8 +244,7 @@ local function RecursiveGetChildren(ent, bone, bones, endbone)
 	if bone == endbone then return end
 
 	local children = ent:GetChildBones(bone)
-	for i = 1, #children do
-		local id = children[i]
+	for _, id in ipairs(children) do
 		if id ~= endbone then
 			RecursiveGetChildren(ent, id, bones, endbone)
 			bones[#bones + 1] = id
@@ -284,8 +283,7 @@ local function ApplyBoneMatrix(ent, bone, new_matrix, endbone)
 	local children = GetChildBonesCached(ent, bone, endbone)
 
 	local translate = new_matrix * inv_matrix
-	for i = 1, #children do
-		local id = children[i]
+	for _, id in ipairs(children) do
 		local mat = Entity_GetBoneMatrix(ent, id)
 		if mat then
 			Entity_SetBoneMatrix(ent, id, translate * mat)

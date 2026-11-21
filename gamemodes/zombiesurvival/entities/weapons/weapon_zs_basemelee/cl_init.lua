@@ -202,14 +202,16 @@ function SWEP:DrawMeleeHud()
 	local scrH = ScrH()
 	local width = 50
 	local height = 50
+	-- 图标间距（与下方 current_x = current_x + width + spacing 保持一致）
+	local spacing = 50
 	local owner = self:GetOwner()
 
 	-- 根据技能数量动态计算UI起始位置，以保证整体居中
 	local icon_count = 2
 	if self.HasThirdAbility then icon_count = icon_count + 1 end
 	if self.HasFourthAbility then icon_count = icon_count + 1 end
-	local total_width = (icon_count * width) + ((icon_count - 1) * 10) -- 图标间距为10
-	local x_start = scrW - total_width - 200 -- 整体右边距为32
+	local total_width = (icon_count * width) + ((icon_count - 1) * spacing)
+	local x_start = scrW - total_width - 200 -- 整体右边距为200
 
 	local y = scrH - height - 72
 	local glowAlpha = 50 + math.sin(CurTime() * 5) * 50
@@ -236,7 +238,7 @@ function SWEP:DrawMeleeHud()
 	local lmb_text = self.PrimaryTextKey or "meleehud_lmb"
 	draw.SimpleText(translate.Get(lmb_text), font, current_x + width / 2, y + height + 10, Color(255, 170, 170), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 
-	current_x = current_x + width + 50
+	current_x = current_x + width + spacing
 
 	-- =======================================================
 	-- 2. 绘制格挡 (通用)
@@ -258,7 +260,7 @@ function SWEP:DrawMeleeHud()
 	local reload_text = self.BlockTextKey or "meleehud_Reload"
 	draw.SimpleText(translate.Get(reload_text), font, current_x + width / 2, y + height + 10, Color(100, 255, 100), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 
-	current_x = current_x + width + 50
+	current_x = current_x + width + spacing
 
 	-- =======================================================
 	-- 3. 绘制第三个技能 (如果武器定义了)
@@ -290,7 +292,7 @@ function SWEP:DrawMeleeHud()
 				draw.SimpleText(line.text, font, current_x + width/2, y + height + line.y_off, line.color, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 			end
 		end
-		current_x = current_x + width + 50
+		current_x = current_x + width + spacing
 	end
 
 	-- (此处可以为 self.HasFourthAbility 添加类似逻辑)
@@ -461,7 +463,10 @@ function SWEP:DrawHUD()
             self:DrawMeleeHud()
         end
 
-        if crosshairMode == 1 then
+        if ZSCrosshair then
+            -- CS2 风格准星（武器设置 → 准星）
+            self:DrawWeaponCrosshair()
+        elseif crosshairMode == 1 then
             self:DrawCrosshairDot()
         elseif crosshairMode == 0 then
             self:DrawCrosshairClassic()

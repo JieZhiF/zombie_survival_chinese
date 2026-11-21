@@ -211,20 +211,6 @@ concommand.Add("zs_pointsshopbuy", function(sender, command, arguments)
 		end
 	end
 
-	-- v5.1 购物余款自动换废料：开关开启（玩家 userinfo convar zs_buyscrap > 0）时，在成功购买之后，
-	-- 按现有比价 GAMEMODE:PointsToScrap（70 点数 = 32 废料，见 sh_weaponquality.lua）循环把剩余点数
-	-- 换购成 scrap 零件：每轮固定换一份（70 点 → math.ceil(PointsToScrap(70)) = 32 废料），
-	-- 直到剩余点数买不起一份为止。此处位于购买成功路径末尾，沿用本次购买已通过的各项校验，
-	-- 不绕过任何波次/库存上限；兑换是玩家自身点数与废料的直接等价互换，
-	-- 不经过重构台交易，故不产生 cost/8 那类佣金
-	if sender:GetInfoNum("zs_buyscrap", 0) > 0 then
-		local lotcost = 70
-		local lotscrap = math.ceil(GAMEMODE:PointsToScrap(lotcost))
-		while sender:GetPoints() >= lotcost do
-			sender:TakePoints(lotcost)
-			sender:GiveAmmo(lotscrap, "scrap")
-		end
-	end
 end)
 
 -- 处理玩家拆解武器或物品以获得废料的指令
@@ -332,9 +318,9 @@ concommand.Add("zs_upgrade", function(sender, command, arguments)
 	-- 验证重构台和武器有效性
 	if not (nearest and nearest:IsValid() and contents) then return end
 
-	-- 获取武器数据表和升级所需的废料数量
+	-- 获取武器数据表和升级所需的废料数量（收费策略单一来源：换枪事务 module）
 	local wtbl = weapons.Get(contents)
-	local scrapcost = GAMEMODE:GetUpgradeScrap(wtbl, desiredqua)
+	local scrapcost = ZSWeaponSwap.GetUpgradeCharge(wtbl, desiredqua)
 
 	-- AmmoIfHas 类型的武器在无弹药时无法升级
 	if wtbl.AmmoIfHas and sender:GetAmmoCount(wtbl.Primary.Ammo) == 0 then
@@ -342,16 +328,32 @@ concommand.Add("zs_upgrade", function(sender, command, arguments)
 		return
 	end
 
-	-- 检查玩家废料是否足够
+	-- 检查玩家废料是否足够；不足时若开启 zs_buyscrap 则校验点数能否补足差额（实际扣费延后到全部校验通过后）
+	local shortfallbuy = nil
 	if sender:GetAmmoCount("scrap") < scrapcost then
-		GAMEMODE:ConCommandErrorMessage(sender, translate.ClientGet(sender, "need_to_have_enough_scrap"))
-		return
+		-- 自动购买所缺零件：开启 zs_buyscrap（玩家 userinfo convar > 0）时，仅当本次升级零件不够，
+		-- 才按现有比价 GAMEMODE:PointsToScrap（70 点数 = 32 废料，见 sh_weaponquality.lua）用点数
+		-- 补足差额；补够升级所需即停，多余点数保持不动
+		if sender:GetInfoNum("zs_buyscrap", 0) > 0 then
+			local shortfall = scrapcost - sender:GetAmmoCount("scrap")
+			local needpoints = math.ceil(GAMEMODE:ScrapToPoints(shortfall))
+			if sender:GetPoints() < needpoints then
+				GAMEMODE:ConCommandErrorMessage(sender, translate.ClientGet(sender, "dont_have_enough_points"))
+				return
+			end
+
+			shortfallbuy = { scrap = shortfall, points = needpoints }
+		else
+			GAMEMODE:ConCommandErrorMessage(sender, translate.ClientGet(sender, "need_to_have_enough_scrap"))
+			return
+		end
 	end
 
 	-- 获取升级后的武器类型
 	local upgclass = GAMEMODE:GetWeaponClassOfQuality(not contentsqua and contents or contentstbl.BaseQuality, desiredqua, branch)
 	local classtbl = weapons.Get(upgclass)
-	if not classtbl then return end
+	-- 档位适用规则单一来源（换枪事务 module 的 ZSWeaponSwap.IsUpgradable：三档封顶）+ 目标类必须已注册
+	if not ZSWeaponSwap.IsUpgradable(wtbl) or not classtbl then return end
 
 	-- 如果玩家已经拥有该升级版武器，则拒绝升级
 	if sender:HasWeapon(upgclass) then
@@ -359,39 +361,32 @@ concommand.Add("zs_upgrade", function(sender, command, arguments)
 		return
 	end
 
-	-- 执行升级：扣废料、给新武器、移除旧武器
+	-- 全部校验通过后才执行自动购买：扣点数、补零件（补够升级所需即止，不动剩余点数）
+	if shortfallbuy then
+		sender:TakePoints(shortfallbuy.points)
+		sender:GiveAmmo(shortfallbuy.scrap, "scrap")
+		sender:CenterNotify(COLOR_CYAN, translate.ClientFormat(sender, "buyscrap_shortfall", shortfallbuy.points, shortfallbuy.scrap))
+	end
+
+	-- 执行升级：换枪事务 + 废料结算（收进换枪事务 module，与 zs_quickremantle 共用一次实现）
 	local upgname = classtbl.PrintName
 	sender:CenterNotify(COLOR_CYAN, translate.ClientGet(sender, "remantle_success"), color_white, " "..upgname)
 	sender:SendLua("surface.PlaySound(\"buttons/lever"..math.random(5)..".wav\")")
-	sender:RemoveAmmo(scrapcost, "scrap")
 
-	local wep = sender:GiveEmptyWeapon(upgclass)
-	if wep and wep:IsValid() then
-		sender:GetActiveWeapon():EmptyAll(true)
-		sender:SelectWeapon(upgclass)
-		sender:StripWeapon(contents)
-		sender:UpdateAltSelectedWeapon()
-
-		if wtbl.AmmoIfHas then
-			sender:RemoveAmmo(1, wtbl.Primary.Ammo)
-		end
-		if wep.AmmoIfHas then
-			sender:GiveAmmo(1, wep.Primary.Ammo)
-		end
+	local wep = ZSWeaponSwap.Swap(sender, contents, upgclass, wtbl)
+	if wep then
+		-- 废料结算：收费 + 重构台佣金（手续费策略单一来源：ZSWeaponSwap.GetCommission）
+		ZSWeaponSwap.SettleScrap(sender, {
+			Charge = scrapcost,
+			Commission = ZSWeaponSwap.GetCommission(scrapcost),
+			Remantler = nearest,
+		})
 
 		net.Start(NET_MSG.REMANTLECONF)
 		net.Send(sender)
 
 		-- 记录升级统计
 		GAMEMODE.StatTracking:IncreaseElementKV(STATTRACK_TYPE_WEAPON, upgclass, "Upgrades", 1)
-	end
-
-	-- 给重构台所有者佣金
-	local owner = nearest.GetObjectOwner and nearest:GetObjectOwner() or nearest:GetOwner()
-	if owner:IsValid() and owner ~= sender then
-		local scrapcom = math.ceil(scrapcost * 0.08)
-		nearest:SetScraps(nearest:GetScraps() + scrapcom)
-		nearest:GetObjectOwner():CenterNotify(COLOR_GREEN, translate.Format("remantle_used", scrapcom))
 	end
 end)
 
@@ -624,9 +619,14 @@ concommand.Add("zsgiveweapon", function(sender, command, arguments)
 	if not (sender:IsValid() and sender:Alive() and sender:Team() == TEAM_HUMAN) then return end
 
 	-- 检查是否有指定要给予的库存物品
+	-- 传参协议（与 zsgiveammo / zsdropweapon / vgui/pinventory.lua 对齐）：
+	--   arguments[1] = 库存物品键（空串 = 无，给予手持武器）
+	--   arguments[2] = 目标玩家实体索引（可空，交由 GM:TryGetLockOnTrace 解析）
+	-- 修复记录：此前误读 arguments[2]，把「选择附近人类」传来的目标索引当成物品键，
+	-- 被 HasInventoryItem 静默拦截，导致背包面板「给予」永远无效。
 	local invitem
-	if #arguments > 0 then
-		invitem = arguments[2]
+	if #arguments > 0 and arguments[1] ~= "" then
+		invitem = arguments[1]
 	end
 	if invitem and not sender:HasInventoryItem(invitem) then return end
 
@@ -862,20 +862,7 @@ concommand.Add("zs_selfrevive", function(sender)
 	-- 调试日志：确认客户端 R 键命令到达服务端
 	print("[ZS-SelfRevive] command received from " .. sender:Nick() .. " downed=" .. tostring(sender.ZSDowned ~= nil) .. " revives=" .. tostring(sender.ZSSelfRevives or 0))
 
-	-- 必须在倒地状态
-	if not sender.ZSDowned or not sender.ZSDowned:IsValid() then
-		sender:CenterNotify(COLOR_RED, "你当前没有倒地，无法使用自救道具")
-		return
-	end
-
-	-- 必须有自救次数
-	if (sender.ZSSelfRevives or 0) <= 0 then
-		sender:CenterNotify(COLOR_RED, "你没有自救道具（在军火箱商店购买）")
-		return
-	end
-
-	-- 消耗一次自救次数并爬起
-	sender.ZSSelfRevives = sender.ZSSelfRevives - 1
-	GAMEMODE:RescueZSDowned(sender, sender)
-	sender:CenterNotify(COLOR_GREEN, "你使用自救道具站了起来（剩余 " .. sender.ZSSelfRevives .. " 次）")
+	-- 自救逻辑（倒地校验 / 扣次数 / 拒绝与成功文案）收进 downed module，
+	-- 与倒地时按 R 的自救走同一入口（ZSDowned.SelfRevive），两处行为完全一致。
+	ZSDowned.SelfRevive(sender)
 end)

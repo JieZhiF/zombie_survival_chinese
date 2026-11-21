@@ -146,7 +146,7 @@ end
 -- @description 绘制屏幕右下角的 2D 武器信息 HUD。
 -- 布局（参考目标截图，从左到右）：弹药图标 -> 大字体弹匣数字 -> 武器图标，
 -- 小字体备弹数字垫在弹匣数字下方并与之重叠，主弹药（弹匣）浮在备弹上面。
--- 字体 ZSWeaponHUDClip / ZSWeaponHUDReserve 在 cl_init.lua GM:CreateScalingFonts 中创建。
+-- 字体 ZSWeaponHUDClip / ZSWeaponHUDReserve 在 cl_font.lua ZSFont.CreateScalingFonts 中创建。
 --
 
 -- 武器HUD颜色
@@ -245,8 +245,8 @@ function SWEP:Draw2DHUD()
 
 	-- 布局：整体锚定屏幕右下角，从右向左排布：武器图标 -> 弹匣数字 -> 弹药图标
 	local gap = 10 * screenscale
-	local rightmargin = 24 * screenscale
-	local bottommargin = 44 * screenscale
+	local rightmargin = 80 * screenscale
+	local bottommargin = 30 * screenscale
 
 	-- 备弹底边作为整组基线；主数字底边只上移少量（字体行高包含 ascent/descent 空隙），
 	-- 保证主数字的墨迹压住备弹墨迹的上半部，形成截图中那样的重叠效果
@@ -256,7 +256,7 @@ function SWEP:Draw2DHUD()
 	local bigcentery = bigbottom - bigh / 2
 
 	local x = ScrW() - rightmargin
-	local wepx, wepy = x - wepw, bigcentery - weph / 2
+	local wepx, wepy = x - wepw, bigcentery - weph / 3.3
 	local bigcenterx = wepx - gap - bigw / 2
 	local bigleft = bigcenterx - bigw / 2
 	local ammox, ammoy = bigleft - gap - ammow, bigcentery - ammoh / 2

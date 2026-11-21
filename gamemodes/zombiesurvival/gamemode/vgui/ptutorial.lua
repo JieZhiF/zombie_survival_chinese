@@ -96,6 +96,10 @@ local TutorialPages = {
 	},
 }
 
+-- 本文件的像素常量按 2K(1440p) 设计；运行时统一乘 s = BetterScreenScale() / DESIGN_REF_SCALE
+-- 换算成当前分辨率，1440p 下 s 恰为 1，观感与旧版一致。
+local DESIGN_REF_SCALE = 1440 / 1080
+
 local TYPEWRITER_CHAR_DELAY = 0.03 -- 打字机效果：每显示一个字符的间隔时间（秒），数值越小打字速度越快
 local TYPEWRITER_LINE_PAUSE = 0.25-- 打字机效果：每行文字完全显示后，开始下一行前的停顿时间（秒）
 local AVATAR_SIZE = 128-- 角色头像尺寸（宽高相同，单位：像素）
@@ -105,7 +109,7 @@ local TUTORIAL_IMAGE_WIDE = 0.85 --宽度缩放
 local TUTORIAL_IMAGE_TALL = 0.9 --高度缩放
 
 -- ============================================================================
--- 界面布局配置
+-- 界面布局配置（下列像素值按 1440p 设计，运行时统一乘 s = BetterScreenScale()/DESIGN_REF_SCALE）
 -- ============================================================================
 
 local WINDOW_MAX_WIDTH = 1733-- 窗口最大尺寸（2K 屏下约为该尺寸，更小屏幕会自动收缩）
@@ -122,8 +126,40 @@ local BUTTON_BOTTOM_OFFSET = 30 -- 按钮底部距离窗口底边的距离（像
 -- 字体与文字配置
 -- ============================================================================
 
-local FONT_TITLE = "zstutorial" -- 标题与角色名字使用的字体
-local FONT_TEXT = "zstutorial_text" -- 正文与按钮使用的字体
+-- 字体来源：ZSFont 里玩家可改字号的 zstutorial / zstutorial_text。
+-- 这里派生一份按 s 缩放的副本（原始字号是 1440p 基准），只在缩放值变化时重建，
+-- 避免每帧 CreateFont，也避免改分辨率后文字与窗口尺寸脱节。
+local TUTORIAL_FONT_TITLE = "zs_tutorial_title_scaled"
+local TUTORIAL_FONT_TEXT = "zs_tutorial_text_scaled"
+local TUTORIAL_FONT_SOURCE = {
+	[TUTORIAL_FONT_TITLE] = "zstutorial",
+	[TUTORIAL_FONT_TEXT] = "zstutorial_text"
+}
+local TUTORIAL_FONT_FALLBACK = {
+	["zstutorial"] = {font = "HarmonyOS Sans SC", size = 64, weight = 500, extended = true, antialias = true},
+	["zstutorial_text"] = {font = "HarmonyOS Sans SC", size = 52, weight = 500, extended = true, antialias = true}
+}
+local TutorialFontScale
+
+local function EnsureTutorialFonts(scale)
+	if TutorialFontScale == scale then
+		return TUTORIAL_FONT_TITLE, TUTORIAL_FONT_TEXT
+	end
+
+	local config = (ZSFont and ZSFont.GetConfig) and ZSFont.GetConfig() or {}
+
+	for scaledId, sourceId in pairs(TUTORIAL_FONT_SOURCE) do
+		local params = table.Copy(config[sourceId] or TUTORIAL_FONT_FALLBACK[sourceId])
+		params.size = math.max(10, math.floor(params.size * scale))
+		surface.CreateFont(scaledId, params)
+	end
+
+	TutorialFontScale = scale
+	return TUTORIAL_FONT_TITLE, TUTORIAL_FONT_TEXT
+end
+
+local FONT_TITLE = "zstutorial" -- 标题与角色名字使用的字体（MakepTutorial 会切换到缩放副本）
+local FONT_TEXT = "zstutorial_text" -- 正文与按钮使用的字体（同上）
 local TITLE_TEXT_PADDING = 4 -- 标题标签额外高度（像素），用于上下留白
 local TITLE_TO_TEXT_SPACING = 10 -- 标题与正文之间的间距（像素）
 local TEXT_LINE_GAP = 8 -- 正文每行之间的间距（像素）
@@ -168,6 +204,8 @@ local SCANLINE_COLOR = Color(50, 50, 50, 140) -- 扫描线颜色（深灰细线�
 -- ============================================================================
 local function StyleTutorialButton(btn, idleColor, hoverColor, pressColor)
 	btn:SetTextColor(color_white)
+	local radius = BUTTON_CORNER_RADIUS * BetterScreenScale() / DESIGN_REF_SCALE
+	local border = math.max(1, radius * 0.1)
 	btn.Paint = function(me, w, h)
 		local bg = idleColor
 		if me:IsDown() then
@@ -175,9 +213,9 @@ local function StyleTutorialButton(btn, idleColor, hoverColor, pressColor)
 		elseif me:IsHovered() then
 			bg = hoverColor
 		end
-		-- 先画略大的圆角矩形作为描边，再在其上画背景，形成 1px 圆角边框
-		draw.RoundedBox(BUTTON_CORNER_RADIUS, 0, 0, w, h, BUTTON_BORDER_COLOR)
-		draw.RoundedBox(BUTTON_CORNER_RADIUS, 1, 1, w - 2, h - 2, bg)
+		-- 先画略大的圆角矩形作为描边，再在其上画背景，形成圆角边框
+		draw.RoundedBox(radius, 0, 0, w, h, BUTTON_BORDER_COLOR)
+		draw.RoundedBox(radius, border, border, w - border * 2, h - border * 2, bg)
 		draw.SimpleText(me:GetText(), FONT_TEXT, w / 2, h / 2, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 	end
 end
@@ -197,7 +235,7 @@ local function TypewriteTextLines(parent, texts, font, textcolor, x, startY, wid
 	local nextLineTime = 0
 	local state = "idle"
 	-- 固定行高，避免打字过程中高度变化导致跳动
-	local lineHeight = draw.GetFontHeight(font) + TEXT_LINE_HEIGHT_PADDING
+	local lineHeight = draw.GetFontHeight(font) + TEXT_LINE_HEIGHT_PADDING * (BetterScreenScale() / DESIGN_REF_SCALE)
 
 	local controller = vgui.Create("Panel", parent)
 	controller:SetSize(1, 1)
@@ -266,9 +304,13 @@ function MakepTutorial()
 		return
 	end
 
+	-- 常量按 1440p 设计；s 换算到当前分辨率，字体也在这里切换到对应缩放副本
+	local s = BetterScreenScale() / DESIGN_REF_SCALE
+	FONT_TITLE, FONT_TEXT = EnsureTutorialFonts(s)
+
 	-- 在 2K(2560x1440) 屏幕上约为 WINDOW_MAX_WIDTH x WINDOW_MAX_HEIGHT，更小屏幕上自动收缩留出边距
-	local wide = math.min(ScrW() - WINDOW_SCREEN_MARGIN, WINDOW_MAX_WIDTH)
-	local tall = math.min(ScrH() - WINDOW_SCREEN_MARGIN, WINDOW_MAX_HEIGHT)
+	local wide = math.min(ScrW() - WINDOW_SCREEN_MARGIN * s, WINDOW_MAX_WIDTH * s)
+	local tall = math.min(ScrH() - WINDOW_SCREEN_MARGIN * s, WINDOW_MAX_HEIGHT * s)
 
 	local frame = vgui.Create("DEXRoundedFrame")
 	frame:SetSize(wide, tall)
@@ -295,12 +337,12 @@ function MakepTutorial()
 	pTutorial = frame
 
 	-- 预计算布局参数，供扫描线跳过按钮区域使用
-	local margin = MARGIN
+	local margin = MARGIN * s
 	local contentX = margin
-	local contentY = CONTENT_TOP_OFFSET
-	local buttonHeight = BUTTON_HEIGHT
-	local buttonAreaTall = buttonHeight + BUTTON_AREA_EXTRA
-	local buttonY = tall - buttonHeight - BUTTON_BOTTOM_OFFSET
+	local contentY = CONTENT_TOP_OFFSET * s
+	local buttonHeight = BUTTON_HEIGHT * s
+	local buttonAreaTall = buttonHeight + BUTTON_AREA_EXTRA * s
+	local buttonY = tall - buttonHeight - BUTTON_BOTTOM_OFFSET * s
 
 	-- 扫描线背景面板：覆盖内容区背景，位于 contentPanel 之后、子元素之前
 	-- 这样扫描线只作为背景，不会覆盖头像、文字、图片和按钮
@@ -309,7 +351,7 @@ function MakepTutorial()
 	scanlinePanel:SetSize(wide - contentX * 2, tall - contentY - buttonAreaTall)
 	scanlinePanel.Paint = function(me, w, h)
 		surface.SetDrawColor(SCANLINE_COLOR)
-		for y = 0, h, SCANLINE_SPACING do
+		for y = 0, h, SCANLINE_SPACING * s do
 			surface.DrawLine(0, y, w, y)
 		end
 	end
@@ -324,7 +366,7 @@ function MakepTutorial()
 	local currentPage = 1
 
 	-- 底部按钮容器
-	local buttonGap = BUTTON_GAP
+	local buttonGap = BUTTON_GAP * s
 	local startButton, nextButton, skipButton
 
 	-- 渲染指定页面
@@ -337,7 +379,7 @@ function MakepTutorial()
 		-- ------------------------------------------------------------------
 		-- 1. 左上角：角色头像，名字放在头像正下方
 		-- ------------------------------------------------------------------
-		local avatarSize = AVATAR_SIZE
+		local avatarSize = AVATAR_SIZE * s
 		local avatar = vgui.Create("DImage", contentPanel)
 		avatar:SetPos(0, 0)
 		avatar:SetSize(avatarSize, avatarSize)
@@ -345,27 +387,27 @@ function MakepTutorial()
 
 		local nameLabel = EasyLabel(contentPanel, AVATAR_NAME_TEXT, FONT_TITLE, color_white)
 		nameLabel:SizeToContents()
-		nameLabel:SetPos((avatarSize - nameLabel:GetWide()) / 2, avatarSize + AVATAR_NAME_GAP)
+		nameLabel:SetPos(math.max(0, (avatarSize - nameLabel:GetWide()) / 2), avatarSize + AVATAR_NAME_GAP * s)
 
 		-- ------------------------------------------------------------------
 		-- 2. 内容区居中：标题（仅初始页）+ 打字机效果的教程文本
 		-- ------------------------------------------------------------------
 		local textTop = 0
 		-- 文字区域收窄并在内容区水平居中，同时避免与左侧头像重叠
-		local textWide = math.min(contentPanel:GetWide() - margin * 2, TEXT_MAX_WIDTH)
+		local textWide = math.min(contentPanel:GetWide() - margin * 2, TEXT_MAX_WIDTH * s)
 		local textX = math.max(avatarSize + margin, (contentPanel:GetWide() - textWide) / 2)
 
 		local textStartY = textTop
 
 		-- 标题只在初始页（intro）显示
 		if pageIndex == 1 then
-			local titleHeight = draw.GetFontHeight(FONT_TITLE) + TITLE_TEXT_PADDING
+			local titleHeight = draw.GetFontHeight(FONT_TITLE) + TITLE_TEXT_PADDING * s
 			local title = EasyLabel(contentPanel, TITLE_TEXT, FONT_TITLE, color_white)
 			title:SetPos(textX, textTop)
 			title:SetWide(textWide)
 			title:SetTall(titleHeight)
 			title:SetContentAlignment(5)
-			textStartY = textTop + titleHeight + TITLE_TO_TEXT_SPACING
+			textStartY = textTop + titleHeight + TITLE_TO_TEXT_SPACING * s
 		end
 
 		local lastTextY = textStartY
@@ -378,7 +420,7 @@ function MakepTutorial()
 			textX,
 			textStartY,
 			textWide,
-			TEXT_LINE_GAP,
+			TEXT_LINE_GAP * s,
 			function(label, nextY)
 				lastTextY = nextY
 			end,
@@ -386,12 +428,12 @@ function MakepTutorial()
 				-- 文字全部显示完成后，如果当前页有教程图片则显示
 				if not page.image then return end
 
-				local avatarColumnBottom = avatarSize + AVATAR_NAME_GAP + nameLabel:GetTall()
-				local imageTop = math.max(lastTextY, avatarColumnBottom) + IMAGE_TO_TEXT_GAP
-				local availableTall = contentPanel:GetTall() - imageTop - IMAGE_TO_TEXT_GAP
-				local availableWide = contentPanel:GetWide() - MARGIN * 2
+				local avatarColumnBottom = avatarSize + AVATAR_NAME_GAP * s + nameLabel:GetTall()
+				local imageTop = math.max(lastTextY, avatarColumnBottom) + IMAGE_TO_TEXT_GAP * s
+				local availableTall = contentPanel:GetTall() - imageTop - IMAGE_TO_TEXT_GAP * s
+				local availableWide = contentPanel:GetWide() - margin * 2
 
-				if availableTall > MIN_IMAGE_HEIGHT then
+				if availableTall > MIN_IMAGE_HEIGHT * s then
 					local imageWide = availableWide * TUTORIAL_IMAGE_WIDE
 					local imageTall = availableTall * TUTORIAL_IMAGE_TALL
 					local imageX = (contentPanel:GetWide() - imageWide) / 2

@@ -16,9 +16,9 @@
 --
 -- [区域] 根面板与字体
 -- [位置] PANEL:Init / PANEL:PerformLayout / EnsurePinvFonts / GAMEMODE:OpenInventoryPanel()
--- [作用] 屏幕居中主块（宽 0.48 屏宽、高 0.80 屏高）；Paint 画高斯模糊毛玻璃
---        并暗化；面板专属字体按 BetterScreenScale 懒创建（标题 30 / 条目 20 / 行 17 /
---        小字 14）；ALT 松开自动关闭
+-- [作用] 屏幕居中主块（宽 0.48 屏宽、高 0.80 屏高）；Paint 采样每帧更新的全屏
+--        毛玻璃 RT 并暗化；面板专属字体按 BetterScreenScale 懒创建
+--        （标题 30 / 条目 20 / 行 17 / 小字 14）；ALT 松开自动关闭
 -- [常改] 面板宽高比例、整体配色、字号层级、模糊与暗化强度
 --
 -- [区域] 顶部标题行
@@ -40,8 +40,8 @@
 --
 -- [区域] 变体行
 -- [位置] PANEL:RebuildVariantRow(entry)
--- [作用] 右栏顶部 [标准] + 各分支按钮，当前分支高亮；按品质档选择 zs_upgrade 或
---        zs_quickremantle
+-- [作用] 右栏顶部 [标准] + 各分支按钮，当前分支高亮；动作经换枪事务 module 的档位
+--        策略（ZSWeaponSwap.GetVariantAction）选择，指令路由收在 module 内
 -- [常改] 按钮宽度策略、分支显示名取法、灰置条件
 --
 -- [区域] 升级块（分段条 + 大字按钮）
@@ -52,8 +52,9 @@
 --
 -- [区域] 动作切段行与拆解行
 -- [位置] PANEL:RebuildActionRow(entry) / BuildItemInfo 内 DismantleButton
--- [作用] 丢弃|清空弹夹|给予 共享边框切段行 + 右端「选择附近人类」弹出列表（给予目标）；
---        拆解为独立全宽行（左标签右 +N 废料图标，返还数走 GM:GetDismantleScrap）
+-- [作用] 丢弃|清空弹夹|合成|给予 共享边框切段行 + 右端「选择附近人类」弹出列表（给予目标）；
+--        拆解为独立全宽行（左标签右 +N 废料图标，返还数走 GM:GetDismantleScrap）；
+--        合成切段仅含配方的物品条目显示，弹出「可合成目标」列表（ToggleCraftMenu）
 -- [常改] 按钮顺序、切段宽度、拆解返还取法
 --
 -- [区域] 弹药横栏挂载
@@ -63,13 +64,8 @@
 --
 -- [区域] 开关行
 -- [位置] PANEL:BuildSwitchRow() / PANEL:UpdateSwitchRow()
--- [作用] 饰品排序/禁止拾取道具/自动购买废料三个复选框（暗红=关 绿=开）+ 返回按钮
+-- [作用] 饰品排序/禁止拾取道具/自动购买所缺零件三个复选框（暗红=关 绿=开）+ 返回按钮
 -- [常改] 复选框顺序、绑定的 ConVar、按钮宽度
---
--- [区域] 交互与状态同步
--- [位置] PANEL:Think / net.Receive(NET_MSG.REMANTLECONF)
--- [作用] ALT 松开 0.1s 防抖关闭、0.25s 手持与库存变化刷新、0.5s NearRemantler 轮询、重铸回包刷新右栏
--- [常改] 轮询间隔、防抖时长、刷新触发条件
 -- ============================================================================
 
 local PANEL = {}
@@ -114,18 +110,18 @@ local colColumnBG = Color(8, 8, 10, 170)          -- 栏底色
 local colHeaderBG = Color(5, 5, 6, 190)           -- 分类折叠头底色
 local colRowBG = Color(15, 15, 17, 110)           -- 列表行底色
 local colRowBGHover = Color(56, 56, 58, 215)      -- 列表行悬停底色
-local colRowSelected = Color(213, 213, 213, 255)  -- 选中行反白底色
-local colTextBright = Color(235, 235, 235)
-local colTextDim = Color(150, 150, 156)
-local colTextDisabled = Color(95, 95, 100)
+local colRowSelected = Color(213, 213, 213)       -- 选中行反白底色
+local colTextBright = Color(255, 255, 255)
+local colTextDim = Color(200, 200, 200)           -- 常规文字
+local colTextDisabled = Color(128, 128, 128)      -- 不可用文字
 local colTextDark = Color(18, 18, 18)             -- 反白行文字 / 选中变体文字
 local colRowText = Color(224, 224, 224)           -- 未选中行名称
 local colRowSep = Color(0, 0, 0, 200)             -- 行间 1px 分隔线
 local colSegLit = Color(240, 240, 240, 255)       -- 分段条亮段
 local colSegDark = Color(62, 62, 64, 220)         -- 分段条暗段
-local colUpgradeRed = Color(206, 56, 46)          -- UPGRADE 大字红
+local colUpgradeRed = Color(218, 47, 34)          -- UPGRADE 大字红
 local colUpgradeRedHover = Color(240, 92, 78)     -- UPGRADE 悬停红
-local colUpgradeDisabled = Color(120, 56, 52)     -- UPGRADE 禁用红
+local colUpgradeDisabled = Color(150, 56, 52)     -- UPGRADE 禁用红
 local colBtnBG = Color(16, 16, 17, 225)           -- 通用按钮底
 local colBtnBGHover = Color(46, 46, 48, 235)      -- 通用按钮悬停底
 local colBtnDisabled = Color(24, 24, 26, 180)     -- 通用按钮禁用底
@@ -135,8 +131,13 @@ local colActionBG = Color(10, 10, 11, 235)        -- 动作切段底
 local colActionBGHover = Color(50, 50, 52, 235)   -- 动作切段悬停底
 local colCheckOn = Color(74, 168, 82, 240)        -- 复选框开启（绿）
 local colCheckOff = Color(122, 36, 30, 235)       -- 复选框关闭（暗红）
+local colDimSwitch = Color(0, 0, 0, 140)          -- 开关行毛玻璃上的暗化层
+local colDimPane = Color(0, 0, 0, 120)            -- 页签内容区暗化层
+local colDimUpgrade = Color(0, 0, 0, 130)         -- 升级按钮暗化层
+local colNearbyBG = Color(8, 8, 10, 246)          -- 附近玩家弹出层底色
 
--- 背景毛玻璃（SUNRUST 式）：屏幕拷贝到自有 RT 后做高斯模糊，面板按 UV 采样
+-- 背景毛玻璃（SUNRUST 式）：屏幕拷贝到全屏 RT 后做高斯模糊，面板按 UV 采样；
+-- 面板可见期间每帧在 PostRender 更新（背景实时跟随游戏画面）
 -- （pp/blurscreen 的固定 tap 会把背后文字拉出重影，弃用）
 local blurRT = GetRenderTarget("pinv_blur_rt", ScrW(), ScrH())
 local matBlurRT = CreateMaterial("pinv_blur_mat", "UnlitGeneric", {
@@ -144,20 +145,64 @@ local matBlurRT = CreateMaterial("pinv_blur_mat", "UnlitGeneric", {
     ["$ignorez"] = 1,
 })
 
+-- [DEBUG-PINV-PERF] 性能探针（长期保留）：pinv_perf 0 静音
+-- 开关关闭时不建 PerfState、不计时、不统计，探针自身零开销；开启后本会话持续统计
+local PerfCvar = CreateClientConVar("pinv_perf", "0", true, false, "pinventory performance probes")
+local PerfState = nil
+local dbgColR = Color(255, 120, 120)   -- 警告红
+local dbgColY = Color(255, 220, 120)   -- 计时黄
+local dbgColG = Color(120, 255, 120)   -- 生命周期绿
+local dbgColC = Color(120, 220, 255)   -- 汇总青
+local dbgColV = Color(170, 170, 255)   -- 刷新紫
+
+-- 探针开关读取（PerfState 存在即代表本会话已开启过；cvars.ChangeCallback 里同步值）
+local function PerfEnabled()
+    return PerfState ~= nil and PerfState.enabled
+end
+
+-- pinv_perf 实时开关：开启时初始化统计表，关闭时置 disabled（保留累计值，重启开关不清零）
+cvars.AddChangeCallback("pinv_perf", function(_, _, newval)
+    if not PerfState then
+        PerfState = {enabled = false, opens = 0, rebuilds = 0, refreshes = 0,
+            thinks = 0, think_max_ms = 0, sig_max_ms = 0, rows_max = 0, blur_last_ms = 0, blur_count = 0}
+    end
+    PerfState.enabled = tonumber(newval) == 1
+end, "PINV_PerfToggle")
+
+-- 加载即按归档值初始化：convar 上次会话已为 1 时，本次启动不触发 ChangeCallback，
+-- 需在此补一次初始化，否则探针会静默失效
+if PerfCvar:GetBool() then
+    PerfState = {enabled = true, opens = 0, rebuilds = 0, refreshes = 0,
+        thinks = 0, think_max_ms = 0, sig_max_ms = 0, rows_max = 0, blur_last_ms = 0, blur_count = 0}
+end
+
 -- 面板专属字体（首次 Init 时按 BetterScreenScale 一次性创建，字号对齐靶子图层级）
 local PinvFontsReady = false
 local function EnsurePinvFonts()
     if PinvFontsReady then return end
     PinvFontsReady = true
     local scale = BetterScreenScale()
-    surface.CreateFont("PINV_FontTitle", {font = "Harmony OS Sans SC", size = math.ceil(30 * scale), weight = 650, extended = true, antialias = true})
-    surface.CreateFont("PINV_FontItem", {font = "Harmony OS Sans SC", size = math.ceil(20 * scale), weight = 600, extended = true, antialias = true})
-    surface.CreateFont("PINV_FontRow", {font = "Harmony OS Sans SC", size = math.ceil(17 * scale), weight = 550, extended = true, antialias = true})
-    surface.CreateFont("PINV_FontSmall", {font = "Harmony OS Sans SC", size = math.ceil(14 * scale), weight = 500, extended = true, antialias = true})
+    -- 注意族名是 "HarmonyOS Sans SC"（无空格）；多一个空格的写法会静默回退 Tahoma，
+    -- Tahoma 无 CJK 字形，绘制时逐字形回退查找是显著帧开销（探针实测证据）
+    surface.CreateFont("PINV_FontTitle", {font = "HarmonyOS Sans SC", size = math.ceil(30 * scale), weight = 650, extended = true, antialias = true})
+    surface.CreateFont("PINV_FontItem", {font = "HarmonyOS Sans SC", size = math.ceil(20 * scale), weight = 600, extended = true, antialias = true})
+    surface.CreateFont("PINV_FontRow", {font = "HarmonyOS Sans SC", size = math.ceil(17 * scale), weight = 550, extended = true, antialias = true})
+    surface.CreateFont("PINV_FontSmall", {font = "HarmonyOS Sans SC", size = math.ceil(14 * scale), weight = 500, extended = true, antialias = true})
 end
 
--- 自动购买废料开关（契约③：客户端归档 + userinfo）
-local cvBuyScrap = CreateClientConVar("zs_buyscrap", "0", true, true, "auto buy scrap with leftover points")
+-- 改分辨率 / 改界面整体大小后，懒创建的字号必须跟着 BetterScreenScale 重算
+hook.Add("OnScreenSizeChanged", "ZS_Inventory_Fonts", function()
+    PinvFontsReady = false
+    EnsurePinvFonts()
+end)
+
+cvars.AddChangeCallback("zs_interfacesize", function()
+    PinvFontsReady = false
+    EnsurePinvFonts()
+end)
+
+-- 自动购买所缺零件开关（契约③：客户端归档 + userinfo；升级零件不够时自动补差额）
+local cvBuyScrap = CreateClientConVar("zs_buyscrap", "0", true, true, "auto buy missing scrap when upgrading")
 
 -- 分类常量（本地定义，避免依赖 INVCAT_* 全局的加载顺序）
 local CATEGORY_WEAPONS = 0
@@ -182,7 +227,7 @@ local ITEM_PREFIX_CATEGORIES = {
 }
 
 -- 行高亮用的向右渐变纹理（左实右虚），升级武器行品质色淡染用
-local texGradH = surface.GetTextureID("gui/gradient")
+local matGradH = Material("gui/gradient")
 
 -- ============================================================================
 -- [区域] 条目工具
@@ -203,13 +248,14 @@ local function EntryKey(entry)
     return "i:" .. entry.name
 end
 
--- 品质文本色：WeaponQualityColors[tier][分支 and 2 or 1]，无品质回退亮白
+-- 品质文本色：WeaponQualityColors 行命名字段（Branch 取 Killicon 色，否则 Main 色），无品质回退亮白
 local function GetQualityColor(sweptable)
     if not sweptable then return colTextBright end
     local tier = sweptable.QualityTier
     local colors = GAMEMODE.WeaponQualityColors
     if not tier or not colors or not colors[tier] then return colTextBright end
-    return colors[tier][sweptable.Branch and 2 or 1] or colTextBright
+    local row = colors[tier]
+    return (sweptable.Branch and row.Killicon or row.Main) or colTextBright
 end
 
 -- 解析 killicon：{材质,颜色} 或 {字体,字符,颜色} 两种结构都支持
@@ -220,6 +266,20 @@ local function ResolveKillicon(classname, isitem)
         kitbl = killicon.Get("weapon_zs_craftables")
     end
     return kitbl or killicon.Get("default")
+end
+
+-- weapons.Get 深拷贝缓存：weapons.Get 每次调用都整表深拷贝 SWEP（含 Base 继承链），
+-- 打开面板/点分类时按行调用是卡顿尖峰。本文件所有消费方（PrintName/QualityTier/Branch/
+-- Tier/IsMelee 等）均为只读，进程内缓存同一类名共享同一张表即可。
+-- 注意：仅供本文件 UI 只读使用；需要可写副本的代码仍须自行 weapons.Get。
+local SweptCache = {}
+local function GetCachedSwept(classname)
+    local tbl = SweptCache[classname]
+    if tbl == nil then
+        tbl = weapons.Get(classname) or false
+        SweptCache[classname] = tbl
+    end
+    return tbl or nil
 end
 
 -- 画废料图标（升级/拆解行的数量用图标替代字体⚙；取弹药图标表 scrap 项，缺材质兜底齿轮字）
@@ -252,7 +312,7 @@ local function CollectWeaponEntries()
         local class = wep:GetClass()
         if class ~= "" and not seen[class] then
             seen[class] = true
-            local sweptable = weapons.Get(class)
+            local sweptable = GetCachedSwept(class)
             entries[#entries + 1] = {
                 type = "weapon",
                 class = class,
@@ -266,10 +326,10 @@ local function CollectWeaponEntries()
     return entries
 end
 
--- 收集某类库存物品条目：GM.ZSInventory（键=物品名，值=数量）+ GM.ZSInventoryItemData
+-- 收集某类库存物品条目：ZSInventory 计数表（键=物品名，值=数量，经 interface 取目标玩家）+ GM.ZSInventoryItemData
 local function CollectItemEntries(cat)
     local entries = {}
-    local inventory = GAMEMODE.ZSInventory
+    local inventory = ZSInventory.GetCounts(MySelf)
     local itemdata = GAMEMODE.ZSInventoryItemData
     if not inventory then return entries end
 
@@ -490,7 +550,7 @@ function PANEL:BuildSwitchRow()
         surface.SetMaterial(matBlurRT)
         surface.SetDrawColor(255, 255, 255, 255)
         surface.DrawTexturedRectUV(0, 0, w, h, x / ScrW(), y / ScrH(), (x + w) / ScrW(), (y + h) / ScrH())
-        draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 140))
+        draw.RoundedBox(0, 0, 0, w, h, colDimSwitch)
     end
     self.SwitchRow = row
 
@@ -521,7 +581,7 @@ function PANEL:BuildSwitchRow()
     end
     self.CheckNoPickupProps = cbPickup
 
-    -- ③ 自动购买废料（zs_buyscrap，本文件创建）
+    -- ③ 自动购买所缺零件（zs_buyscrap，本文件创建；仅升级零件不足时生效）
     local cbBuy = MakeCheckBox(row, "pinv_buyscrap", cvBuyScrap:GetBool())
     cbBuy:SetWide(thirdw)
     cbBuy:Dock(LEFT)
@@ -745,7 +805,7 @@ function PANEL:BuildItemInfo()
     -- 黑色透明底 + 左侧 3px 白色竖线（与页签行样式一致）
     statviewer.Paint = function(me, w, h)
         local scale = BetterScreenScale()
-        draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 120))
+        draw.RoundedBox(0, 0, 0, w, h, colDimPane)
         surface.SetDrawColor(colTextBright.r, colTextBright.g, colTextBright.b, 255)
         surface.DrawRect(0, 2 * scale, 3 * scale, h - 4 * scale)
     end
@@ -786,7 +846,7 @@ function PANEL:BuildItemInfo()
     -- 黑色透明底 + 左侧 3px 白色竖线（与页签行样式一致）
     descviewer.Paint = function(me, w, h)
         local scale = BetterScreenScale()
-        draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 120))
+        draw.RoundedBox(0, 0, 0, w, h, colDimPane)
         surface.SetDrawColor(colTextBright.r, colTextBright.g, colTextBright.b, 255)
         surface.DrawRect(0, 2 * scale, 3 * scale, h - 4 * scale)
     end
@@ -870,7 +930,7 @@ function PANEL:UpdateItemInfo(entry)
     end
 
     if entry.type == "weapon" then
-        local sweptable = weapons.Get(entry.class)
+        local sweptable = GetCachedSwept(entry.class)
         if not sweptable then return end
 
         -- 标题：名称白字，品质档位以品质色 "+N" 跟随其后
@@ -907,8 +967,8 @@ end
 -- ============================================================================
 -- [区域] 变体行
 -- [位置] PANEL:RebuildVariantRow / PANEL:UpdateRemantlerButtons
--- [作用] 右栏顶部 [标准] + 各分支按钮（当前分支高亮）；nil 档走 zs_upgrade，一档走
---        zs_quickremantle，二档以上灰置；兼管升级按钮与标题行重组机入口可用态
+-- [作用] 右栏顶部 [标准] + 各分支按钮（当前分支高亮）；动作经换枪事务 module 的档位策略
+--        （ZSWeaponSwap）选择并由其路由指令，二档以上灰置；兼管升级按钮与标题行重组机入口可用态
 -- [常改] 分支显示名取法、按钮宽度策略、指令参数
 -- ============================================================================
 
@@ -923,7 +983,7 @@ function PANEL:RebuildVariantRow(entry)
         return
     end
 
-    local sweptable = weapons.Get(entry.class)
+    local sweptable = GetCachedSwept(entry.class)
     if not sweptable then
         self.VariantRow:SetVisible(false)
         return
@@ -938,7 +998,7 @@ function PANEL:RebuildVariantRow(entry)
     local curbranch = sweptable.Branch or 0
     local scale = BetterScreenScale()
 
-    -- 按钮定义：[标准] + 各分支（显示名优先 NewNames[1]，回退分支表 PrintName）
+    -- 按钮定义：[标准] + 各分支（显示名优先分支自定义名 GetBranchQualityName，回退分支表 PrintName）
     local defs = {}
     defs[#defs + 1] = { label = translate.Get("pinv_variant_standard"), branch = 0 }
     if branches then
@@ -949,7 +1009,7 @@ function PANEL:RebuildVariantRow(entry)
         table.sort(nos)
         for _, no in ipairs(nos) do
             local br = branches[no]
-            local label = br and ((br.NewNames and br.NewNames[1]) or br.PrintName) or ("#" .. tostring(no))
+            local label = br and (GAMEMODE:GetBranchQualityName(br, 1) or br.PrintName) or ("#" .. tostring(no))
             defs[#defs + 1] = { label = label, branch = no }
         end
     end
@@ -961,25 +1021,22 @@ function PANEL:RebuildVariantRow(entry)
         btn:DockMargin(0, 0, 6 * scale, 0)
         btn.BranchNo = def.branch
         local hasbranches = branches and next(branches) ~= nil
+        -- 档位策略单一来源（换枪事务 module）：nil = 二档以上灰置不可动
+        local variantaction = ZSWeaponSwap.GetVariantAction(sweptable)
         if def.branch == 0 then
             -- 标准：无分支武器仅是当前形态（灰置不可点）；二档以上灰置；一档可回退退款
-            btn.LockedAlways = (tier or 0) >= 2 or ((tier or 0) == 0 and not hasbranches)
+            btn.LockedAlways = variantaction == nil or ((tier or 0) == 0 and not hasbranches)
         else
-            btn.LockedAlways = (tier or 0) >= 2
+            btn.LockedAlways = variantaction == nil
         end
         -- 当前分支高亮（视觉标记，不影响点击规则）
         btn.Selected = def.branch == curbranch
 
         function btn:DoClick()
-            if (tier or 0) >= 2 then return end
-            if tier == 1 then
-                -- 一档品质：快速重组（回退传 standard，换轨传分支号）
-                RunConsoleCommand("zs_quickremantle", def.branch == 0 and "standard" or tostring(def.branch))
-            else
-                -- 基础武器：升一档（标准传 0，分支传分支号）
-                RunConsoleCommand("zs_upgrade", def.branch == 0 and "0" or tostring(def.branch))
+            -- 动作与指令路由归换枪事务 module（档位策略单一来源），不再拼接命令字符串
+            if ZSWeaponSwap.RequestVariantAction(sweptable, def.branch) then
+                surface.PlaySound("ui/buttonclick.wav")
             end
-            surface.PlaySound("ui/buttonclick.wav")
         end
 
         self.VariantButtons[#self.VariantButtons + 1] = btn
@@ -1051,7 +1108,7 @@ function PANEL:BuildUpgradeBlock()
     upbtn.Paint = function(me, w, h)
         local scale = BetterScreenScale()
         -- 黑色透明底 + 左侧 3px 白色竖线（与页签/内容区样式一致）
-        draw.RoundedBox(0, 0, 0, w, h, Color(0, 0, 0, 130))
+        draw.RoundedBox(0, 0, 0, w, h, colDimUpgrade)
         surface.SetDrawColor(colTextBright.r, colTextBright.g, colTextBright.b, 255)
         surface.DrawRect(0, 2 * scale, 3 * scale, h - 4 * scale)
         if me.Maxed then
@@ -1105,7 +1162,7 @@ function PANEL:BuildUpgradeBlock()
 end
 
 function PANEL:UpdateUpgradeBlock(entry)
-    local sweptable = entry and entry.type == "weapon" and weapons.Get(entry.class) or nil
+    local sweptable = entry and entry.type == "weapon" and GetCachedSwept(entry.class) or nil
     if not sweptable then
         self.SegRow:SetVisible(false)
         self.UpgradeButton:SetVisible(false)
@@ -1136,9 +1193,12 @@ end
 
 -- ============================================================================
 -- [区域] 动作切段行与拆解行
--- [位置] PANEL:RebuildActionRow
--- [作用] 丢弃|清空弹夹|给予 共享边框切段 + 右端装饰下拉段；拆解行更新物品键与返还数
--- [常改] 按钮顺序、指令名、参数规则、返还数取法
+-- [位置] PANEL:RebuildActionRow / PANEL:ToggleCraftMenu
+-- [作用] 丢弃|清空弹夹|合成|给予 共享边框切段 + 右端装饰下拉段；拆解行更新物品键与返还数；
+--        合成切段仅参与配方的条目显示（武器/物品均参与配方反查），弹出「可合成目标」列表
+--        实时随选中条目重建；行内灰置时右端具体标注所缺材料名（如“电磁电池”），
+--        成品已拥有标注“已拥有成品”
+-- [常改] 按钮顺序、指令名、参数规则、返还数取法、合成配方展示取法
 -- ============================================================================
 
 function PANEL:RebuildActionRow(entry)
@@ -1151,6 +1211,12 @@ function PANEL:RebuildActionRow(entry)
         self.DismantleButton:SetVisible(false)
         self.DismantleItemKey = nil
         self.DismantleButton.RefundText = ""
+        -- 选中清空：合成弹出层随动作行一并收起（锚点按钮已被移除）
+        if self.CraftMenu and self.CraftMenu:IsValid() then
+            self.CraftMenu:Remove()
+            self.CraftMenu = nil
+            self.CraftAnchor = nil
+        end
         return
     end
 
@@ -1163,12 +1229,53 @@ function PANEL:RebuildActionRow(entry)
     local roww = self.ActionRow:GetWide()
     local dropdownw = 34 * scale
 
-    -- {翻译键, 控制台指令, 仅武器条目显示}
+    -- {翻译键, 控制台指令, 仅武器条目显示, 附加处理}；合成切段插入后按有无配方决定去留
     local actions = {
         { "pinv_drop", "zsdropweapon", false },
         { "pinv_emptyclip", "zsemptyclip", true },
+        { "pinv_craft", "zs_trycraft", false, true },
         { "pinv_give", "zsgiveweapon", false },
     }
+
+    -- 该物品/武器作为合成材料（组件或基础件）可参与的配方集（照旧版 cl_inventory 的 Assemblies 反查）：
+    -- Assemblies[结果类名] = {组件, 基础件}，当前条目（武器类名或物品键）命中任一角色即收录
+    local craftables = nil
+    local selfkey = isweapon and entry.class or itemkey
+    if selfkey and GAMEMODE.Assemblies then
+        for result, reqs in pairs(GAMEMODE.Assemblies) do
+            local role = reqs[1] == selfkey and "component" or reqs[2] == selfkey and "base" or nil
+            if role then
+                craftables = craftables or {}
+                craftables[#craftables + 1] = { result = result, base = reqs[2], component = reqs[1], role = role }
+            end
+        end
+        table.sort(craftables or {}, function(a, b) return a.result < b.result end)
+    end
+    -- 无任何配方：移除合成切段；有配方：弹出层列出全部结果并具体标注所缺材料名
+    -- 实时更新：弹出层开着时——
+    --   切到无配方条目 → 弹出层随切段一并消失；
+    --   切到另一有配方条目 → 按新条目配方即时重建（无需再点一次合成）
+    if not (craftables and #craftables > 0) then
+        for i = #actions, 1, -1 do
+            if actions[i][1] == "pinv_craft" then
+                table.remove(actions, i)
+            end
+        end
+        if self.CraftMenu and self.CraftMenu:IsValid() then
+            self.CraftMenu:Remove()
+            self.CraftMenu = nil
+        end
+    elseif self.CraftMenu and self.CraftMenu:IsValid() then
+        -- 实时重建：锚点按钮随切段行重建换了新实例，用新锚点强制重建（不触发切换收起）
+        local oldanchor = self.CraftAnchor
+        self.CraftAnchor = nil
+        if not (oldanchor and oldanchor:IsValid()) then
+            self.CraftMenu:Remove()
+            self.CraftMenu = nil
+        else
+            self:ToggleCraftMenu(oldanchor, selfkey, craftables, true)
+        end
+    end
 
     local segs = {}
     for _, act in ipairs(actions) do
@@ -1187,13 +1294,27 @@ function PANEL:RebuildActionRow(entry)
         btn.Host = self
 
         function btn:DoClick()
-            -- 给予 + 武器条目 + 已选附近人类：目标索引放 arguments[2]（服务端锁定位，
-            -- 非库存键时自动回退为给予手持武器）
-            if act[1] == "pinv_give" and not itemkey and self.Host.SelectedGiveTarget then
+            -- 合成：弹出/切换可合成目标列表（ToggleCraftMenu 内实时按当前选中条目重建；
+            -- 无配方的条目弹出「—」占位层，与附近人类列表空态同款）
+            if act[4] then
+                surface.PlaySound("ui/buttonclick.wav")
+                self.Host:ToggleCraftMenu(btn, isweapon and entry.class or itemkey, craftables)
+                return
+            end
+
+            -- 给予：优先用「选择附近人类」选中的目标
+            -- 传参协议（与 zsgiveammo / zsdropweapon / 服务端 zsgiveweapon 对齐）：
+            --   arguments[1] = 库存物品键（空串 = 无，给予手持武器）
+            --   arguments[2] = 目标玩家实体索引
+            if act[1] == "pinv_give" and self.Host.SelectedGiveTarget then
                 local targetindex = self.Host.SelectedGiveTarget
                 local target = Entity(targetindex)
                 if IsValid(target) and target:IsPlayer() and target:Alive() then
-                    RunConsoleCommand("zsgiveweapon", "", tostring(targetindex))
+                    if itemkey then
+                        RunConsoleCommand(act[2], itemkey, tostring(targetindex))
+                    else
+                        RunConsoleCommand(act[2], "", tostring(targetindex))
+                    end
                     surface.PlaySound("ui/buttonclick.wav")
                     return
                 end
@@ -1240,7 +1361,7 @@ function PANEL:RebuildActionRow(entry)
     self.DismantleItemKey = itemkey
     local wtbl = nil
     if isweapon then
-        wtbl = weapons.Get(entry.class)
+        wtbl = GetCachedSwept(entry.class)
     else
         wtbl = GAMEMODE.ZSInventoryItemData and GAMEMODE.ZSInventoryItemData[entry.name] or nil
     end
@@ -1258,6 +1379,149 @@ function PANEL:RebuildActionRow(entry)
         refund = "+" .. tostring(GAMEMODE:GetDismantleScrap(wtbl, not isweapon))
     end
     self.DismantleButton.RefundText = refund
+end
+
+-- 弹出/刷新/收起「可合成目标」列表（合成切段用，样式复用 NearbyMenu 弹出层）
+-- entryname = 当前选中的物品键/武器类名；crafts = {{result, component, base, role}} 配方集
+-- forcerefresh = true（RebuildActionRow 实时重建路径）：跳过切换收起判定，直接按新配方重建
+-- 普通点击：同一锚点再次点击 = 收起；否则（含首次打开）重建
+-- 边界约束：弹出层完整落在面板内（超宽收窄、超高上移贴顶），不再越界被裁切
+-- 行内状态灰置并具体标注所缺材料名：另一材料未拥有/未持有 → 显示其名称；
+-- 结果成品已拥有 → 显示“已拥有成品”
+function PANEL:ToggleCraftMenu(anchor, entryname, crafts, forcerefresh)
+    -- 切换收起：同一锚点再次点击 = 关闭（实时重建路径跳过此判定）
+    if not forcerefresh and self.CraftMenu and self.CraftMenu:IsValid() and anchor == self.CraftAnchor then
+        self.CraftMenu:Remove()
+        self.CraftMenu = nil
+        self.CraftAnchor = nil
+        return
+    end
+
+    -- 实时更新 / 首次打开：拆掉旧弹出层，按当前配方重建
+    if self.CraftMenu and self.CraftMenu:IsValid() then
+        self.CraftMenu:Remove()
+        self.CraftMenu = nil
+    end
+
+    -- 互斥：打开合成菜单时收起「附近人类」弹出层
+    if self.NearbyMenu and self.NearbyMenu:IsValid() then
+        self.NearbyMenu:Remove()
+        self.NearbyMenu = nil
+    end
+
+    self.CraftAnchor = anchor
+
+    local scale = BetterScreenScale()
+    local menu = vgui.Create("Panel", self)
+    self.CraftMenu = menu
+
+    local rowh = 26 * scale
+    crafts = crafts or {}
+    menu:SetWide(math.max(260 * scale, anchor:GetWide() * 2))
+    menu:SetTall(math.max(#crafts, 1) * rowh + 8 * scale)
+
+    -- 锚点屏幕坐标换算为面板本地坐标，弹出层悬在按钮上方，并夹紧在面板边界内
+    local pw, ph = self:GetSize()
+    local ax, ay = anchor:LocalToScreen(0, 0)
+    local px, py = self:ScreenToLocal(ax, ay)
+    px = math.Clamp(px, 0, math.max(0, pw - menu:GetWide()))
+    py = math.Clamp(py - menu:GetTall() - 4 * scale, 0, math.max(0, ph - menu:GetTall()))
+    menu:SetPos(px, py)
+
+    menu.Paint = function(me, w, h)
+        draw.RoundedBox(0, 0, 0, w, h, colNearbyBG)
+        surface.SetDrawColor(colBtnBorder.r, colBtnBorder.g, colBtnBorder.b, 210)
+        surface.DrawOutlinedRect(0, 0, w, h)
+    end
+
+    if #crafts == 0 then
+        local empty = EasyLabel(menu, "—", FONT_ROW, colTextDim)
+        empty:Dock(TOP)
+        empty:SetTall(rowh)
+        empty:SetContentAlignment(5)
+        return
+    end
+
+    -- 配方材料显示名（库存物品走 ZSInventoryItemData，武器走 weapons.Get）
+    local function MaterialName(key)
+        local iitype = GAMEMODE:GetInventoryItemType(key) ~= -1
+        local tbl = iitype and GAMEMODE.ZSInventoryItemData and GAMEMODE.ZSInventoryItemData[key] or weapons.Get(key)
+        return tbl and tbl.PrintName or key, iitype
+    end
+
+    -- 材料是否就位：库存物品 → 须拥有；武器 → 须持有
+    local function MaterialReady(key, iitype)
+        if iitype then
+            return MySelf:HasInventoryItem(key)
+        end
+        return MySelf:HasWeapon(key)
+    end
+
+    for _, craft in ipairs(crafts) do
+        local btn = vgui.Create("DButton", menu)
+        btn:SetText("")
+        btn:Dock(TOP)
+        btn:SetTall(rowh)
+        btn.Host = self
+
+        local resname = MaterialName(craft.result)
+
+        -- 当前物品在配方中的角色决定另一材料的键：作为组件时另一材料是基础件，反之亦然
+        local otherkey = craft.role == "component" and craft.base or craft.component
+        local othername, otheriitype = MaterialName(otherkey)
+
+        -- 可用性镜像服务端 TryAssembleItem 校验：
+        -- ① 另一材料就位（库存物品须拥有 / 武器须持有）
+        local baseok = MaterialReady(otherkey, otheriitype)
+        -- ② 结果为武器且非 AmmoIfHas 时，已拥有成品则服务端拒绝
+        local iitype = GAMEMODE:GetInventoryItemType(craft.result) ~= -1
+        local resultok = true
+        if not iitype then
+            local rtbl = weapons.Get(craft.result)
+            resultok = rtbl and rtbl.AmmoIfHas and true or not MySelf:HasWeapon(craft.result)
+        end
+        -- ③ 当前条目自身须就位（合成会消耗其一身）：物品 → 须拥有；武器 → 须持有
+        local compok = MaterialReady(entryname, craft.role == "component")
+
+        btn.CraftOK = baseok and resultok and compok
+
+        function btn:Paint(w, h)
+            local scale = BetterScreenScale()
+            local enabled = self.CraftOK
+            draw.RoundedBox(0, 0, 0, w, h, enabled and self:IsHovered() and colRowBGHover or colRowBG)
+            local col = enabled and colRowText or colTextDisabled
+            draw.SimpleText(resname, FONT_ROW, 8 * scale, h * 0.5, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            -- 右端具体标注：缺另一材料显示其名称，成品已拥有显示对应提示
+            if not baseok then
+                draw.SimpleText(othername, FONT_SMALL, w - 8 * scale, h * 0.5, colTextDim, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            elseif not resultok then
+                draw.SimpleText(translate.Get("pinv_craft_owned"), FONT_SMALL, w - 8 * scale, h * 0.5, colTextDim, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            end
+        end
+
+        function btn:DoClick()
+            if not self.CraftOK then
+                surface.PlaySound("buttons/button10.wav")
+                return
+            end
+
+            -- 与服务端 net.Receive(NET_MSG.TRYCRAFT) 对齐：WriteString(组件), WriteString(基础件)
+            -- 当前物品是组件 → (entryname, base)；是基础件 → (component, entryname)
+            local component = craft.role == "component" and entryname or craft.component
+            local base = craft.role == "component" and craft.base or entryname
+            net.Start(NET_MSG.TRYCRAFT)
+                net.WriteString(component)
+                net.WriteString(base)
+            net.SendToServer()
+            surface.PlaySound("ui/buttonclick.wav")
+
+            if self.Host.CraftMenu and self.Host.CraftMenu:IsValid() then
+                self.Host.CraftMenu:Remove()
+                self.Host.CraftMenu = nil
+                self.Host.CraftAnchor = nil
+            end
+        end
+    end
 end
 
 -- 收集附近人类（600 单位内，按距离升序）
@@ -1287,6 +1551,12 @@ function PANEL:ToggleNearbyPlayersMenu(anchor)
         return
     end
 
+    -- 互斥：打开附近玩家列表时收起合成弹出层
+    if self.CraftMenu and self.CraftMenu:IsValid() then
+        self.CraftMenu:Remove()
+        self.CraftMenu = nil
+    end
+
     local scale = BetterScreenScale()
     local menu = vgui.Create("Panel", self)
     self.NearbyMenu = menu
@@ -1302,7 +1572,7 @@ function PANEL:ToggleNearbyPlayersMenu(anchor)
     menu:SetPos(px + anchor:GetWide() - menu:GetWide(), py - menu:GetTall() - 4 * scale)
 
     menu.Paint = function(me, w, h)
-        draw.RoundedBox(0, 0, 0, w, h, Color(8, 8, 10, 246))
+        draw.RoundedBox(0, 0, 0, w, h, colNearbyBG)
         surface.SetDrawColor(colBtnBorder.r, colBtnBorder.g, colBtnBorder.b, 210)
         surface.DrawOutlinedRect(0, 0, w, h)
     end
@@ -1400,7 +1670,7 @@ function PANEL:AddItemRow(entry)
     row.TierSuffix = ""
 
     if entry.type == "weapon" then
-        local sweptable = weapons.Get(entry.class)
+        local sweptable = GetCachedSwept(entry.class)
         local tier = sweptable and sweptable.QualityTier or nil
         row.DisplayName = (sweptable and sweptable.PrintName) or entry.class
         row.TierSuffix = tier and ("+" .. tostring(tier)) or ""
@@ -1439,7 +1709,7 @@ function PANEL:AddItemRow(entry)
         -- 升级武器：品质色向右渐变淡染（选中反白时不叠加）
         if self.QTint and not selected then
             surface.SetDrawColor(self.QTint.r, self.QTint.g, self.QTint.b, 100)
-            surface.SetTexture(texGradH)
+            surface.SetMaterial(matGradH)
             surface.DrawTexturedRect(0, 0, w, h)
         end
         surface.SetDrawColor(colRowSep.r, colRowSep.g, colRowSep.b, colRowSep.a)
@@ -1477,6 +1747,10 @@ function PANEL:AddItemRow(entry)
 end
 
 function PANEL:BuildInventoryList()
+    -- [DEBUG-PINV-PERF] 重建计数 + 计时（仅探针开启时）
+    local probe = PerfEnabled()
+    local t0 = probe and SysTime() or nil
+
     local canvas = self.ScrollPanel:GetCanvas()
     for _, child in pairs(canvas:GetChildren()) do
         child:Remove()
@@ -1519,6 +1793,16 @@ function PANEL:BuildInventoryList()
     end
 
     canvas:InvalidateLayout(true)
+
+    -- [DEBUG-PINV-PERF] 重建耗时 + 行数
+    if probe then
+        local dt = (SysTime() - t0) * 1000
+        PerfState.rebuilds = PerfState.rebuilds + 1
+        local rows = 0
+        for _ in pairs(canvas:GetChildren()) do rows = rows + 1 end
+        if rows > PerfState.rows_max then PerfState.rows_max = rows end
+        chat.AddText(dbgColY, string.format("[DEBUG-PINV-PERF] BuildInventoryList %.2fms (%d children)", dt, rows))
+    end
 end
 
 -- ============================================================================
@@ -1543,7 +1827,7 @@ end
 -- 库存签名：物品名+数量拼接（用于 0.25s 轮询对比变化）
 function PANEL:BuildInventorySignature()
     local parts = {}
-    local inventory = GAMEMODE.ZSInventory
+    local inventory = ZSInventory.GetCounts(MySelf)
     if inventory then
         for name, count in pairs(inventory) do
             if (count or 0) > 0 and type(name) == "string" then
@@ -1557,12 +1841,24 @@ end
 
 -- 打开或强制全量刷新（OpenInventoryPanel 调用）
 function PANEL:RefreshAll()
+    -- [DEBUG-PINV-PERF] 刷新计数（仅探针开启时）
+    if PerfEnabled() then
+        PerfState.refreshes = PerfState.refreshes + 1
+        chat.AddText(dbgColV, string.format("[DEBUG-PINV-PERF] RefreshAll #%d", PerfState.refreshes))
+    end
+
     self.LastSig = self:BuildWeaponSetSignature() .. "|" .. self:BuildInventorySignature()
     self:BuildInventoryList()
 
     local wep = IsValid(MySelf) and MySelf:GetActiveWeapon() or NULL
     self.LastActiveClass = IsValid(wep) and wep:GetClass() or nil
-    if IsValid(wep) then
+
+    -- 选中保持：此前选中的是物品（非武器）且仍存在时，不重置为手持武器——
+    -- 关闭再打开仍选中该物品（数量变化经下方 UpdateItemInfo 刷新）；已消耗才回退手持武器
+    local sel = self.SelectedEntry
+    if sel and sel.type == "item" and ZSInventory.GetCounts(MySelf)[sel.name] then
+        self:UpdateItemInfo(sel)
+    elseif IsValid(wep) then
         self:UpdateItemInfo({type = "weapon", class = wep:GetClass()})
     else
         self:UpdateItemInfo(nil)
@@ -1574,6 +1870,11 @@ function PANEL:RefreshAll()
 end
 
 function PANEL:Think()
+    -- [DEBUG-PINV-PERF] Think 分段计时（仅探针开启时）
+    local t0, t1, t2, t3, t4
+    local probe = PerfEnabled()
+    if probe then t0 = SysTime() end
+
     if not self:IsVisible() then
         self.LoseKeyDeadline = nil
         return
@@ -1590,11 +1891,24 @@ function PANEL:Think()
                 self.NearbyMenu:Remove()
                 self.NearbyMenu = nil
             end
+            if self.CraftMenu and self.CraftMenu:IsValid() then
+                self.CraftMenu:Remove()
+                self.CraftMenu = nil
+                self.CraftAnchor = nil
+            end
+            -- [DEBUG-PINV-PERF] 关闭时输出汇总
+            if probe then
+                chat.AddText(dbgColC, string.format(
+                    "[DEBUG-PINV-PERF] closed | opens=%d rebuilds=%d refreshes=%d thinks=%d think_max=%.2fms sig_max=%.2fms rows_max=%d blur_last=%.2fms",
+                    PerfState.opens, PerfState.rebuilds, PerfState.refreshes, PerfState.thinks,
+                    PerfState.think_max_ms, PerfState.sig_max_ms, PerfState.rows_max, PerfState.blur_last_ms))
+            end
             return
         end
     else
         self.LoseKeyDeadline = nil
     end
+    if probe then t1 = SysTime() end
 
     local now = RealTime()
 
@@ -1607,9 +1921,18 @@ function PANEL:Think()
             self:UpdateRemantlerButtons()
         end
     end
+    if probe then t2 = SysTime() end
 
     -- 0.25s 对比手持武器与库存签名，变化时重建左栏并联动右栏
-    if now < (self.NextListCheck or 0) then return end
+    if now < (self.NextListCheck or 0) then
+        -- [DEBUG-PINV-PERF] 节流跳过帧也计入 think 峰值
+        if probe then
+            PerfState.thinks = PerfState.thinks + 1
+            local dt = (SysTime() - t0) * 1000
+            if dt > PerfState.think_max_ms then PerfState.think_max_ms = dt end
+        end
+        return
+    end
     self.NextListCheck = now + LIST_REFRESH_TIME
 
     local activeclass = ""
@@ -1620,21 +1943,42 @@ function PANEL:Think()
 
     -- 列表仅在武器集/库存变化时重建（切枪不重建，左栏字体型 killicon 不闪）
     local sig = self:BuildWeaponSetSignature() .. "|" .. self:BuildInventorySignature()
+    if probe then
+        t3 = SysTime()
+        local sigdt = (t3 - t2) * 1000
+        if sigdt > PerfState.sig_max_ms then PerfState.sig_max_ms = sigdt end
+    end
     if sig ~= self.LastSig then
         self.LastSig = sig
         self:BuildInventoryList()
     end
+    if probe then t4 = SysTime() end
 
     local entry = self.SelectedEntry
     if entry and entry.type == "item" then
-        -- 物品选中：仅在被消耗完时取消，否则保持
-        if not (GAMEMODE.ZSInventory and GAMEMODE.ZSInventory[entry.name]) then
+        -- 物品选中：被消耗完时取消；期间手持武器变化 → 跟随切到新手持（切枪优先于物品保持）
+        if not ZSInventory.GetCounts(MySelf)[entry.name] then
             self:UpdateItemInfo(nil)
+        elseif activeclass ~= (self.LastActiveClass or "") then
+            self.LastActiveClass = activeclass
+            self:UpdateItemInfo(activeclass ~= "" and {type = "weapon", class = activeclass} or nil)
         end
     elseif activeclass ~= (self.LastActiveClass or "") then
         -- 武器选中跟随手持（升级/换轨后类名变化自然吸附新武器；类名没变不重刷）
         self.LastActiveClass = activeclass
         self:UpdateItemInfo(activeclass ~= "" and {type = "weapon", class = activeclass} or nil)
+    end
+
+    -- [DEBUG-PINV-PERF] 帧级峰值：>4ms 发单行警告并计入汇总
+    if probe then
+        PerfState.thinks = PerfState.thinks + 1
+        local dt = (SysTime() - t0) * 1000
+        if dt > PerfState.think_max_ms then PerfState.think_max_ms = dt end
+        if dt > 4 then
+            chat.AddText(dbgColR, string.format(
+                "[DEBUG-PINV-PERF] SLOW think %.2fms (sig %.2fms, rebuild %.2fms)",
+                dt, (t3 - t2) * 1000, t4 and (t4 - t3) * 1000 or 0))
+        end
     end
 end
 
@@ -1651,6 +1995,11 @@ vgui.Register("ZSInventoryPanel", PANEL, "Panel")
 -- 次序照 dsidemenu.lua OpenMenu：显示 → MakePopup → 防抖时间戳 → 刷新 → 鼠标居中
 -- 注意：文件顶层定义须用 GM（加载期别名），加载后引擎令 GAMEMODE=GM，运行期即可用 self 调用
 function GM:OpenInventoryPanel()
+    -- [DEBUG-PINV-PERF] 打开计数（仅探针开启时；统计表在 cvars 回调里惰性创建）
+    if PerfEnabled() then
+        PerfState.opens = PerfState.opens + 1
+        chat.AddText(dbgColG, string.format("[DEBUG-PINV-PERF] panel open #%d (pinv_perf 1=探针开)", PerfState.opens))
+    end
     local panel = self.InventoryPanel
     if not (panel and panel:IsValid()) then
         panel = vgui.Create("ZSInventoryPanel")
@@ -1662,6 +2011,7 @@ function GM:OpenInventoryPanel()
     -- 不吞移动键：ALT 通常按住移动时开启
     panel:SetKeyboardInputEnabled(false)
     panel.StartChecking = RealTime() + 0.1
+
     panel:RefreshAll()
 
     -- 首帧布局完成后：鼠标居中 + 二次刷新（修正首次打开时按 0 宽度计算的变体/动作按钮尺寸）
@@ -1688,16 +2038,35 @@ net.Receive(NET_MSG.REMANTLECONF, function()
     panel.LastSig = nil
 end)
 
--- 每帧在场景渲染完成后（VGUI 绘制之前）更新毛玻璃 RT：
--- 拷屏 + 高斯模糊都放这里，Paint 内只做纹理采样绘制
+-- 每帧在场景渲染完成后（VGUI 绘制之前）更新毛玻璃 RT：拷屏 + 高斯模糊，
+-- Paint 内只做纹理采样绘制（面板可见期间每帧执行，背景实时跟随）
 hook.Add("PostRender", "PINV_UpdateBlurRT", function()
     local panel = GAMEMODE.InventoryPanel
     if not (panel and panel:IsValid() and panel:IsVisible()) then return end
 
+    -- [DEBUG-PINV-PERF] 计时仅探针开启时进行（拷屏+模糊本体始终执行）
+    local probe = PerfEnabled()
+    local t0 = probe and SysTime() or nil
+
     render.CopyRenderTargetToTexture(blurRT)
     render.BlurRenderTarget(blurRT, 2, 2, 1)
+
+    if probe then
+        local dt = (SysTime() - t0) * 1000
+        PerfState.blur_last_ms = dt
+        PerfState.blur_count = (PerfState.blur_count or 0) + 1
+        if dt > 2 and (PerfState.blur_count % 20 == 1) then
+            chat.AddText(dbgColY, string.format(
+                "[DEBUG-PINV-PERF] blur copy #%d: %.2fms (>2ms, 1/20 采样输出)", PerfState.blur_count, dt))
+        end
+    end
 end)
 
+-- ============================================================================
+-- [区域] 交互与状态同步
+-- [位置] PANEL:Think / net.Receive(NET_MSG.REMANTLECONF)
+-- [作用] ALT 松开 0.1s 防抖关闭、0.25s 手持与库存变化刷新、0.5s NearRemantler 轮询、重铸回包刷新右栏
+-- [常改] 轮询间隔、防抖时长、刷新触发条件
 -- ============================================================================
 -- 翻译键清单（需在 languages/ 注册）：
 --   pinv_title pinv_iteminfo pinv_remantler pinv_back
@@ -1705,6 +2074,7 @@ end)
 --   pinv_variants pinv_variant_standard pinv_stats pinv_description
 --   pinv_upgrade pinv_max_quality pinv_drop pinv_emptyclip pinv_give pinv_dismantle
 --   pinv_sort_trinkets pinv_nopickupprops pinv_buyscrap pinv_need_remantler
+--   pinv_craft pinv_craft_owned
 -- 集成注册行（留给集成代理）：
 --   AddCSLuaFile("gamemode/vgui/pinventory.lua")
 --   include("gamemode/vgui/pinventory.lua")

@@ -1,2 +1,35 @@
 There are a plethora of new convars. You can use these after the +map declaration in your srcds.exe line or just put them in the console.
 For an updated list of convars and what they do, type "find zs_" in the console.
+
+================================================================================
+调试菜单 / Debug Menu  (内置整合调试界面)
+================================================================================
+聊天框输入   !debugmenu   （或 /debugmenu、!debug、/debug）即可打开调试菜单。
+菜单把本 gamemode 里散落的调试开关集中到一处，可直接开关并阅读每项的中文描述；
+服务端调试项由客户端发包请求改写，服务端会按白名单与权限重新校验。
+
+访问权限由 zs_debugmenu_access 控制：
+  0 = 仅管理员（默认）      1 = 所有人      2 = 仅超级管理员
+服务器控制台可用 zs_debugmenu_access_set <0|1|2> 直接调整。
+
+菜单内涉及的调试 ConVar（等价的控制台写法）：
+  developer              引擎开发者模式，debugoverlay 画线类调试必须为 1
+  zs_tpik_debug          TPIK 手臂 IK 调试线（需 developer 1）
+  zs_pclassdebug         职业选择界面诊断输出
+  zs_pclass_3d           职业选择 3D 模型预览
+  zs_killnotice_debug    击杀播报调试输出
+  zs_namecard_debug      名片系统调试输出（服务端）
+  pinv_perf              背包面板性能探针
+  zs_devreload           vgui 热重载，开发用（服务端）
+
+菜单内可一键执行的诊断命令：
+  printdxinfo / zs_tpik_status
+  zs_namecard_check / zs_reload_fonts / zs_debug_dump
+  zs_profiler_viz（服务端，超管）/ zs_shitmap_check（服务端）
+
+控制台命令：
+  zs_debugmenu           直接打开调试菜单
+  zs_debug_dump          把全部调试项及当前取值打印到控制台（便于反馈问题）
+
+调试项总表位于 gamemode/sh_debugregistry.lua；新增调试开关只需在那里加一条，
+调试菜单与 zs_debug_dump 会自动收录，无需改动界面代码。

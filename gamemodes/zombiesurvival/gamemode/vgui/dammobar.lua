@@ -80,7 +80,7 @@ local THEME_COLORS = {
 }
 
 -- 向下渐变贴图（图标框下方主题色→透明）
-local texGradientDown = surface.GetTextureID("gui/gradient_down")
+local matGradientDown = Material("gui/gradient_down")
 
 -- 公共颜色（深色风格：槽底近黑、栏底加深，对齐靶子图）
 local colBarBG = Color(8, 8, 10, 238)			-- 横栏底色
@@ -104,8 +104,15 @@ local AmmoCountFontReady = false
 local function EnsureAmmoCountFont()
 	if AmmoCountFontReady then return end
 	AmmoCountFontReady = true
-	surface.CreateFont(FONT_COUNT, {font = "Harmony OS Sans SC", size = math.ceil(17 * BetterScreenScale()), weight = 650, extended = true, antialias = true})
+	-- 族名 "HarmonyOS Sans SC"（无空格）；带空格的写法会回退 Tahoma（无 CJK 字形）
+	surface.CreateFont(FONT_COUNT, {font = "HarmonyOS Sans SC", size = math.ceil(17 * BetterScreenScale()), weight = 650, extended = true, antialias = true})
 end
+
+-- 改分辨率后字号要跟着 BetterScreenScale 重算（cl_init 的通用 hook 不认识本文件的懒字体）
+hook.Add("OnScreenSizeChanged", "ZSAmmoBar_Fonts", function()
+	AmmoCountFontReady = false
+	EnsureAmmoCountFont()
+end)
 
 -- 获取给予目标索引：优先用面板「选择附近人类」选中的队友（SelectedGiveTarget），
 -- 其次 ALT 按下时面对的锁定目标（HumanMenuLockOn），都没有则 0（服务端面前检测）
@@ -185,7 +192,7 @@ function SLOT:Paint()
 
 	-- 向下渐变底：图标框下方画主题色→透明；有货时加浓更明显，无弹药时保留淡渐变
 	local gradalpha = hasammo and 200 or 45
-	surface.SetTexture(texGradientDown)
+	surface.SetMaterial(matGradientDown)
 	surface.SetDrawColor(theme.r, theme.g, theme.b, gradalpha)
 	surface.DrawTexturedRect(icon.x, icon.y + icon.h, icon.w, self:GetTall() - (icon.y + icon.h))
 

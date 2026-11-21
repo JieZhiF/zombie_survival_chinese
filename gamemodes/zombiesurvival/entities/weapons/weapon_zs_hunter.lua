@@ -48,15 +48,10 @@ SWEP.HoldType = "ar2"
 
 -- 第一人称/世界模型（AWP 狙击枪）
 SWEP.ViewModel = "models/weapons/cstrike/c_snip_awp.mdl"
-SWEP.VElements = {
-	["pip_lens"] = { type = "Quad", bone = "v_weapon.awm_parent", rel = "", pos = Vector(0.0285, -6.51, 1.72), angle = Angle(0, 0, 0), size = 0.05, pip_aspect = 1.1,pip_chamfer = { tl = 0.000, tr = 0.000, br = 0.000, bl = 0.000 }, draw_func = nil}
-}
 
+-- ==== 瞄准镜配置（重构：基座统一实现） ====
 SWEP.Scoped = true
-SWEP.PIPScope = true
--- Unity Quad 方案：VElements 里的 pip_lens 面片开镜时显示 RT 放大画面（draw_func 基座自动注入）
-SWEP.ScopeLensElement = "pip_lens"
-SWEP.ScopeMagnification = 2 
+SWEP.IronsightsMultiplier = 0.5 --【经典狙击合法例外 · 原版遮罩手感】完全瞄准时的主视角 FOV 倍率（原版 2× 深缩放）；仅限 Scoped 狙击镜武器保留（AGENTS.md ADS / 狙击镜 节）
 SWEP.WorldModel = "models/weapons/w_snip_awp.mdl"
 -- 使用 C 模型手部
 SWEP.UseHands = true
@@ -85,12 +80,14 @@ SWEP.ReloadGesture = ACT_HL2MP_GESTURE_RELOAD_SHOTGUN
 SWEP.ConeMax = 2
 SWEP.ConeMin = 0
 
--- [机瞄配置 · ARC9 形式] Pos/Ang=开镜贴瞄偏移
+-- [机瞄配置 · ARC9 形式] Pos/Ang=开镜贴瞄偏移，Magnification=开镜主视角变焦倍率
+--（FOV÷值；Scoped 武器由 IronsightsMultiplier 决定经典深缩放），
+-- ViewModelFOV=开镜时视模型 FOV 平滑过渡目标
 SWEP.IronSights = {
 	Pos = Vector(-7.435, -8.89, 2.326),
 	Ang = Angle(0, 0, 0),
-	Magnification = 1.15,	
-	ViemModelFOV = 60,
+	Magnification = 1.15,
+	ViewModelFOV = 60,
 }
 
 -- 持有时的移动速度（较慢）
@@ -102,6 +99,81 @@ SWEP.Tier = 3
 SWEP.AimDownSightsTime = 0.47
 -- 弹道曳光弹类型（大型狙击曳光）
 SWEP.TracerName = "tracer_sniper_big"
+
+-- ============================================================================
+-- [ARC9 移植配置 · hunter 为栓动狙击标杆]
+-- 双轨后坐力：实际轨（弹道）+ 视觉轨（镜头/枪模弹簧），语义同 akbar 复制区注释；
+-- 狙击定位差异：CamRecoilADSMult 收敛到 1（开镜打枪镜头不乱跳，画面稳定优先），
+-- 枪模弹簧仅保留轻微抽动——PVP 狙击的开火观感集中在枪口与后坐位移
+-- ============================================================================
+
+-- [动画框架接入] 单发栓动狙击：无专用 fire 序列，走扩展 Activity
+SWEP.Animations = {
+	fire = { Activity = ACT_VM_PRIMARYATTACK },
+}
+-- 完全开镜不播关键帧，纯弹簧承担开火表现（狙击镜内开火抖动最小的形态）
+SWEP.CustomSightsAttackAnim = true
+SWEP.SubtleVisualRecoil = false -- 微抖层关闭：开镜后的深 FOV 缩放会把微抖放大到刺眼
+
+-- [实际轨 · 弹道] 单发重狙击：首发重踢、无连射热度堆积
+SWEP.Recoil_Enabled = true
+SWEP.RecoilUp = 2.4          -- 单发垂直踢枪（度），AWP 量级
+SWEP.RecoilSide = 0.4        -- 单发水平踢枪（度）
+SWEP.RecoilRandomUp = 0.3
+SWEP.RecoilRandomSide = 0.5
+SWEP.RecoilAutoControl = 1.4 -- 单发武器回正要快，快速补枪准星归位
+SWEP.RecoilAutoControlTime = 0.2
+SWEP.RecoilPerShot = 2       -- 单发热度即高（首发热度倍率仅作用于第 1 发）
+SWEP.RecoilMax = 3
+SWEP.RecoilModifierCap = 1.1
+SWEP.RecoilMaxTotalUp = 6    -- 单发上限即总上限
+SWEP.RecoilFirstShotMult = 1.0
+SWEP.RecoilPatternDrift = 0.4
+SWEP.RecoilAccumScale = 1
+SWEP.RecoilRiseSpeed = 25
+SWEP.RecoilTimeStep = 0.02
+
+-- [视觉轨 · 镜头] 单发清晰一击：FOV 冲击为主，角度弹跳收敛
+SWEP.CamRecoilUp = 0.12
+SWEP.CamRecoilSide = 0.04
+SWEP.CamRecoilRoll = 0.05
+SWEP.CamRecoilFOV = 2.2
+SWEP.CamRecoilFOVStiffness = 200
+SWEP.CamRecoilFOVDamping = 12
+SWEP.CamRecoilADSMult = 1.0  -- 开镜打枪镜头稳定（只作用于主视角，不牵动枪模）
+
+-- [视觉轨 · 枪模弹簧] 轻微抽动 + 后坐位移（作者量纲：填入值 = 内部 ×10）
+SWEP.UseVisualRecoil = true
+SWEP.VisualRecoilPunch = 1.2 -- 沿视轴短促抽动
+SWEP.VisualRecoilBack = 2.2  -- 朝射手后坐位移
+SWEP.VisualRecoilBackRandom = 0.3
+SWEP.VisualRecoilUp = 0      -- 垂直不抬（栓动狙击上跳交给镜头层）
+SWEP.VisualRecoilRoll = 0
+SWEP.VisualRecoilStiffness = 200
+SWEP.VisualRecoilDamping = 20
+SWEP.VisualRecoilCenter = Vector(0, 0, 0)
+SWEP.VisualRecoilYawFollow = 0
+
+-- [状态倍率] 站立/移动/空中（狙击武器移动惩罚感）
+SWEP.RecoilMultSights = 0.5
+SWEP.RecoilMultCrouch = 0.75
+SWEP.RecoilMultMidAir = 2.0
+SWEP.RecoilMultMove = 1.3
+
+-- [摇摆 · ARC9 DarsuBob / 鼠标惯性] 狙击枪重、摆动慢（参考 cl_sway.lua 头部调法）
+SWEP.MouseSway = true
+SWEP.MouseSwayMult = 0.7     -- 长枪管惯性更大、响应更钝
+SWEP.BobWalkMult = 0.7
+SWEP.BobSprintMult = 0.6
+-- SWEP.BobSettingsMove = {0.7, 0.3, 0.9, 0.65, 1.8, 0.8} -- 逐枪微调位（默认 ARC9 标准值）
+
+-- [TPIK · 第三人称] 默认 bonemerge 镜像路径开箱即用，无需声明；
+-- 仅当第三人称持枪观感需要手工校准时才解除下行注释改走手动锚定（见 cl_tpik.lua 头）
+-- SWEP.WorldModelOffset = {
+-- 	Pos = Vector(-5.5, 3, -6), Ang = Angle(0, 0, 180),
+-- 	TPIKPos = Vector(-8, 2, -5), TPIKAng = Angle(-12, 0, 180),
+-- 	TPIKPosSightOffset = Vector(-1, 3, -2),
+-- }
 
 -- 武器修饰符：换弹速度+0.1
 GAMEMODE:AttachWeaponModifier(SWEP, WEAPON_MODIFIER_RELOAD_SPEED, 0.1)
@@ -138,7 +210,7 @@ GAMEMODE:AddNewRemantleBranch(SWEP, 1, ""..translate.Get("weapon_zs_hunter_r1"),
 end)
 
 -- ==== IsScoped - 判断是否处于开镜瞄准状态 ====
--- [重构] IsScoped 已收敛进 weapon_zs_base/sh_scope.lua；本武器 PIP 配置见下方
+-- [重构] IsScoped 已收敛进 weapon_zs_base/sh_scope.lua；本武器瞄准镜配置见文件上方
 
 -- ==== SendWeaponAnimation - 发送武器开火动画 ====
 function SWEP:SendWeaponAnimation()
@@ -155,29 +227,21 @@ function SWEP:SendWeaponAnimation()
 		vm:SetPlaybackRate(0.5 * speed)
 	end
 
-	-- 设置换弹完成时间（2.5秒除以速度倍率）
-	self:SetReloadFinish(CurTime() + 2.5 / speed)
+	-- 栓动完成时间与换弹计时同源（ReloadTime 声明，GetReloadDuration 统一解析）
+	self:SetReloadFinish(CurTime() + self:GetReloadDuration() / speed)
 end
 
--- ==== MockReload - 模拟换弹（不实际换弹，仅设置换弹完成时间） ====
-function SWEP:MockReload()
-	local speed = self.ReloadSpeed * self:GetReloadSpeedMultiplier()
-	self:SetReloadFinish(CurTime() + 2.5 / speed)
-end
+-- ============================================================================
+-- [pipeline 声明 · sh_pipeline.lua 契约] 栓动狙击的换弹/每帧行为：
+-- 模拟换弹（mock）只推进计时与完成装填，不播换弹动画/音效、不动后坐力状态；
+-- 旧版 MockReload/Reload/Think 三个覆写已收敛为下方声明（行为逐项一致）。
+-- ============================================================================
+SWEP.ReloadStyle = "mock"
+SWEP.ReloadTime = 2.5 -- 换弹计时基准（秒，乘速前）：模拟换弹与拉栓共用
 
--- ==== Reload - 换弹 ====
-function SWEP:Reload()
-	local owner = self:GetOwner()
-	-- 搬运物体时禁止换弹
-	if owner:IsHolding() then return end
-
-	-- 换弹时关闭机瞄
-	if self:GetIronsights() then
-		self:SetIronsights(false)
-	end
-
-	-- 可以换弹时执行模拟换弹
-	if self:CanReload() then
+-- [每帧附加行为] 弹匣和备弹都耗尽时触发模拟换弹（播放空弹换弹动画）
+SWEP.PerFrame = function(self)
+	if self:Clip1() <= 0 and self:GetPrimaryAmmoCount() <= 0 then
 		self:MockReload()
 	end
 end
@@ -195,16 +259,7 @@ function SWEP:Deploy()
 	return true
 end
 
--- ==== Think - 每帧检查弹药状态 ====
-function SWEP:Think()
-	-- 调用基类 Think 逻辑
-	self.BaseClass.Think(self)
-
-	-- 弹匣和备弹都耗尽时触发模拟换弹（播放空弹换弹动画）
-	if self:Clip1() <= 0 and self:GetPrimaryAmmoCount() <= 0 then
-		self:MockReload()
-	end
-end
+-- （每帧弹药检查已迁至上方 SWEP.PerFrame 声明，Think 链由基座统一驱动）
 
 -- ==== BulletCallback - 子弹命中回调（绘制命中特效） ====
 function SWEP.BulletCallback(attacker, tr, dmginfo)
@@ -214,8 +269,3 @@ function SWEP.BulletCallback(attacker, tr, dmginfo)
 		effectdata:SetNormal(tr.HitNormal)
 	util.Effect("hit_hunter", effectdata)
 end
-
--- ==== 瞄准镜配置（重构：基座统一实现，见 weapon_zs_base/sh_scope.lua） ====
-SWEP.Scoped = true
-SWEP.PIPScope = true
-SWEP.ScopeMagnification = 4

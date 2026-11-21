@@ -59,12 +59,14 @@ end
 -- PerformLayout - 布局标题栏控件
 -- ============================================================================
 function PANEL:PerformLayout()
+	local scale = BetterScreenScale()
+
 	self.m_TeamNameLabel:Center()
 
-	self.m_TeamCountLabel:AlignRight(16)
+	self.m_TeamCountLabel:AlignRight(16 * scale)
 	self.m_TeamCountLabel:CenterVertical()
 
-	self.m_Icon:AlignLeft(2)
+	self.m_Icon:AlignLeft(2 * scale)
 	self.m_Icon:CenterVertical()
 end
 

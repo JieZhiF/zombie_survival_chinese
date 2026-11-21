@@ -51,6 +51,12 @@ function SWEP:Think()
 	-- [双轨分离] 后坐力 Think 提升为共享域：热度消散/连射计数/弹道偏移衰减
 	-- 需要服务端与客户端预测保持一致；镜头平滑等纯表现逻辑在函数内部按 realm 分支
 	self:ThinkRecoil()
+
+	-- [pipeline · 每帧附加行为] PerFrame 声明统一在链尾调用（sh_pipeline.lua 契约），
+	-- 武器不再直接覆写 Think 重演链路（也避免漏调基类打断机瞄同步/换弹完成/待机）
+	if self.PerFrame then
+		self:PerFrame()
+	end
 end
 
 -- ==== ThinkRecoil - 热度消散、连射计数重置、[实际轨]弹道偏移指数衰减与镜头平滑回正 ====

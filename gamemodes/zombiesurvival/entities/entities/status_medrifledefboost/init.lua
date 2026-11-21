@@ -40,7 +40,7 @@ function ENT:EntityTakeDamage(ent, dmginfo)
 
 		-- 施放者仍存活且为真人人类时，累计其防御伤害并发放积分
 		if self.Applier and self.Applier:IsValidLivingHuman() then
-			self.Applier.DefenceDamage = (applier.DefenceDamage or 0) + dmgfraction
+			self.Applier.DefenceDamage = (self.Applier.DefenceDamage or 0) + dmgfraction
 			self.Applier:AddPoints(points)
 		end
 	end

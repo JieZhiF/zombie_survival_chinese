@@ -452,15 +452,10 @@ function SWEP:CalcViewModelView(vm, oldpos, oldang, pos, ang)
     -- [视模型渲染] 引擎原生路径（自定义投影管线已按需求移除；
     -- 开镜视模型 FOV 走 SWEP.ViewModelFOV 动态写回，见上方第 2 步）
 
-    -- 9. [开镜枪模处理] 经典模式复刻旧版"完全开镜隐藏枪模"行为（远移出视野）；
-    --    PIP 生效时保持 ARC9 式贴瞄姿态，镜内画面走镜片子材质，无需藏枪
+    -- 9. [开镜枪模处理] 复刻旧版"完全开镜隐藏枪模"行为（远移出视野）：
+    --    镜内画面由 HUD 层遮罩呈现，枪模留在视野内会挡住镜面
     if self.Scoped and self.IsScoped and self:IsScoped() then
-        local use_pip = self.WantsPIPScope and self:WantsPIPScope()
-            and self.IsPIPActive and self:IsPIPActive()
-
-        if not use_pip then
-            pos = pos + ang:Up() * 256
-        end
+        pos = pos + ang:Up() * 256
     end
 
     return pos, ang

@@ -33,6 +33,22 @@ CLASS.Points = CLASS.Health/GM.HumanoidZombiePointRatio
 -- 绑定的武器
 CLASS.SWEP = "weapon_zs_elderghoul"
 
+-- [攻击档案 · 唯一声明处] 近战伤害/攻速/吼叫等攻击数据（工单 22）：
+-- 配套爪武器 weapon_zs_elderghoul 是解析本档案的薄 adapter（ZSZombieAttack）。
+-- damage_vs_props 显式声明：道具伤害固定 22（旧武器 MeleeHit 覆写语义）
+CLASS.Attack = {
+	damage = 22,
+	damage_vs_props = 22,
+	force_scale = 0.5,
+	slow_down_scale = 0.25,
+	delay = 1.2,
+	sounds = {
+		alert = { "npc/fast_zombie/fz_alert_close1.wav", 75, 70, 80 },
+		idle = { "npc/fast_zombie/fz_alert_close1.wav", 75, 70, 80 },
+		attack = { "npc/fast_zombie/leap1.wav", 74, 110, 130 },
+	},
+}
+
 -- 创建毒肉块投射物（被攻击时溅射）
 local function CreateFlesh(pl, damage, damagepos, damagedir)
 	damage = math.min(damage, 100)

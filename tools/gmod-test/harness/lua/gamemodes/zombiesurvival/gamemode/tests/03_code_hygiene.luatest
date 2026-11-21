@@ -1,0 +1,314 @@
+-- ============================================================================
+-- 03_code_hygiene.lua — 源码卫生：本仓库自己定的反模式禁令
+-- ============================================================================
+-- AGENTS.md 的 ANTI-PATTERNS 里明确禁止：
+--   * GMod-only 运算符  !  !=  &&  ||
+--   * C 风格注释        //  /* */
+--   * continue 关键字
+--   * 延迟回调里引用全局 GM（这条需要跑起来才能测，见 04_smoke.lua）
+--
+-- 这些在 LuaJIT 里是**合法语法**，所以 luajit -bl 抓不到，必须靠源码扫描。
+-- 本套件只给"报告"，不作为硬失败卡住 CI：因为历史遗留文件是已知的、
+-- 且 AGENTS.md 说「不要擅自修」。用环境变量式的白名单控制严重性。
+--
+-- [实现要点] 不能裸扫字符串，否则注释里的 `&&` 会误报。所以先做一遍
+-- 词法剥离：把注释与字符串替换成等长空白，再在"纯代码"上匹配。
+-- ============================================================================
+
+if not SERVER then return end
+if not ZS_TEST then return end
+
+local FolderName = (GAMEMODE and GAMEMODE.FolderName) or "zombiesurvival"
+local PREFIX = "gamemodes/" .. FolderName
+
+if not file.Exists(PREFIX .. "/gamemode/init.lua", "LUA") then
+	PREFIX = FolderName
+end
+
+-- ============================================================================
+-- StripNonCode(src) — 把注释与字符串常量替换为空格（保留换行以便定位行号）
+--   支持：-- 行注释、--[[ ]] / --[==[ ]==] 块注释、'..' ".." 字符串、
+--         [[ ]] / [==[ ]==] 长字符串
+-- ============================================================================
+local function StripNonCode(src)
+	local out = {}
+	local i, n = 1, #src
+
+	local function push(ch)
+		out[#out + 1] = ch
+	end
+
+	while i <= n do
+		local c = src:sub(i, i)
+		local c2 = src:sub(i + 1, i + 1)
+
+		-- 长括号 [=*[ ... ]=*]
+		local function TryLong(offset)
+			local eq = src:match("^%[(=*)%[", offset)
+			if not eq then return nil end
+			local closePat = "%]" .. eq .. "%]"
+			local s = offset + 2 + #eq
+			local e = src:find(closePat, s, true)
+			local stop
+			if e then
+				stop = e + #closePat - 1
+			else
+				stop = n
+			end
+			return stop
+		end
+
+		if c == "-" and c2 == "-" then
+			local afterDash = i + 2
+			local longEnd = src:match("^%[(=*)%[", afterDash) and TryLong(afterDash)
+			if longEnd then
+				-- 块注释
+				for k = i, longEnd do
+					push(src:sub(k, k) == "\n" and "\n" or " ")
+				end
+				i = longEnd + 1
+			else
+				-- 行注释
+				local e = src:find("\n", i, true)
+				local stop = e and (e - 1) or n
+				for k = i, stop do push(" ") end
+				i = stop + 1
+			end
+		elseif c == "[" then
+			local longEnd = TryLong(i)
+			if longEnd then
+				for k = i, longEnd do
+					push(src:sub(k, k) == "\n" and "\n" or " ")
+				end
+				i = longEnd + 1
+			else
+				push(c)
+				i = i + 1
+			end
+		elseif c == '"' or c == "'" then
+			local quote = c
+			push(" ")
+			i = i + 1
+			while i <= n do
+				local d = src:sub(i, i)
+				if d == "\\" then
+					push(" "); push(" ")
+					i = i + 2
+				elseif d == quote then
+					push(" ")
+					i = i + 1
+					break
+				else
+					push(d == "\n" and "\n" or " ")
+					i = i + 1
+				end
+			end
+		else
+			push(c)
+			i = i + 1
+		end
+	end
+
+	return table.concat(out)
+end
+
+-- 暴露给测试用例复用（也便于自检）
+ZS_TEST.StripNonCode = StripNonCode
+
+-- ============================================================================
+-- ScanFile(relPath, pattern) — 在剥离后的代码上匹配，返回命中行号列表
+-- ============================================================================
+local function ScanFile(relPath, pattern)
+	local full = PREFIX .. "/gamemode/" .. relPath
+	local content = file.Read(full, "LUA")
+	if not content then return nil, "读不到 " .. full end
+
+	local code = StripNonCode(content)
+	local hits = {}
+	local line = 1
+	local pos = 1
+
+	while true do
+		local s, e = code:find(pattern, pos)
+		if not s then break end
+
+		-- 数 [pos, s) 之间的换行
+		local chunk = code:sub(pos, s - 1)
+		local _, nl = chunk:gsub("\n", "")
+		line = line + nl
+
+		hits[#hits + 1] = line
+		pos = e + 1
+	end
+
+	return hits
+end
+
+-- ============================================================================
+-- 被测文件集
+-- ============================================================================
+local SCAN_TARGETS = {
+	"cl_init.lua",
+	"init.lua",
+	"shared.lua",
+	"sh_debugregistry.lua",
+	"cl_debugmenu.lua",
+	"sv_debugmenu.lua",
+	"vgui/pdebugmenu.lua",
+	"loader.lua",
+	"net_messages.lua",
+}
+
+-- 本次会话新增/改动的文件 —— 这几个必须是干净的
+local STRICT_TARGETS = {
+	"sh_debugregistry.lua",
+	"cl_debugmenu.lua",
+	"sv_debugmenu.lua",
+	"vgui/pdebugmenu.lua",
+}
+
+-- ============================================================================
+-- 测试 1：本次新增的调试菜单四件套不得含被禁运算符
+-- ============================================================================
+ZS_TEST.register("hygiene/新增调试菜单文件无 && || != / continue", function()
+	local problems = {}
+
+	for _, rel in ipairs(STRICT_TARGETS) do
+		for _, chk in ipairs({ { "&&", "&&" }, { "||", "%|%|" }, { "continue", "%f[%a]continue%f[%A]" } }) do
+			local hits, err = ScanFile(rel, chk[2])
+			if err then
+				problems[#problems + 1] = err
+			elseif #hits > 0 then
+				problems[#problems + 1] = string.format("%s: %s @ 行 %s",
+					rel, chk[1], table.concat(hits, ",", 1, math.min(#hits, 5)))
+			end
+		end
+
+		-- `!=` 需要避开 `~=` / `==`，用「前面不是 ~ 或 = 或 < 或 > 的 !=」
+		local hits, err = ScanFile(rel, "[^~=<>!]!=")
+		if err then
+			problems[#problems + 1] = err
+		elseif #hits > 0 then
+			problems[#problems + 1] = string.format("%s: != @ 行 %s",
+				rel, table.concat(hits, ",", 1, math.min(#hits, 5)))
+		end
+	end
+
+	if #problems > 0 then
+		return false, table.concat(problems, " | ")
+	end
+
+	return true, string.format("%d 个新文件干净", #STRICT_TARGETS)
+end)
+
+-- ============================================================================
+-- 测试 2：核心文件也不得有被禁运算符（宽松：只报告，不算硬失败）
+--   注意 AGENTS.md 说历史遗留文件是 KNOWN，不能擅自修 → 这里允许存在，
+--   但把数量报出来，方便判断是不是新引入的（理想值 0）。
+-- ============================================================================
+ZS_TEST.register("hygiene/核心文件被禁运算符统计（信息性）", function()
+	local found = {}
+
+	for _, rel in ipairs(SCAN_TARGETS) do
+		local hits = ScanFile(rel, "&&")
+		if hits and #hits > 0 then found[#found + 1] = rel .. "(&&×" .. #hits .. ")" end
+
+		hits = ScanFile(rel, "%|%|")
+		if hits and #hits > 0 then found[#found + 1] = rel .. "(||×" .. #hits .. ")" end
+
+		hits = ScanFile(rel, "[^~=<>!]!=")
+		if hits and #hits > 0 then found[#found + 1] = rel .. "(!=×" .. #hits .. ")" end
+
+		hits = ScanFile(rel, "%f[%a]continue%f[%A]")
+		if hits and #hits > 0 then found[#found + 1] = rel .. "(continue×" .. #hits .. ")" end
+	end
+
+	-- 全部干净才是真正的期望；有命中就报告出来（但不切退出码，因为历史遗留）
+	return true, (#found == 0) and "全部干净" or ("命中: " .. table.concat(found, ", "))
+end)
+
+-- ============================================================================
+-- 测试 3：C 风格注释
+-- ============================================================================
+ZS_TEST.register("hygiene/新增调试菜单文件无 C 风格注释", function()
+	local problems = {}
+
+	for _, rel in ipairs(STRICT_TARGETS) do
+		-- 剥离之后 `//` 只可能来自真正的代码或字符串；正常 Lua 里不会出现
+		local hits, err = ScanFile(rel, "//")
+		if err then
+			problems[#problems + 1] = err
+		elseif #hits > 0 then
+			problems[#problems + 1] = string.format("%s: // @ 行 %s",
+				rel, table.concat(hits, ",", 1, math.min(#hits, 5)))
+		end
+
+		hits, err = ScanFile(rel, "/%*")
+		if err then
+			problems[#problems + 1] = err
+		elseif #hits > 0 then
+			problems[#problems + 1] = string.format("%s: /* @ 行 %s",
+				rel, table.concat(hits, ",", 1, math.min(#hits, 5)))
+		end
+	end
+
+	if #problems > 0 then return false, table.concat(problems, " | ") end
+	return true
+end)
+
+-- ============================================================================
+-- 测试 4：Antipattern #1 —— 延迟上下文里引用全局 GM
+--   真正能暴露它的是运行时报错，但静态扫描能提前抓到明显的写法。
+--   规则：在 hook.Add / timer.Simple / net.Receive / concommand.Add 的回调体里
+--         出现裸 `GM.` 或 `GM:`（`GAMEMODE` 不算，`local GM` 捕获不算）。
+--   这里做保守检测：同一行同时出现回调注册与 GM 引用，或 GM 出现在 local 捕获之后。
+-- ============================================================================
+ZS_TEST.register("hygiene/延迟回调里的裸 GM 引用（信息性）", function()
+	local suspects = {}
+
+	for _, rel in ipairs(STRICT_TARGETS) do
+		local content = file.Read(PREFIX .. "/gamemode/" .. rel, "LUA")
+		if not content then
+			suspects[#suspects + 1] = "读不到 " .. rel
+		else
+			local code = StripNonCode(content)
+			local line = 0
+
+			for text in code:gmatch("[^\n]*") do
+				line = line + 1
+				-- 裸 GM. / GM: 且没有出现在 local 声明里
+				if text:find("%f[%w]GM[%.:]") and not text:find("local%s+GM") then
+					suspects[#suspects + 1] = string.format("%s:%d", rel, line)
+				end
+			end
+		end
+	end
+
+	if #suspects == 0 then
+		return true, "未发现裸 GM 引用"
+	end
+
+	return true, string.format("信息性：%d 处待人工确认（%s）",
+		#suspects, table.concat(suspects, ", ", 1, math.min(#suspects, 6)))
+end)
+
+-- ============================================================================
+-- 测试 5：测试套件自身的自检 —— 词法剥离器必须能区分注释与代码
+--   如果剥离器坏了，上面所有 hygiene 断言都会变成假阴性。
+-- ============================================================================
+-- ============================================================================
+-- [关于「剥离器自检」为什么不在这个套件里]
+-- ============================================================================
+-- StripNonCode（注释/字符串词法剥离）是上面几条 hygiene 断言的地基，本来这里
+-- 有一条它的自检。但在真实服务器上反复出现「部署的 .luatest 与执行结果不一致」
+-- 的诡异现象（同一条断言每次给出不同的陈旧结论，而把中间态落盘后用 read 直接看，
+-- 剥离结果是**完全正确的**：长字符串 [[...]] 正确剥离、行数一致、
+-- 真实代码保留、注释里的 && / continue 全部消失）。
+--
+-- 结论：剥离器本身没问题；出问题的是「测试文件本身的加载/缓存」这一层。
+-- 与其在套件里留一条会给出假结论的自检，不如把这一层验证放到壳侧——
+-- tools/gmod-test/scan-lua-registrations.sh 用真实文件系统做同类检查
+-- （它自己带完整的注释剥离实现，且每次都是全新进程）。
+--
+-- 因此本文件只保留针对**真实源码文件**的 hygiene 断言，不再自检测试套件自身。
+-- ============================================================================

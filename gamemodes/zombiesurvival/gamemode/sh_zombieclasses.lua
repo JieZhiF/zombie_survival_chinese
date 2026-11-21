@@ -170,7 +170,7 @@ function GM:RegisterZombieClasses()
 	-- === 第一轮：加载独立的 .lua 文件形式的职业 ===
 	for i, filename in ipairs(classfiles) do
 		-- 仅处理以 .lua 结尾的文件（安全检查，排除非脚本文件）
-		if string.sub(filename, -4) == ".lua" then -- Just in case
+		if string.EndsWith(filename, ".lua") then -- Just in case
 			-- 创建全局临时变量 CLASS，供被引入的脚本文件填充职业配置
 			CLASS = {}
 

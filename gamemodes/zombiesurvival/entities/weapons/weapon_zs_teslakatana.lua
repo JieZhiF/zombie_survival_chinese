@@ -148,7 +148,7 @@ function SWEP:MeleeHitEntity(tr, hitent, damagemultiplier)
 
 	-- 检查是否为重击
 	if self.IsHeavyAttack then
-		-- 如果是重击，应用伤害倍率。您可以修改 2.5 这个值
+		-- 如果是重击，应用伤害倍率。您可以修改 2 这个值
 		damage = damage * 2
 		-- **非常重要**：使用后立即重置标志，防止普通攻击也变成重击
 		self.IsHeavyAttack = false

@@ -58,8 +58,8 @@ function CACHE:Load()
 	if file.Exists("noxapi_cache.txt", "DATA") then
 		self.Cache = {}
 
-		for i, line in pairs(string.Explode("\n", file.Read("noxapi_cache.txt", "DATA"))) do
-			local cont = string.Explode("=", line)
+		for i, line in pairs(string.Split(file.Read("noxapi_cache.txt", "DATA"), "\n")) do
+			local cont = string.Split(line, "=")
 			local steamid, memberlevel = cont[1], tonumber(cont[2]) or 0
 
 			self:Set(steamid, memberlevel, true)
@@ -81,12 +81,12 @@ function CACHE:BufferRequest()
 	end
 
 	http.Fetch("http://www.noxiousnet.com/api/player/memberlevel?steamids="..table.concat(steamids, ","), function(body, len, headers, code)
-		local levels = string.Explode(",", body)
+		local levels = string.Split(body, ",")
 		if #levels == #IDS then
 			local allplayers = player.GetAll()
 
 			for k, v in pairs(levels) do
-				local kv = string.Explode("=", v)
+				local kv = string.Split(v, "=")
 				if #kv == 2 then
 					local steamid = kv[1]
 					local level = tonumber(kv[2]) or 0

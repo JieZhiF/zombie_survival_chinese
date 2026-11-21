@@ -2,7 +2,9 @@
 -- net_messages.lua — 网络消息 ID 常量表（服务端/客户端共享）
 -- 集中定义所有 net.Start / net.Receive 使用的消息字符串。
 -- 新增消息：在此登记一行，并在调用处使用 NET_MSG 常量引用，
--- 避免手写字符串拼写错误；注册顺序见 init.lua GM:AddNetworkStrings。
+-- 避免手写字符串拼写错误。
+-- 本表即注册表：服务端注册由 init.lua GM:AddNetworkStrings 从本表
+-- 全量推导（不再手写平行注册清单），故登记一行 = 完成注册 + 常量引用。
 -- ============================================================
 NET_MSG = {
 	-- 回合与游戏状态类消息
@@ -108,9 +110,14 @@ NET_MSG = {
 	DEATH = "zs_death",
 	AFK_STATE = "zs_afk_state",
 	-- 钉枪配置与幽灵预览类消息
+	NAILPLACER_SPAWN = "zs_nailplacer_spawn",
+	NAILPLACER_MENU = "zs_nailplacer_menu",
+	NAILPLACER_MODELCHECK = "zs_nailplacer_modelcheck",
+	NAILPLACER_BADMODEL = "zs_nailplacer_badmodel",
 	NAILPLACER_LEVELCFG = "zs_nailplacer_levelcfg",
 	NAILPLACER_LEVELRULES = "zs_nailplacer_levelrules",
 	NAILPLACER_GHOSTS = "zs_nailplacer_ghosts",
+	NAILPLACER_SETLEVEL = "zs_nailplacer_setlevel",
 	-- 自定义弹药与特殊武器类消息
 	CUSAMMO = "cusammo",
 	CUSAMMO_REMOVEALL = "cusammo_removeall",
@@ -119,6 +126,9 @@ NET_MSG = {
 	PLATINUM_STAR_WORLD = "zs_platinum_star_world",
 	THEWORLD_SCREENFX = "zs_theworld_screenfx",
 	THEWORLD_ENDFX = "zs_theworld_endfx",
+	BOX_REWARD = "zs_box_reward",
+	DEMONBLADE_SLAY = "DemonBlade_Slay",
+	DEMONBLADE_EVADE = "DemonBlade_Evade",
 	BUFFGUN_SELECT = "zs_buffgun_select",
 	SPAWNMENU = "zs_spawnmenu",
 	LASTSPAWNCHOICE = "zs_lastspawnchoice", -- 服务器将最终分配阵营回写客户端本地 cvar（zs_lastspawnchoice）
@@ -133,4 +143,11 @@ NET_MSG = {
 	VOICE_ZOMBIEDEATH = "voice_zombiedeath",
 	VOICE_PAIN = "voice_pain",
 	VOICE_ZOMBIEPAIN = "voice_zombiepain",
+	-- 调试菜单类消息（!debugmenu / zs_debugmenu）
+	DEBUGMENU = "zs_debugmenu",             -- 客户端 → 服务端：取状态 / 改写服务端 ConVar / 执行诊断命令
+	DEBUGMENU_STATE = "zs_debugmenu_state", -- 服务端 → 客户端：调试项取值快照与单项更新
+	-- DEbot v2 导航网格与路径调试消息
+	D3BOT_NAVMESH = "D3bot Map NavMesh",             -- 服务端 → 客户端：全量导航网格预览同步
+	D3BOT_NAVMESH_DELTA = "D3bot Map NavMesh Delta", -- 服务端 → 客户端：增量导航网格节点/连接更新
+	D3BOT_DEBUG_PATH = "D3bot Debug Path",           -- 服务端 → 客户端：寻路调试折线坐标同步
 }

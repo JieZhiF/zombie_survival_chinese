@@ -125,11 +125,11 @@ end
 SKIN.color_textentry_background = Color(40, 40, 40, 255)
 SKIN.color_textentry_border = Color(70, 90, 70, 255)]]
 
--- 预先加载绘制框架所需的纹理ID,以提高性能.
-local texCorner = surface.GetTextureID("zombiesurvival/circlegradient") -- 角落的渐变纹理
-local texUpEdge = surface.GetTextureID("gui/gradient_up") -- 顶部边缘的渐变纹理
-local texDownEdge = surface.GetTextureID("gui/gradient_down") -- 底部边缘的渐变纹理
-local texRightEdge = surface.GetTextureID("gui/gradient") -- 右侧边缘的渐变纹理
+-- 预先加载绘制框架所需的材质，避免逐帧创建.
+local matCorner = Material("zombiesurvival/circlegradient") -- 角落的渐变纹理
+local matUpEdge = Material("gui/gradient_up") -- 顶部边缘的渐变纹理
+local matDownEdge = Material("gui/gradient_down") -- 底部边缘的渐变纹理
+local matRightEdge = Material("gui/gradient") -- 右侧边缘的渐变纹理
 
 -- 一个通用的绘制函数,用于创建带有渐变边缘和圆角的框架.
 -- @param panel 面板对象
@@ -159,14 +159,14 @@ function PaintGenericFrame(panel, x, y, wid, hei, edgesize)
 	local hedgesize = edgesize * 0.5
 	DisableClipping(true)
 	surface.DrawRect(x, y, wid, hei)
-	surface.SetTexture(texUpEdge)
+	surface.SetMaterial(matUpEdge)
 	surface.DrawTexturedRect(x, y - edgesize, wid, edgesize)
-	surface.SetTexture(texDownEdge)
+	surface.SetMaterial(matDownEdge)
 	surface.DrawTexturedRect(x, y + hei, wid, edgesize)
-	surface.SetTexture(texRightEdge)
+	surface.SetMaterial(matRightEdge)
 	surface.DrawTexturedRect(wid, y, edgesize, hei)
 	surface.DrawTexturedRectRotated(x + hedgesize * -1, y + hei * 0.5, edgesize, hei, 180)
-	surface.SetTexture(texCorner)
+	surface.SetMaterial(matCorner)
 	surface.DrawTexturedRect(x - edgesize, y - edgesize, edgesize, edgesize)
 	surface.DrawTexturedRectRotated(x + wid + hedgesize, y - hedgesize, edgesize, edgesize, 270)
 	surface.DrawTexturedRectRotated(x + wid + hedgesize, y + hei + hedgesize, edgesize, edgesize, 180)

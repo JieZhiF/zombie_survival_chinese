@@ -51,7 +51,7 @@ function SWEP:PoundAttackProcess()
 		effectdata:SetNormal(Vector(0, 0, 1))
 	util.Effect("ThumperDust", effectdata, true, true)
 
-	-- 短暂无敌后造成双重范围伤害（内圈 112、外圈 22），避免误伤自身
+	-- 短暂无敌后造成双重范围伤害（外圈半径 112 / 伤害 25，内圈半径 22 / 伤害 40），避免误伤自身
 	owner:GodEnable()
 	util.BlastDamageEx(self, owner, pos, 112, 25, DMG_CLUB)
 	util.BlastDamageEx(self, owner, pos, 22, 40, DMG_CLUB)

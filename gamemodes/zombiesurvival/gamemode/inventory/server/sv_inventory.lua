@@ -5,21 +5,19 @@ local meta = FindMetaTable("Player")
 -- ========== 添加库存物品 ==========
 
 -- 向玩家库存中添加指定物品（增加数量/首次获得）
+-- 计数归 ZSInventory interface；net 发包不内嵌（经 ZSInventoryNet 同步 adapter）
 function meta:AddInventoryItem(item)
 	if not GAMEMODE:IsInventoryItem(item) then return false end
 
-	self.ZSInventory[item] = self.ZSInventory[item] and self.ZSInventory[item] + 1 or 1
+	ZSInventory.Add(self, item)
 
 	-- 如果是饰品，重新应用所有饰品效果
 	if GAMEMODE:GetInventoryItemType(item) == INVCAT_TRINKETS then
 		self:ApplyTrinkets()
 	end
 
-	-- 通知客户端更新该物品数量
-	net.Start(NET_MSG.INVENTORYITEM)
-		net.WriteString(item)
-		net.WriteUInt(self.ZSInventory[item], 8)
-	net.Send(self)
+	-- 同步客户端该物品数量（唯一发包点在 server/sv_net.lua）
+	ZSInventoryNet.PushItem(self, item)
 
 	return true
 end
@@ -27,42 +25,32 @@ end
 -- ========== 移除库存物品 ==========
 
 -- 从玩家库存中移除一个指定物品（减少数量或置nil）
+-- 计数归 ZSInventory interface；net 发包不内嵌（经 ZSInventoryNet 同步 adapter）
 function meta:TakeInventoryItem(item)
 	if not self:HasInventoryItem(item) then return false end
 
-	-- 如果数量为1，则将键设为nil以清理表
-	local setnil = self.ZSInventory[item] == 1
-	self.ZSInventory[item] = self.ZSInventory[item] - 1
-
-	if setnil then
-		self.ZSInventory[item] = nil
-	end
+	ZSInventory.Take(self, item)
 
 	-- 如果是饰品，重新应用饰品效果
 	if GAMEMODE:GetInventoryItemType(item) == INVCAT_TRINKETS then
 		self:ApplyTrinkets()
 	end
 
-	-- 通知客户端更新
-	net.Start(NET_MSG.INVENTORYITEM)
-		net.WriteString(item)
-		net.WriteUInt(self.ZSInventory[item] or 0, 8)
-	net.Send(self)
+	-- 同步客户端（唯一发包点在 server/sv_net.lua）
+	ZSInventoryNet.PushItem(self, item)
 
 	return true
 end
 
 -- ========== 清空玩家库存 ==========
 
--- 彻底清除玩家所有库存物品并重置饰品效果
+-- 彻底清除玩家所有库存物品并重置饰品效果（状态归 ZSInventory interface）
 function meta:WipePlayerInventory()
-	if not self.ZSInventory or table.Count(self.ZSInventory) == 0 then return end
+	if not ZSInventory.Wipe(self) then return end
 
-	self.ZSInventory = {}
 	self:ApplyTrinkets()
 
-	net.Start(NET_MSG.WIPEINVENTORY)
-	net.Send(self)
+	ZSInventoryNet.PushWipe(self)
 end
 
 -- ========== 处理客户端合成请求 ==========
@@ -99,14 +87,8 @@ function meta:TryAssembleItem(component, heldclass)
 		end
 	end
 
-	-- 在合成配方表中查找匹配的合成项
-	for assembly, reqs in pairs(GAMEMODE.Assemblies) do
-		local reqcomp, reqweapon = reqs[1], reqs[2]
-		if reqcomp == component and reqweapon == heldclass then
-			desiassembly = assembly
-			break
-		end
-	end
+	-- 在合成配方表中查找匹配的合成项（纯查询收在 ZSInventory.FindAssembly）
+	desiassembly = ZSInventory.FindAssembly(GAMEMODE.Assemblies, component, heldclass)
 
 	-- 未找到匹配的合成配方
 	if not desiassembly then
@@ -218,11 +200,8 @@ function meta:GiveInventoryItemByType(itype, plyr)
 	self:TakeInventoryItem(itype)
 	self:UpdateAltSelectedWeapon()
 
-	-- 通知目标玩家接收物品
-	net.Start(NET_MSG.INVGIVEN)
-		net.WriteString(itype)
-		net.WriteEntity(self)
-	net.Send(plyr)
+	-- 通知目标玩家接收物品（唯一发包点在 server/sv_net.lua）
+	ZSInventoryNet.PushGift(plyr, itype, self)
 
 	plyr:AddInventoryItem(itype)
 end
@@ -235,12 +214,13 @@ end
 
 -- ========== 获取玩家库存表 ==========
 
+-- 按目标玩家诚实取数（每玩家状态归 ZSInventory interface）
 function meta:GetInventoryItems()
-	return self.ZSInventory
+	return ZSInventory.GetCounts(self)
 end
 
 -- ========== 检查玩家是否拥有物品 ==========
 
 function meta:HasInventoryItem(item)
-	return self.ZSInventory[item]
+	return ZSInventory.GetCount(self, item) > 0
 end

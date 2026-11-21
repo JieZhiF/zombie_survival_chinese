@@ -1,0 +1,594 @@
+-- ============================================================================
+-- 01_debugmenu.lua — 调试菜单（!debugmenu）服务端数据层断言
+-- ============================================================================
+-- 被测对象：
+--   gamemode/sh_debugregistry.lua（数据源 / 白名单 / 取值规整）
+--   gamemode/sv_debugmenu.lua   （权限 / 网络协议 / 诊断命令）
+--
+-- 这些断言的价值：本次会话的 bug 恰恰是「静态检查全过、客户端 include 失败」。
+-- 只要 sh_debugregistry.lua 没被加载，下面第 1 组就会整组 FAIL，立刻定位问题。
+-- ============================================================================
+
+if not SERVER then return end
+if not ZS_TEST then return end
+
+local function Reg() return rawget(_G, "ZS_DEBUG") end
+
+-- ============================================================================
+-- 第 1 组：模块存在性
+-- ============================================================================
+ZS_TEST.register("debugmenu/registry: ZS_DEBUG 全局表已加载", function()
+	local R = Reg()
+	if not istable(R) then
+		return false, "ZS_DEBUG 不是 table（sh_debugregistry.lua 未被 include？）"
+	end
+	return true
+end)
+
+ZS_TEST.register("debugmenu/registry: 版本号与分端索引齐备", function()
+	local R = Reg()
+	if not istable(R) then return false, "ZS_DEBUG 缺失" end
+
+	local missing = {}
+	for _, key in ipairs({ "Version", "Options", "ByID", "Categories", "ClientOptions", "ServerOptions", "ByCategory" }) do
+		if R[key] == nil then missing[#missing + 1] = key end
+	end
+
+	if #missing > 0 then
+		return false, "缺字段: " .. table.concat(missing, ", ")
+	end
+
+	return true, string.format("v%s, %d 条目", tostring(R.Version), #R.Options)
+end)
+
+-- ============================================================================
+-- 第 2 组：注册表结构完整性
+-- ============================================================================
+ZS_TEST.register("debugmenu/registry: 每条选项字段合法", function()
+	local R = Reg()
+	if not istable(R) or not istable(R.Options) then return false, "Options 缺失" end
+
+	local validCategories = {}
+	for _, cat in ipairs(R.Categories or {}) do validCategories[cat.id] = true end
+
+	local problems = {}
+	local seen = {}
+
+	for i, opt in ipairs(R.Options) do
+		local tag = string.format("#%d(%s)", i, tostring(opt.id))
+
+		if type(opt.id) ~= "string" or opt.id == "" then
+			problems[#problems + 1] = tag .. " id 非法"
+		elseif seen[opt.id] then
+			problems[#problems + 1] = tag .. " id 重复"
+		else
+			seen[opt.id] = true
+		end
+
+		if opt.realm ~= "client" and opt.realm ~= "server" then
+			problems[#problems + 1] = tag .. " realm=" .. tostring(opt.realm)
+		end
+
+		local kind = opt.kind
+		if kind ~= "bool" and kind ~= "int" and kind ~= "string" and kind ~= "action" then
+			problems[#problems + 1] = tag .. " kind=" .. tostring(kind)
+		end
+
+		if kind == "action" then
+			if type(opt.command) ~= "string" or opt.command == "" then
+				problems[#problems + 1] = tag .. " action 缺 command"
+			end
+		else
+			if type(opt.cvar) ~= "string" or opt.cvar == "" then
+				problems[#problems + 1] = tag .. " 缺 cvar"
+			end
+			if opt.default == nil then
+				problems[#problems + 1] = tag .. " 缺 default"
+			end
+		end
+
+		if not validCategories[opt.category] then
+			problems[#problems + 1] = tag .. " category=" .. tostring(opt.category) .. " 不在 Categories 里"
+		end
+
+		if istable(opt.name) then
+			if type(opt.name.zh) ~= "string" or type(opt.name.en) ~= "string" then
+				problems[#problems + 1] = tag .. " name 缺 zh/en"
+			end
+		else
+			problems[#problems + 1] = tag .. " 缺 name（中英双语）"
+		end
+
+		if istable(opt.desc) then
+			if type(opt.desc.zh) ~= "string" or type(opt.desc.en) ~= "string" then
+				problems[#problems + 1] = tag .. " desc 缺 zh/en"
+			end
+		else
+			problems[#problems + 1] = tag .. " 缺 desc（中英双语）"
+		end
+
+		if kind == "int" then
+			if type(opt.min) ~= "number" or type(opt.max) ~= "number" then
+				problems[#problems + 1] = tag .. " int 项缺 min/max"
+			elseif opt.min > opt.max then
+				problems[#problems + 1] = tag .. " min > max"
+			end
+		end
+	end
+
+	if #problems > 0 then
+		return false, string.format("%d 处问题: %s", #problems, table.concat(problems, " | ", 1, math.min(#problems, 6)))
+	end
+
+	return true, string.format("%d 条全部合法", #R.Options)
+end)
+
+ZS_TEST.register("debugmenu/registry: ByID / ByCategory 索引与 Options 一致", function()
+	local R = Reg()
+	if not istable(R) or not istable(R.Options) then return false, "Options 缺失" end
+
+	local problems = {}
+
+	local catCount = 0
+	for id, bucket in pairs(R.ByCategory or {}) do
+		catCount = catCount + #bucket
+		for _, opt in ipairs(bucket) do
+			if opt.category ~= id then
+				problems[#problems + 1] = string.format("%s 落在 %s 分类下", tostring(opt.id), tostring(id))
+			end
+		end
+	end
+	if catCount ~= #R.Options then
+		problems[#problems + 1] = string.format("ByCategory 合计 %d ≠ Options %d", catCount, #R.Options)
+	end
+
+	local byIdCount = 0
+	for _ in pairs(R.ByID or {}) do byIdCount = byIdCount + 1 end
+	if byIdCount ~= #R.Options then
+		problems[#problems + 1] = string.format("ByID 合计 %d ≠ Options %d", byIdCount, #R.Options)
+	end
+
+	if #R.ClientOptions + #R.ServerOptions ~= #R.Options then
+		problems[#problems + 1] = string.format("Client(%d)+Server(%d) ≠ Options %d",
+			#R.ClientOptions, #R.ServerOptions, #R.Options)
+	end
+
+	if #problems > 0 then
+		return false, table.concat(problems, " | ")
+	end
+
+	return true, string.format("ByID=%d, 分类 %d 个, 客户端 %d / 服务端 %d",
+		byIdCount, #R.Categories, #R.ClientOptions, #R.ServerOptions)
+end)
+
+-- ============================================================================
+-- 第 3 组：取值规整（ClampValue）边界
+-- ============================================================================
+ZS_TEST.register("debugmenu/clamp: bool 只接受 0/1，其余返回 nil", function()
+	local R = Reg()
+	if not istable(R) or type(R.ClampValue) ~= "function" then return false, "ClampValue 缺失" end
+
+	local opt = { kind = "bool" }
+	local cases = {
+		{ "1", "1" }, { "0", "0" }, { "true", "1" }, { "false", "0" },
+	}
+	for _, c in ipairs(cases) do
+		local got = R.ClampValue(opt, c[1])
+		if got ~= c[2] then
+			return false, string.format("ClampValue(bool, %q) = %s，期望 %s", c[1], tostring(got), c[2])
+		end
+	end
+
+	for _, bad in ipairs({ "2", "yes", "nil", "" }) do
+		if R.ClampValue(opt, bad) ~= nil then
+			return false, string.format("ClampValue(bool, %q) 应为 nil，实得 %s", bad, tostring(R.ClampValue(opt, bad)))
+		end
+	end
+
+	return true
+end)
+
+ZS_TEST.register("debugmenu/clamp: int 上下界截断 + 四舍五入", function()
+	local R = Reg()
+	if not istable(R) or type(R.ClampValue) ~= "function" then return false, "ClampValue 缺失" end
+
+	local opt = { kind = "int", min = 0, max = 5 }
+
+	local cases = {
+		{ "99",  "5" },   -- 上界
+		{ "-7",  "0" },   -- 下界
+		{ "3",   "3" },   -- 区间内
+		{ "2.6", "3" },   -- 四舍五入
+		{ "4.4", "4" },
+	}
+	for _, c in ipairs(cases) do
+		local got = R.ClampValue(opt, c[1])
+		if got ~= c[2] then
+			return false, string.format("ClampValue(int[0,5], %q) = %s，期望 %s", c[1], tostring(got), c[2])
+		end
+	end
+
+	if R.ClampValue(opt, "abc") ~= nil then
+		return false, "ClampValue(int, 'abc') 应为 nil"
+	end
+
+	-- 真实条目：pip_debug 定义 min=0 max=5（见 sh_debugregistry.lua）
+	local pip = R.ByID and R.ByID["pip_debug"]
+	if pip then
+		local got = R.ClampValue(pip, "99")
+		if got ~= "5" then
+			return false, string.format("真实条目 pip_debug: ClampValue(99) = %s，期望 5", tostring(got))
+		end
+	end
+
+	return true
+end)
+
+ZS_TEST.register("debugmenu/registry: 每个 int 项的 default 在 [min,max] 内", function()
+	local R = Reg()
+	if not istable(R) or not istable(R.Options) then return false, "Options 缺失" end
+
+	local problems = {}
+	for _, opt in ipairs(R.Options) do
+		if opt.kind == "int" and type(opt.min) == "number" and type(opt.max) == "number" then
+			local d = tonumber(opt.default)
+			if not d then
+				problems[#problems + 1] = tostring(opt.id) .. " default 非数字"
+			elseif d < opt.min or d > opt.max then
+				problems[#problems + 1] = string.format("%s default=%s 越界 [%s,%s]",
+					tostring(opt.id), tostring(opt.default), tostring(opt.min), tostring(opt.max))
+			end
+		end
+	end
+
+	if #problems > 0 then return false, table.concat(problems, " | ") end
+	return true
+end)
+
+-- ============================================================================
+-- 第 4 组：白名单（安全边界）
+-- ============================================================================
+ZS_TEST.register("debugmenu/whitelist: 服务端 ConVar 白名单与注册表一致", function()
+	local R = Reg()
+	if not istable(R) or not istable(R.ServerCvarWhitelist) then
+		return false, "ServerCvarWhitelist 缺失"
+	end
+
+	local problems = {}
+
+	-- 白名单里的每一条都必须真的是 server 端的非 action 项
+	for cvar, opt in pairs(R.ServerCvarWhitelist) do
+		if opt.realm ~= "server" then
+			problems[#problems + 1] = cvar .. " realm≠server"
+		end
+		if opt.kind == "action" then
+			problems[#problems + 1] = cvar .. " 是 action 却进了 ConVar 白名单"
+		end
+		if opt.cvar ~= cvar then
+			problems[#problems + 1] = cvar .. " 与 opt.cvar(" .. tostring(opt.cvar) .. ") 不一致"
+		end
+	end
+
+	-- 反向：server 端每个非 action 项都必须进白名单，否则菜单里点了没反应
+	local expected = 0
+	for _, opt in ipairs(R.ServerOptions or {}) do
+		if opt.kind ~= "action" and opt.cvar then
+			expected = expected + 1
+			if not R.ServerCvarWhitelist[opt.cvar] then
+				problems[#problems + 1] = "漏登记: " .. tostring(opt.cvar)
+			end
+		end
+	end
+
+	if #problems > 0 then
+		return false, string.format("%d 处问题: %s", #problems, table.concat(problems, " | ", 1, math.min(#problems, 8)))
+	end
+
+	return true, string.format("白名单 %d 条 = server 端 ConVar 项 %d 条", (function()
+		local n = 0
+		for _ in pairs(R.ServerCvarWhitelist) do n = n + 1 end
+		return n
+	end)(), expected)
+end)
+
+ZS_TEST.register("debugmenu/whitelist: 诊断命令白名单与注册表一致", function()
+	local R = Reg()
+	if not istable(R) or not istable(R.ServerCommandWhitelist) then
+		return false, "ServerCommandWhitelist 缺失"
+	end
+
+	local problems = {}
+	local n = 0
+
+	for cmd, opt in pairs(R.ServerCommandWhitelist) do
+		n = n + 1
+		if opt.kind ~= "action" then
+			problems[#problems + 1] = cmd .. " 不是 action 项"
+		end
+		if opt.command ~= cmd then
+			problems[#problems + 1] = cmd .. " 与 opt.command 不一致"
+		end
+		if opt.realm ~= "server" then
+			problems[#problems + 1] = cmd .. " realm≠server（却挂在服务端命令白名单）"
+		end
+	end
+
+	for _, opt in ipairs(R.ServerOptions or {}) do
+		if opt.kind == "action" and opt.command and not R.ServerCommandWhitelist[opt.command] then
+			problems[#problems + 1] = "漏登记: " .. tostring(opt.command)
+		end
+	end
+
+	if #problems > 0 then return false, table.concat(problems, " | ") end
+	return true, string.format("%d 条服务端诊断命令", n)
+end)
+
+-- ============================================================================
+-- 第 5 组：文本与语言
+-- ============================================================================
+ZS_TEST.register("debugmenu/text: Text() 能取到中英文本且不回空", function()
+	local R = Reg()
+	if not istable(R) or type(R.Text) ~= "function" then return false, "Text 缺失" end
+
+	-- 服务端固定中文（IsChinese 在 SERVER 端返回 true）
+	local zh = R.Text({ zh = "中文", en = "English" })
+	if zh ~= "中文" then
+		return false, "服务端 Text() 应返回中文，实得 " .. tostring(zh)
+	end
+
+	-- 缺 zh 时回落 en
+	local fallback = R.Text({ en = "OnlyEnglish" })
+	if fallback ~= "OnlyEnglish" then
+		return false, "缺 zh 时应回落 en，实得 " .. tostring(fallback)
+	end
+
+	-- 非 table 不该报错
+	local ok = pcall(function() R.Text(nil); R.Text("str"); R.Text(123) end)
+	if not ok then return false, "Text() 对非 table 入参抛异常" end
+
+	return true
+end)
+
+ZS_TEST.register("debugmenu/text: 每个选项的 desc.zh 非空且含中文", function()
+	local R = Reg()
+	if not istable(R) or not istable(R.Options) then return false, "Options 缺失" end
+
+	local problems = {}
+	for _, opt in ipairs(R.Options) do
+		local d = istable(opt.desc) and opt.desc.zh
+		if type(d) ~= "string" or #d == 0 then
+			problems[#problems + 1] = tostring(opt.id) .. " desc.zh 为空"
+		-- 至少要有一个 CJK 字符，否则界面上就没有中文描述（验收标准之一）
+		elseif not string.find(d, "[\228-\233]") then
+			problems[#problems + 1] = tostring(opt.id) .. " desc.zh 不含中文"
+		end
+	end
+
+	if #problems > 0 then
+		return false, string.format("%d 条: %s", #problems, table.concat(problems, " | ", 1, math.min(#problems, 8)))
+	end
+
+	return true, string.format("%d 条描述均为中文", #R.Options)
+end)
+
+ZS_TEST.register("debugmenu/text: CategoryName() 覆盖全部注册分类", function()
+	local R = Reg()
+	if not istable(R) or type(R.CategoryName) ~= "function" then return false, "CategoryName 缺失" end
+
+	local problems = {}
+	for _, cat in ipairs(R.Categories or {}) do
+		local name = R.CategoryName(cat.id)
+		if type(name) ~= "string" or name == "" or name == cat.id then
+			problems[#problems + 1] = tostring(cat.id) .. " -> " .. tostring(name)
+		end
+	end
+
+	if #problems > 0 then return false, table.concat(problems, " | ") end
+	return true, string.format("%d 个分类均有显示名", #R.Categories)
+end)
+
+-- ============================================================================
+-- 第 6 组：服务端权限与协议
+-- ============================================================================
+ZS_TEST.register("debugmenu/server: GM:CanUseDebugMenu 已定义且可调用", function()
+	local gm = GAMEMODE
+	if not istable(gm) then return false, "GAMEMODE 缺失" end
+	if type(gm.CanUseDebugMenu) ~= "function" then
+		return false, "GM.CanUseDebugMenu 未定义（sv_debugmenu.lua 未加载？）"
+	end
+
+	-- 传入无效玩家必须安全返回 false/不报错
+	local ok, ret = pcall(gm.CanUseDebugMenu, gm, NULL)
+	if not ok then return false, "CanUseDebugMenu(NULL) 抛异常: " .. tostring(ret) end
+	if ret ~= false then return false, "CanUseDebugMenu(NULL) 应为 false，实得 " .. tostring(ret) end
+
+	return true
+end)
+
+ZS_TEST.register("debugmenu/server: zs_debugmenu_access ConVar 存在且取值合法", function()
+	local cv = GetConVar("zs_debugmenu_access")
+	if not cv then return false, "ConVar zs_debugmenu_access 未创建" end
+
+	local v = cv:GetInt()
+	if v < 0 or v > 2 then
+		return false, "取值越界: " .. tostring(v)
+	end
+
+	return true, string.format("当前 = %d", v)
+end)
+
+ZS_TEST.register("debugmenu/server: 权限三级判定语义正确", function()
+	local gm = GAMEMODE
+	if not istable(gm) or type(gm.CanUseDebugMenu) ~= "function" then
+		return false, "CanUseDebugMenu 缺失"
+	end
+
+	local R = Reg()
+	local cv = GetConVar("zs_debugmenu_access")
+	if not R or not cv then return false, "前置缺失" end
+
+	local saved = cv:GetInt()
+	local problems = {}
+
+	-- ⚠ 必须用 cv:SetInt() 而不是 RunConsoleCommand()：
+	--   RunConsoleCommand 只是把命令塞进控制台缓冲，**到下一帧才执行**；
+	--   紧接着同步调用 CanUseDebugMenu 读到的仍是旧值。
+	--   实测这条坑会同时造成假通过和假失败：
+	--     原本 ACCESS_EVERYONE 那一步读到的还是旧值 0(ADMIN)，
+	--     对非管理员被试返回 false，却因为被试恰好是管理员而"看起来通过"。
+	local function Restore()
+		cv:SetInt(saved)
+	end
+
+	-- 负向断言（ADMIN / SUPERADMIN 应当拒绝）需要一个「既不是管理员也不是超管」
+	-- 的玩家对象做被试。
+	-- ⚠ 这里原来直接取 player.GetAll()[1] 并把它叫作 bot，但连进来的真人往往
+	--   就是服主：实测该玩家 admin=true super=true，于是 ACCESS_SUPERADMIN 那一条
+	--   把「对超管正确放行」误报成「对非超管放行」，是一条**假失败**。
+	--   现在优先选真 bot（专用服上最稳定的非特权对象），没有 bot 再退而求其次
+	--   找一个既非管理员也非超管的真人；两者都没有才 SKIP。
+	local subject
+	for _, pl in ipairs(player.GetAll()) do
+		if pl:IsBot() then subject = pl break end
+	end
+
+	if not IsValid(subject) then
+		for _, pl in ipairs(player.GetAll()) do
+			if not pl:IsSuperAdmin() and not pl:IsAdmin() then subject = pl break end
+		end
+	end
+
+	if not IsValid(subject) then
+		Restore()
+		return false, "SKIP"
+	end
+
+	cv:SetInt(R.ACCESS_EVERYONE)
+	local okEvery, retEvery = pcall(gm.CanUseDebugMenu, gm, subject)
+	if not okEvery or retEvery ~= true then
+		problems[#problems + 1] = string.format("ACCESS_EVERYONE 应放行，实得 %s", tostring(retEvery))
+	end
+
+	-- ACCESS_ADMIN：非管理员应被拒
+	cv:SetInt(R.ACCESS_ADMIN)
+	local okAdmin, retAdmin = pcall(gm.CanUseDebugMenu, gm, subject)
+	if not okAdmin then
+		problems[#problems + 1] = "ACCESS_ADMIN 抛异常: " .. tostring(retAdmin)
+	elseif retAdmin == true and not subject:IsAdmin() then
+		problems[#problems + 1] = "ACCESS_ADMIN 对非管理员放行了"
+	end
+
+	-- ACCESS_SUPERADMIN：非超管必须被拒
+	cv:SetInt(R.ACCESS_SUPERADMIN)
+	local okSuper, retSuper = pcall(gm.CanUseDebugMenu, gm, subject)
+	if not okSuper then
+		problems[#problems + 1] = "ACCESS_SUPERADMIN 抛异常: " .. tostring(retSuper)
+	elseif retSuper == true and not subject:IsSuperAdmin() then
+		problems[#problems + 1] = "ACCESS_SUPERADMIN 对非超管放行了"
+	end
+
+	Restore()
+
+	if #problems > 0 then return false, table.concat(problems, " | ") end
+	return true
+end)
+
+ZS_TEST.register("debugmenu/net: DEBUGMENU 网络字符串已注册", function()
+	local msgs = rawget(_G, "NET_MSG")
+	if not istable(msgs) then return false, "NET_MSG 表缺失（net_messages.lua 未加载？）" end
+
+	if type(msgs.DEBUGMENU) ~= "string" or type(msgs.DEBUGMENU_STATE) ~= "string" then
+		return false, "NET_MSG.DEBUGMENU / DEBUGMENU_STATE 不是字符串"
+	end
+
+	-- 真正能证明「已注册」的做法：起一次 net.Start 写包。未注册会直接抛错。
+	local function TryWrite(name)
+		local ok, err = pcall(function()
+			net.Start(name)
+				net.WriteUInt(1, 4)
+				net.WriteUInt(0, 16)
+				net.WriteBit(false)
+			-- 不 Send，只是构造；构造成功即证明字符串已 AddNetworkString
+		end)
+		return ok, err
+	end
+
+	local ok1, err1 = TryWrite(msgs.DEBUGMENU)
+	if not ok1 then
+		return false, string.format("net.Start(%q) 失败: %s", msgs.DEBUGMENU, tostring(err1))
+	end
+
+	local ok2, err2 = TryWrite(msgs.DEBUGMENU_STATE)
+	if not ok2 then
+		return false, string.format("net.Start(%q) 失败: %s", msgs.DEBUGMENU_STATE, tostring(err2))
+	end
+
+	-- 收尾：把可能残留的 net 消息清掉，避免污染后续
+	net.Start(msgs.DEBUGMENU)
+
+	return true, msgs.DEBUGMENU .. " / " .. msgs.DEBUGMENU_STATE
+end)
+
+ZS_TEST.register("debugmenu/server: 诊断命令已注册到控制台", function()
+	local R = Reg()
+	if not istable(R) or not istable(R.ServerCommandWhitelist) then
+		return false, "ServerCommandWhitelist 缺失"
+	end
+
+	local tbl = concommand.GetTable()
+	local problems = {}
+	local checked = 0
+
+	-- 白名单里的服务端命令必须是真实存在的控制台命令，否则菜单点了没反应
+	for cmd in pairs(R.ServerCommandWhitelist) do
+		checked = checked + 1
+		if tbl[cmd] == nil then
+			problems[#problems + 1] = "白名单命令未注册: " .. tostring(cmd)
+		end
+	end
+
+	-- sv_debugmenu.lua 的权限调整命令（允许控制台直接改）
+	if tbl["zs_debugmenu_access_set"] == nil then
+		problems[#problems + 1] = "zs_debugmenu_access_set 未注册"
+	end
+
+	if #problems > 0 then return false, table.concat(problems, " | ") end
+	return true, string.format("%d 条白名单命令均已注册", checked)
+end)
+
+ZS_TEST.register("debugmenu/integration: 服务端设置白名单内 ConVar 生效", function()
+	local R = Reg()
+	if not istable(R) or not istable(R.ServerCvarWhitelist) then return false, "白名单缺失" end
+
+	-- 找一个真实存在的、白名单内的 server 端 ConVar 做读写往返
+	local target
+	for cvar, opt in pairs(R.ServerCvarWhitelist) do
+		local cv = GetConVar(cvar)
+		if cv and opt.kind == "bool" then
+			target = { cvar = cvar, cv = cv, opt = opt }
+			break
+		end
+	end
+
+	if not target then
+		return false, "SKIP"
+	end
+
+	local before = target.cv:GetString()
+	local flipped = (before == "1") and "0" or "1"
+
+	target.cv:SetString(flipped)
+	local after = target.cv:GetString()
+	target.cv:SetString(before)  -- 立刻还原
+
+	if after ~= flipped then
+		return false, string.format("%s 写入 %s 后读到 %s", target.cvar, flipped, tostring(after))
+	end
+
+	local restored = target.cv:GetString()
+	if restored ~= before then
+		return false, string.format("%s 未能还原为 %s（实得 %s）", target.cvar, before, tostring(restored))
+	end
+
+	return true, string.format("%s: %s → %s → %s", target.cvar, before, flipped, restored)
+end)

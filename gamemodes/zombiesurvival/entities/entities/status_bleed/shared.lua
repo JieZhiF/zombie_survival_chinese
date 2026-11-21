@@ -32,7 +32,7 @@ function ENT:AddDamage(damage, attacker)
 	end
 end
 
--- ==== SetDamage - 设置累计流血伤害：钳制在全局上限（默认 1000）内 ====
+-- ==== SetDamage - 设置累计流血伤害：钳制在全局上限（sh_options.lua 默认 50）内 ====
 function ENT:SetDamage(damage)
 	self:SetDTFloat(0, math.min(GAMEMODE.MaxBleedDamage or 1000, damage))
 end

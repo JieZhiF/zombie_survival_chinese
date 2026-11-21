@@ -26,7 +26,13 @@ function SWEP:Anim_Initialize()
 
 		-- Create a new table for every weapon instance
 		self.VElements = table.FullCopy( self.VElements )
-		self.WElements = table.FullCopy( self.WElements )
+		-- [挂件一次声明] 声明 WElementsFromView（sh_elements.lua）时世界模挂件由
+		-- 视模派生，不再双份维护 WElements；未声明的武器保持旧双份表路径
+		if self.WElementsFromView then
+			self:BuildWorldElements()
+		else
+			self.WElements = table.FullCopy( self.WElements )
+		end
 		self.ViewModelBoneMods = table.FullCopy( self.ViewModelBoneMods )
 
 		self:CreateModels(self.VElements) -- create viewmodels

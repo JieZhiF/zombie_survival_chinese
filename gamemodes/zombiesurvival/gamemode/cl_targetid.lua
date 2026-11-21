@@ -33,6 +33,7 @@ local colTemp = Color(255, 255, 255)
 function GM:DrawTargetID(ent, fade)
 	-- 如果未传入淡出因子，默认为1（完全不透明）
 	fade = fade or 1
+	local scale = BetterScreenScale()
 	-- 获取实体的位置，并在Z轴偏移16单位使其显示在角色头顶
 	local pos = ent:GetPos()
 	pos.z = pos.z + 16
@@ -47,7 +48,7 @@ function GM:DrawTargetID(ent, fade)
 	-- 绘制目标玩家的名字，使用较小的字体
 	local name = ent:Name()
 	draw.SimpleTextBlur(name, "ZSHUDFontSmaller", x, y, colTemp, TEXT_ALIGN_CENTER)
-	y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 3
+	y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 3 * scale
 
 	-- 计算生命值比例：对于亡灵阵营使用最大僵尸生命值，其他阵营使用普通最大生命值
 	local healthfraction = math_max(ent:Health() / (ent:Team() == TEAM_UNDEAD and ent:GetMaxZombieHealth() or ent:GetMaxHealth()), 0)
@@ -61,7 +62,7 @@ function GM:DrawTargetID(ent, fade)
 
 		-- 绘制生命值文本
 		draw.SimpleTextBlur(hptxt, "ZSHUDFont", x, y, colTemp, TEXT_ALIGN_CENTER)
-		y = y + draw.GetFontHeight("ZSHUDFont") + 3
+		y = y + draw.GetFontHeight("ZSHUDFont") + 3 * scale
 
 		-- 如果开启了医疗光环效果，绘制额外的状态信息
 		if self.MedicalAura then
@@ -69,7 +70,7 @@ function GM:DrawTargetID(ent, fade)
 			if ent:GetDTBool(DT_PLAYER_BOOL_FRAIL) then
 				util.ColorCopy(COLOR_LBLUE, colTemp)
 				draw.SimpleTextBlur("(FRAIL)", "ZSHUDFontSmaller", x, y, colTemp, TEXT_ALIGN_CENTER)
-				y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 2
+				y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 2 * scale
 			end
 
 			-- 读取中毒、流血和幻影伤害值
@@ -80,19 +81,19 @@ function GM:DrawTargetID(ent, fade)
 			if poison >= 1 then
 				util.ColorCopy(COLOR_LIMEGREEN, colTemp)
 				draw.SimpleTextBlur("(POISON - " .. math.floor(poison) ..")", "ZSHUDFontSmaller", x, y, colTemp, TEXT_ALIGN_CENTER)
-				y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 2
+				y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 2 * scale
 			end
 			-- 如果流血伤害>=1，显示流血状态及数值
 			if bleed >= 1 then
 				util.ColorCopy(COLOR_SOFTRED, colTemp)
 				draw.SimpleTextBlur("(BLEED - " .. math.floor(bleed) ..")", "ZSHUDFontSmaller", x, y, colTemp, TEXT_ALIGN_CENTER)
-				y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 2
+				y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 2 * scale
 			end
 			-- 如果幻影生命值>=1，显示血怒（BLOODLUST）状态
 			if phant >= 1 then
 				util.ColorCopy(COLOR_MIDGRAY, colTemp)
 				draw.SimpleTextBlur("(BLOODLUST)", "ZSHUDFontSmaller", x, y, colTemp, TEXT_ALIGN_CENTER)
-				y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 2
+				y = y + draw.GetFontHeight("ZSHUDFontSmaller") + 2 * scale
 			end
 		end
 	end
@@ -125,7 +126,7 @@ function GM:DrawTargetID(ent, fade)
 		-- 获取玩家等级和转生等级
 		local level = ent:GetZSLevel()
 		local remortlevel = ent:GetZSRemortLevel()
-		y = y + draw.GetFontHeight("ZSHUDFontTiny") + 4
+		y = y + draw.GetFontHeight("ZSHUDFontTiny") + 4 * scale
 		-- 如果有转生等级，同时显示等级和转生等级
 		if remortlevel >= 1 then
 			draw.SimpleTextBlur(string_format("LVL %d R.LVL %d", level, remortlevel), "ZSHUDFontTiny", x, y, colTemp, TEXT_ALIGN_CENTER)

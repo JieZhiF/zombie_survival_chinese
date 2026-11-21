@@ -72,9 +72,9 @@ SWEP.WElements = {
 }
 
 -- ==== 瞄准镜配置（重构：IsScoped/藏枪模/遮罩已收敛进基座 sh_scope.lua） ====
--- 治疗步枪保留经典瞄准镜观感：不启用 PIP，遮罩走基座的未来风回退
+-- 治疗步枪保留经典瞄准镜观感：遮罩走基座的未来风回退
 SWEP.Scoped = true
-SWEP.IronsightsMultiplier = 0.25 --经典模式（zs_pipscope=0）完全瞄准的主视角倍率（原版数值）
+SWEP.IronsightsMultiplier = 0.25 --【经典狙击合法例外 · 原版遮罩手感】完全瞄准时的主视角 FOV 倍率（原版数值 0.25）；仅限 Scoped 狙击镜武器保留（AGENTS.md ADS / 狙击镜 节），普通倍率一律走 IronSights.Magnification
 SWEP.ScopeLegacyStyle = "futuristic"
 
 -- ==== Draw2DHUD - 绘制 2D HUD（智能锁定目标名） ====

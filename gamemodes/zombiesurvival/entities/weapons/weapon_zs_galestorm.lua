@@ -127,19 +127,22 @@ GAMEMODE:AddNewRemantleBranch(SWEP, 1, ""..translate.Get("weapon_zs_galestorm_r1
 end)
 
 
--- ==== PrimaryAttack - 左键开火 ====
+-- ============================================================================
+-- [pipeline 声明 · sh_pipeline.lua 契约] 机瞄弹幕形态（旧 PrimaryAttack 覆写已收敛）：
 -- 机瞄时射速放缓（×1.2）、伤害降为 0.7255 倍但弹丸数 ×1.5
-function SWEP:PrimaryAttack()
-	if not self:CanPrimaryAttack() then return end
-	local ironsights = self:GetIronsights()
-
-	self:SetNextPrimaryFire(CurTime() + self:GetFireDelay() * (ironsights and 1.2 or 1))
-
-	self:EmitFireSound()
-	self:TakeAmmo()
-	self:ShootBullets(self.Primary.Damage * (ironsights and 0.7255 or 1), self.Primary.NumShots * (ironsights and 1.5 or 1), self:GetCone())
-	self.IdleAnimation = CurTime() + self:SequenceDuration()
+-- ============================================================================
+SWEP.FireRate = function(self)
+	return self:GetIronsights() and 1.2 or 1
 end
+
+SWEP.FirePayload = function(self)
+	local ironsights = self:GetIronsights()
+	return self.Primary.Damage * (ironsights and 0.7255 or 1),
+		self.Primary.NumShots * (ironsights and 1.5 or 1),
+		self:GetCone()
+end
+
+SWEP.AutoReloadOnEmpty = false -- 空仓走空枪音冷却（保持旧覆写行为）
 
 -- ==== SetIronsights - 切换机瞄（带提示音） ====
 function SWEP:SetIronsights(b)

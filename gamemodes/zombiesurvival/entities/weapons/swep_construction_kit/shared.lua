@@ -12,6 +12,7 @@ if SERVER then
 	AddCSLuaFile("menu/ironsights.lua")
 	AddCSLuaFile("menu/models.lua")
 	AddCSLuaFile("menu/player.lua")
+	AddCSLuaFile("menu/qca_export.lua")
 	AddCSLuaFile("base_code.lua")
 end
 

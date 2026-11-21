@@ -38,7 +38,7 @@ SWEP.HoldType = "melee2"
 -- 伤害类型：钝击
 SWEP.DamageType = DMG_CLUB
 
--- 近战伤害 44、攻击距离 68、判定半径 2
+-- 近战伤害 88、攻击距离 68、判定半径 2
 SWEP.MeleeDamage = 88
 SWEP.MeleeRange = 68
 SWEP.MeleeSize = 2

@@ -19,7 +19,11 @@ AccessorFuncDT(SWEP, "Pouncing", "Boolean", 1)
 function SWEP:Think()
 	self.BaseClass.Think(self)
 
-	if self:GetHoldingRightClick() and not self:GetOwner():KeyDown(IN_ATTACK2) then
+	local owner = self:GetOwner()
+	local fState = IsValid(owner) and owner:IsBot() and owner.D3bot_Mem and owner.D3bot_Mem.Volatile and owner.D3bot_Mem.Volatile.FleshcreeperState
+	local botHolding = fState == 3 or fState == 4 or fState == 5 or fState == 8
+
+	if self:GetHoldingRightClick() and not (owner:KeyDown(IN_ATTACK2) or botHolding) then
 		self:SetRightClickStart(0)
 
 		if self.BuildSoundPlaying then

@@ -23,8 +23,9 @@
 	-- 11: Player (By UserID)
 	-- 12: CEffectData
 	-- 13: ConVar (Not ClientConVar)
+	-- 14: PhysObj (Entity index + physics object number)
 	-- 15: Color
-	-- 254: The number equal to -math.huge (tostring(math.huge) == "-1.#INF")
+	-- 253: The number equal to -math.huge (tostring(math.huge) == "-1.#INF")
 	-- 254: The number equal to math.huge (tostring(math.huge) == "1.#INF")
 	-- 255: reference (Sends the ID of the table to use (for "local t = {} t.a=t"))
 --[[local pairs = pairs
@@ -118,7 +119,8 @@ encode_types = {
 		return (ValidEntity(o) and o:EntIndex() or -1).."\1"
 	end},
 	Player = {11, function(o)
-		return o:EntIndex().."\1"
+		-- 与解码端 player.GetByID 对应，必须用 UserID（EntIndex 会随实体槽位变化）
+		return (ValidEntity(o) and o:UserID() or -1).."\1"
 	end},
 	CEffectData = {12, function(o, rtabs)
 		local t = {}

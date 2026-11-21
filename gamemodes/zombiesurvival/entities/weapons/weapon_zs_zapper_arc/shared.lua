@@ -17,7 +17,7 @@ SWEP.Primary.Ammo = "zapper_arc"
 SWEP.GhostStatus = "ghost_zapper_arc"
 SWEP.DeployClass = "prop_zapper_arc"
 
--- 电击伤害 45
+-- 电击伤害 90
 SWEP.Primary.Damage = 90
 
 -- 武器等级 4

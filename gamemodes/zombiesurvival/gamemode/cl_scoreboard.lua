@@ -24,7 +24,9 @@ function GM:ScoreboardShow() --面板显示
 
 	local screenscale = BetterScreenScale()
 
-	ScoreBoard:SetSize(math.min(974, ScrW() * 0.65) * math.max(1, screenscale), ScrH() * 0.85)
+	-- 设计宽 974 按 BetterScreenScale 等比缩放，再用 0.9 屏宽兜底窄比例屏幕；
+	-- 不要写成 min(974, ScrW()*0.65) * scale —— 低分辨率下 min 先命中会让面板占比突然变大。
+	ScoreBoard:SetSize(math.min(974 * screenscale, ScrW() * 0.9), ScrH() * 0.85)
 	ScoreBoard:AlignTop(ScrH() * 0.05)
 	ScoreBoard:CenterHorizontal()
 	ScoreBoard:SetAlpha(0)
@@ -218,48 +220,48 @@ end
 
 -- 定义计分板内各 UI 元素的位置和大小
 function PANEL:PerformLayout()
-	local screenscale = math.max(0.95, BetterScreenScale())
+	local screenscale = BetterScreenScale()
 
 	self.m_AuthorLabel:MoveBelow(self.m_TitleLabel)
 	self.m_ContactLabel:MoveBelow(self.m_AuthorLabel)
 
-	self.m_ServerNameLabel:SetPos(math.min(self:GetWide() - self.m_ServerNameLabel:GetWide(), self:GetWide() * 0.75 - self.m_ServerNameLabel:GetWide() * 0.5), 32 - self.m_ServerNameLabel:GetTall() / 2)
+	self.m_ServerNameLabel:SetPos(math.min(self:GetWide() - self.m_ServerNameLabel:GetWide(), self:GetWide() * 0.75 - self.m_ServerNameLabel:GetWide() * 0.5), 32 * screenscale - self.m_ServerNameLabel:GetTall() / 2)
 
 	-- 人类队伍标题头
-	self.m_HumanHeading:SetSize(self:GetWide() / 2 - 32, 28 * screenscale)
+	self.m_HumanHeading:SetSize(self:GetWide() / 2 - 32 * screenscale, 28 * screenscale)
 	self.m_HumanHeading:SetPos(self:GetWide() * 0.25 - self.m_HumanHeading:GetWide() * 0.5, 110 * screenscale - self.m_HumanHeading:GetTall())
 
 	-- 僵尸队伍标题头
-	self.m_ZombieHeading:SetSize(self:GetWide() / 2 - 32, 28 * screenscale)
+	self.m_ZombieHeading:SetSize(self:GetWide() / 2 - 32 * screenscale, 28 * screenscale)
 	self.m_ZombieHeading:SetPos(self:GetWide() * 0.75 - self.m_ZombieHeading:GetWide() * 0.5, 110 * screenscale - self.m_ZombieHeading:GetTall())
 
 	-- 人类分数列标签
 	self.m_PointsLabel:SizeToContents()
-	self.m_PointsLabel:SetPos((self:GetWide() / 2 - 24) * 0.6 - self.m_PointsLabel:GetWide() * 0.35, 110 * screenscale - self.m_HumanHeading:GetTall())
+	self.m_PointsLabel:SetPos((self:GetWide() / 2 - 24 * screenscale) * 0.6 - self.m_PointsLabel:GetWide() * 0.35, 110 * screenscale - self.m_HumanHeading:GetTall())
 	self.m_PointsLabel:MoveBelow(self.m_HumanHeading, 1 * screenscale)
 
 	-- 人类转生等级列标签
 	self.m_RemortCLabel:SizeToContents()
-	self.m_RemortCLabel:SetPos((self:GetWide() / 2 - 24) * 0.71 - self.m_RemortCLabel:GetWide() * 0.5, 110 * screenscale - self.m_HumanHeading:GetTall())
+	self.m_RemortCLabel:SetPos((self:GetWide() / 2 - 24 * screenscale) * 0.71 - self.m_RemortCLabel:GetWide() * 0.5, 110 * screenscale - self.m_HumanHeading:GetTall())
 	self.m_RemortCLabel:MoveBelow(self.m_HumanHeading, 1 * screenscale)
 
 	-- 僵尸大脑数列标签
 	self.m_BrainsLabel:SizeToContents()
-	self.m_BrainsLabel:SetPos(self:GetWide() / 2 + 3 * screenscale + (self:GetWide() / 2 - 24) * 0.61 - self.m_BrainsLabel:GetWide() * 0.35, 110 * screenscale - self.m_HumanHeading:GetTall())
+	self.m_BrainsLabel:SetPos(self:GetWide() / 2 + 3 * screenscale + (self:GetWide() / 2 - 24 * screenscale) * 0.61 - self.m_BrainsLabel:GetWide() * 0.35, 110 * screenscale - self.m_HumanHeading:GetTall())
 	self.m_BrainsLabel:MoveBelow(self.m_ZombieHeading, 1 * screenscale)
 
 	-- 僵尸转生等级列标签
 	self.m_RemortCZLabel:SizeToContents()
-	self.m_RemortCZLabel:SetPos(self:GetWide() / 2 + 3 * screenscale + (self:GetWide() / 2 - 24) * 0.71 - self.m_RemortCZLabel:GetWide() * 0.5, 110 * screenscale - self.m_HumanHeading:GetTall())
+	self.m_RemortCZLabel:SetPos(self:GetWide() / 2 + 3 * screenscale + (self:GetWide() / 2 - 24 * screenscale) * 0.71 - self.m_RemortCZLabel:GetWide() * 0.5, 110 * screenscale - self.m_HumanHeading:GetTall())
 	self.m_RemortCZLabel:MoveBelow(self.m_ZombieHeading, 1 * screenscale)
 
 	-- 人类列表滚动面板
-	self.HumanList:SetSize(self:GetWide() / 2 - 24, self:GetTall() - 150 * screenscale)
+	self.HumanList:SetSize(self:GetWide() / 2 - 24 * screenscale, self:GetTall() - 150 * screenscale)
 	self.HumanList:AlignBottom(16 * screenscale)
 	self.HumanList:AlignLeft(8 * screenscale)
 
 	-- 僵尸列表滚动面板
-	self.ZombieList:SetSize(self:GetWide() / 2 - 24, self:GetTall() - 150 * screenscale)
+	self.ZombieList:SetSize(self:GetWide() / 2 - 24 * screenscale, self:GetTall() - 150 * screenscale)
 	self.ZombieList:AlignBottom(16 * screenscale)
 	self.ZombieList:AlignRight(8 * screenscale)
 end
@@ -272,36 +274,38 @@ function PANEL:Think()
 	end
 end
 
--- 缓存的纹理 ID（用于绘制背景装饰）
-local texRightEdge = surface.GetTextureID("gui/gradient")
-local texCorner = surface.GetTextureID("zombiesurvival/circlegradient")
-local texDownEdge = surface.GetTextureID("gui/gradient_down")
+-- 缓存的材质（用于绘制背景装饰）
+local matRightEdge = Material("gui/gradient")
+local matCorner = Material("zombiesurvival/circlegradient")
+local matDownEdge = Material("gui/gradient_down")
 
 -- 绘制计分板的自定义背景和装饰性边框
 function PANEL:Paint() --这个绘制的是背景
 	local wid, hei = self:GetSize()
-	local barw = 64
+	local screenscale = BetterScreenScale()
+	local headerh = 64 * screenscale
+	local barw = 64 * screenscale
 
 	surface.SetDrawColor(5, 5, 5, 180)--(5,5,5,180) --背景板
-	surface.DrawRect(0, 64, wid, hei - 64)
+	surface.DrawRect(0, headerh, wid, hei - headerh)
 	surface.SetDrawColor(90, 90, 90, 180)
-	surface.DrawOutlinedRect(0, 64, wid, hei - 64)
+	surface.DrawOutlinedRect(0, headerh, wid, hei - headerh)
 
 	-- 顶部标题栏
 	surface.SetDrawColor(5, 5, 5, 220)
-	PaintGenericFrame(self, 0, 0, wid, 64, 32)
+	PaintGenericFrame(self, 0, 0, wid, headerh, 32 * screenscale)
 
 	-- 中间分割线及渐变装饰
 	surface.SetDrawColor(5, 5, 5, 160)
-	surface.DrawRect(wid * 0.5 - 16, 64, 32, hei - 128)
-	surface.SetTexture(texRightEdge)
-	surface.DrawTexturedRect(wid * 0.5 + 16, 64, barw, hei - 128)
-	surface.DrawTexturedRectRotated(wid * 0.5 - 16 - barw / 2, 64 + (hei - 128) / 2, barw, hei - 128, 180)
-	surface.SetTexture(texCorner)
-	surface.DrawTexturedRectRotated(wid * 0.5 - 16 - barw / 2, hei - 32, barw, 64, 90)
-	surface.DrawTexturedRectRotated(wid * 0.5 + 16 + barw / 2, hei - 32, barw, 64, 180)
-	surface.SetTexture(texDownEdge)
-	surface.DrawTexturedRect(wid * 0.5 - 16, hei - 64, 32, 64)
+	surface.DrawRect(wid * 0.5 - 16 * screenscale, headerh, 32 * screenscale, hei - 128 * screenscale)
+	surface.SetMaterial(matRightEdge)
+	surface.DrawTexturedRect(wid * 0.5 + 16 * screenscale, headerh, barw, hei - 128 * screenscale)
+	surface.DrawTexturedRectRotated(wid * 0.5 - 16 * screenscale - barw / 2, headerh + (hei - 128 * screenscale) / 2, barw, hei - 128 * screenscale, 180)
+	surface.SetMaterial(matCorner)
+	surface.DrawTexturedRectRotated(wid * 0.5 - 16 * screenscale - barw / 2, hei - 32 * screenscale, barw, 64 * screenscale, 90)
+	surface.DrawTexturedRectRotated(wid * 0.5 + 16 * screenscale + barw / 2, hei - 32 * screenscale, barw, 64 * screenscale, 180)
+	surface.SetMaterial(matDownEdge)
+	surface.DrawTexturedRect(wid * 0.5 - 16 * screenscale, hei - 64 * screenscale, 32 * screenscale, 64 * screenscale)
 end
 
 -- 根据玩家实体查找其对应的玩家行面板
@@ -323,7 +327,8 @@ function PANEL:CreatePlayerPanel(pl)
 	local panel = vgui.Create("ZSPlayerPanel", pl:Team() == TEAM_UNDEAD and self.ZombieList or self.HumanList)
 	panel:SetPlayer(pl)
 	panel:Dock(TOP)
-	panel:DockMargin(8, 2, 8, 2)
+	local screenscale = BetterScreenScale()
+	panel:DockMargin(8 * screenscale, 2 * screenscale, 8 * screenscale, 2 * screenscale)
 
 	self.PlayerPanels[pl] = panel
 
@@ -332,9 +337,10 @@ end
 
 -- 核心刷新函数：同步游戏内玩家列表到 UI 上，添加新玩家并移除已断开玩家
 function PANEL:RefreshScoreboard()
+	local screenscale = BetterScreenScale()
 	self.m_ServerNameLabel:SetText(GetHostName())
 	self.m_ServerNameLabel:SizeToContents()
-	self.m_ServerNameLabel:SetPos(math.min(self:GetWide() - self.m_ServerNameLabel:GetWide(), self:GetWide() * 0.75 - self.m_ServerNameLabel:GetWide() * 0.5), 32 - self.m_ServerNameLabel:GetTall() / 2)
+	self.m_ServerNameLabel:SetPos(math.min(self:GetWide() - self.m_ServerNameLabel:GetWide(), self:GetWide() * 0.75 - self.m_ServerNameLabel:GetWide() * 0.5), 32 * screenscale - self.m_ServerNameLabel:GetTall() / 2)
 
 	if self.PlayerPanels == nil then self.PlayerPanels = {} end
 
@@ -431,7 +437,7 @@ local function empty() end
 
 -- 初始化玩家行面板的所有 UI 元素
 function PANEL:Init()
-	local screenscale = math.max(0.95, BetterScreenScale())
+	local screenscale = BetterScreenScale()
 	self:SetTall(32 * screenscale)
 
 	-- 头像按钮（点击打开 Steam 资料）
@@ -457,7 +463,7 @@ function PANEL:Init()
 
 	-- 特殊人物标记图标
 	self.m_SpecialImage = vgui.Create("DImage", self)
-	self.m_SpecialImage:SetSize(16, 16)
+	self.m_SpecialImage:SetSize(16 * screenscale, 16 * screenscale)
 	self.m_SpecialImage:SetMouseInputEnabled(true)
 	self.m_SpecialImage:SetVisible(false)
 
@@ -515,7 +521,7 @@ function PANEL:Paint()
 	colTemp.r = col.r * mul
 	colTemp.g = col.g * mul
 	colTemp.b = col.b * mul
-	draw.RoundedBox(4, 0, 0, self:GetWide(), self:GetTall(), colTemp)
+	draw.RoundedBox(4 * BetterScreenScale(), 0, 0, self:GetWide(), self:GetTall(), colTemp)
 
 	-- 名片横幅：绘制在队伍底色之上、子控件之下；未佩戴或已屏蔽时为 nil
 	local ncmat = self.m_NameCardMaterial
@@ -545,15 +551,17 @@ end
 
 -- 排列玩家行内部各元素的位置
 function PANEL:PerformLayout()
-	self.m_AvatarButton:AlignLeft(16)
+	local screenscale = BetterScreenScale()
+
+	self.m_AvatarButton:AlignLeft(16 * screenscale)
 	self.m_AvatarButton:CenterVertical()
 
 	self.m_PlayerLabel:SizeToContents()
-	self.m_PlayerLabel:MoveRightOf(self.m_AvatarButton, 4)
+	self.m_PlayerLabel:MoveRightOf(self.m_AvatarButton, 4 * screenscale)
 	self.m_PlayerLabel:CenterVertical()
 
 	self.m_AFK:SizeToContents()
-	self.m_AFK:MoveRightOf(self.m_PlayerLabel, 6)
+	self.m_AFK:MoveRightOf(self.m_PlayerLabel, 6 * screenscale)
 	self.m_AFK:CenterVertical()
 
 	self.m_ScoreLabel:SizeToContents()
@@ -566,22 +574,22 @@ function PANEL:PerformLayout()
 	self.m_ClassImage:SetPos(self:GetWide() * 0.75 - self.m_ClassImage:GetWide() * 0.5, 0)
 	self.m_ClassImage:CenterVertical()
 
-	local pingsize = self:GetTall() - 4
+	local pingsize = self:GetTall() - 4 * screenscale
 
 	self.m_PingMeter:SetSize(pingsize, pingsize)
-	self.m_PingMeter:AlignRight(8)
+	self.m_PingMeter:AlignRight(8 * screenscale)
 	self.m_PingMeter:CenterVertical()
 
-	self.m_Mute:SetSize(16, 16)
-	self.m_Mute:MoveLeftOf(self.m_PingMeter, 8)
+	self.m_Mute:SetSize(16 * screenscale, 16 * screenscale)
+	self.m_Mute:MoveLeftOf(self.m_PingMeter, 8 * screenscale)
 	self.m_Mute:CenterVertical()
 
-	self.m_Friend:SetSize(16, 16)
-	self.m_Friend:MoveLeftOf(self.m_Mute, 8)
+	self.m_Friend:SetSize(16 * screenscale, 16 * screenscale)
+	self.m_Friend:MoveLeftOf(self.m_Mute, 8 * screenscale)
 	self.m_Friend:CenterVertical()
 
 	self.m_RemortLabel:SizeToContents()
-	self.m_RemortLabel:MoveLeftOf(self.m_ClassImage, 2)
+	self.m_RemortLabel:MoveLeftOf(self.m_ClassImage, 2 * screenscale)
 	self.m_RemortLabel:CenterVertical()
 
 	-- 确保全局名片面板存在
@@ -744,7 +752,8 @@ local PANEL = {}
 
 -- 初始化悬停卡片的所有 UI 元素
 function PANEL:Init()
-    self:SetSize(320, 100)
+    local scale = BetterScreenScale()
+    self:SetSize(320 * scale, 100 * scale)
     self:SetPaintBackground(false)
     self:SetVisible(false)
     self:MakePopup()
@@ -754,30 +763,30 @@ function PANEL:Init()
 
     -- 大头像（真人）
     self.PlayerAvatar = vgui.Create("AvatarImage", self)
-    self.PlayerAvatar:SetSize(64, 64)
+    self.PlayerAvatar:SetSize(64 * scale, 64 * scale)
 
     -- 大头像（机器人）
     self.BotAvatar = vgui.Create("DImage", self)
-    self.BotAvatar:SetSize(64, 64)
+    self.BotAvatar:SetSize(64 * scale, 64 * scale)
 
     -- 玩家名字标签
     self.NameLabel = self:Add("DLabel")
-    self.NameLabel:SetFont("ZS2DFontHarmonySmall")
+    self.NameLabel:SetFont("ZS2DFontHarmonySmallS")
     self.NameLabel:SetColor(COLOR_WHITE)
 
     -- SteamID 或"机器人"标签
     self.SteamIDLabel = self:Add("DLabel")
-    self.SteamIDLabel:SetFont("ZS2DFontHarmonySmall")
+    self.SteamIDLabel:SetFont("ZS2DFontHarmonySmallS")
     self.SteamIDLabel:SetColor(Color(200, 200, 200))
     
     -- 分数标签
     self.ScoreLabel = self:Add("DLabel")
-    self.ScoreLabel:SetFont("ZS2DFontHarmonySmall")
+    self.ScoreLabel:SetFont("ZS2DFontHarmonySmallS")
     self.ScoreLabel:SetColor(Color(200, 200, 200))
 
     -- 指令目标提示（仅机器人显示）：名字末尾的拼音码，可直接用于 ULX 等指令定位
     self.TargetHintLabel = self:Add("DLabel")
-    self.TargetHintLabel:SetFont("ZS2DFontHarmonySmall")
+    self.TargetHintLabel:SetFont("ZS2DFontHarmonySmallS")
     self.TargetHintLabel:SetColor(COLOR_LIMEGREEN)
 
     -- 名片横幅（玩家佩戴名片时显示在卡片顶部）
@@ -788,7 +797,7 @@ end
 
 -- 绘制悬停卡片的半透明背景和边框
 function PANEL:Paint(w, h)
-    draw.RoundedBox(8, 0, 0, w, h, Color(30, 30, 30, 240))
+    draw.RoundedBox(8 * BetterScreenScale(), 0, 0, w, h, Color(30, 30, 30, 240))
     surface.SetDrawColor(Color(100, 100, 100, 150))
     surface.DrawOutlinedRect(0, 0, w, h)
 end
@@ -796,30 +805,35 @@ end
 -- 排列悬停卡片内部各元素的位置
 -- 佩戴名片时卡片自动加高，顶部显示名片横幅，其余内容整体下移
 function PANEL:PerformLayout()
+    local scale = BetterScreenScale()
     local showCard = self.NameCardImage:IsVisible()
-    local targetTall = showCard and 140 or 100
+    local targetWide = 320 * scale
+    local targetTall = (showCard and 140 or 100) * scale
+    if self:GetWide() ~= targetWide then
+        self:SetWide(targetWide)
+    end
     if self:GetTall() ~= targetTall then
         self:SetTall(targetTall)
     end
 
-    local contentTop = 10
+    local contentTop = 10 * scale
     if showCard then
-        self.NameCardImage:SetPos(10, 10)
-        self.NameCardImage:SetSize(self:GetWide() - 20, 40)
-        contentTop = 58
+        self.NameCardImage:SetPos(10 * scale, 10 * scale)
+        self.NameCardImage:SetSize(self:GetWide() - 20 * scale, 40 * scale)
+        contentTop = 58 * scale
     end
 
-    self.PlayerAvatar:SetPos(10, contentTop)
-    self.BotAvatar:SetPos(10, contentTop)
+    self.PlayerAvatar:SetPos(10 * scale, contentTop)
+    self.BotAvatar:SetPos(10 * scale, contentTop)
 
     self.NameLabel:SizeToContents()
-    self.NameLabel:SetPos(80, contentTop + 5)
+    self.NameLabel:SetPos(80 * scale, contentTop + 5 * scale)
     self.SteamIDLabel:SizeToContents()
-    self.SteamIDLabel:SetPos(80, contentTop + 25)
+    self.SteamIDLabel:SetPos(80 * scale, contentTop + 25 * scale)
     self.ScoreLabel:SizeToContents()
-    self.ScoreLabel:SetPos(80, contentTop + 45)
+    self.ScoreLabel:SetPos(80 * scale, contentTop + 45 * scale)
     self.TargetHintLabel:SizeToContents()
-    self.TargetHintLabel:SetPos(80, contentTop + 65)
+    self.TargetHintLabel:SetPos(80 * scale, contentTop + 65 * scale)
 end
 
 -- 使用玩家数据更新卡片显示（支持真人玩家和机器人）
@@ -850,7 +864,7 @@ function PANEL:UpdateWithPlayer(ply, botAvatarMaterial, nameCardMaterial)
     else
         self.PlayerAvatar:SetVisible(true)
         self.BotAvatar:SetVisible(false)
-        self.PlayerAvatar:SetPlayer(ply, 64)
+        self.PlayerAvatar:SetPlayer(ply, math.floor(64 * BetterScreenScale()))
         self.TargetHintLabel:SetText("")
         self.SteamIDLabel:SetText(ply:SteamID())
     end
@@ -875,7 +889,7 @@ function PANEL:ShowAndUpdate(sourcePanel)
     -- 将两个信息都传递给 UpdateWithPlayer
     self:UpdateWithPlayer(player, botAvatar, nameCardMat)
     
-    local x, y = sourcePanel:LocalToScreen(sourcePanel:GetWide() + 5, 0)
+    local x, y = sourcePanel:LocalToScreen(sourcePanel:GetWide() + 5 * BetterScreenScale(), 0)
     self:SetPos(x, y)
     self:SetVisible(true)
     self.bIsThinking = true

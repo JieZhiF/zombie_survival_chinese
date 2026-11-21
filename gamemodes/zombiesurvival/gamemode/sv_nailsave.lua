@@ -395,22 +395,23 @@
         end)
 
         -- =====================================================================
-        -- 加载钉子（核心函数，可指定等级上限；幽灵预显与回合加载共用）
+        -- 加载钉子（核心函数，可指定等级上限与地图名；幽灵预显、回合加载与场景基准共用）
         -- =====================================================================
-        local function LoadNailsFromFile(maxLevel)
+        local function LoadNailsFromFile(maxLevel, mapName)
             XD_ZSMAPLOADED = true
             local copymode = GetCopyMode()
-            local datapath = GetMapDataPath()
-            if not file.Exists(datapath, "DATA") then return 0 end
+            local datapath = GetMapDataPath(mapName)
+            if not file.Exists(datapath, "DATA") then return 0, nil end
 
             local raw = file.Read(datapath, "DATA") or ""
             local data = util.JSONToTable(raw)
-            if not (data and data.enthash and data.nails) then return 0 end
+            if not (data and data.enthash and data.nails) then return 0, nil end
 
             local enthash = data.enthash    ---@type table<string, ZS_NAILEDENTITYINFO>
             local nails   = data.nails      ---@type ZS_NAILINFO[]
             local entityMap = {}
             local hammeridhash = {}
+            local anchorPos = nil
 
             for _, ent in ipairs(ents.GetAll()) do
                 local hid = ent:GetKeyValues()["hammerid"]
@@ -437,6 +438,8 @@
                         prop:SetHealth(1000)
                         prop.NoNails = false
                         prop.NoVolumeCarryCheck = true
+                        prop.NailPlacerSpawned = true
+                        prop.D3bot_ScenarioBarricadeProp = true
                         prop:Spawn()
                         prop.ExpertProtection = nil
                         prop:Activate()
@@ -470,6 +473,8 @@
                     prop:SetHealth(1000)
                     prop.NoNails = false
                     prop.NoVolumeCarryCheck = true
+                    prop.NailPlacerSpawned = true
+                    prop.D3bot_ScenarioBarricadeProp = true
                     prop:Spawn()
                     if info.color then
                         prop:SetColor(Color(
@@ -497,6 +502,9 @@
                     entityMap[tostring(key)] = ent
 
                     ent:SetPos(info.pos or vector_origin)
+                    if not ent:IsWorld() and info.pos and not anchorPos then
+                        anchorPos = info.pos
+                    end
                     ent:SetAngles(info.ang or angle_zero)
                     ent:SetSkin(info.skin or 0)
                     ent:SetBodyGroups(info.bodygroups)
@@ -544,12 +552,15 @@
                 nail:Spawn()
 
                 nail:AttachTo(baseEnt, attachEnt, nailInfo.physbone1 or 0, nailInfo.physbone2 or 0)
+                if not anchorPos and nailInfo.pos then
+                    anchorPos = nailInfo.pos
+                end
                 count = count + 1
                 ::PASS::
             end
 
             LogMsg("nailplacer_console_loaded", "Loaded %d nails from %s (level<=%d)", count, datapath, maxLevel)
-            return count
+            return count, anchorPos
         end
 
         -- =====================================================================
@@ -673,6 +684,46 @@
                 ply:PrintTranslatedMessage(HUD_PRINTTALK, "nailplacer_loaded", count)
             end
         end)
+
+        -- =====================================================================
+        -- 场景基准防线重装接口：清理旧钉子与存档道具后，按指定地图/等级重装完整防线
+        -- =====================================================================
+        local gmTarget = GM or GAMEMODE
+        if gmTarget then
+            ---@param mapName string|nil
+            ---@param tierOverride number|string|nil
+            ---@return number count
+            ---@return Vector|nil anchorPos
+            function gmTarget:LoadSavedBarricadeForScenario(mapName, tierOverride)
+                nailSaveLoaded = true
+                ClearGhosts()
+
+                for _, nail in ipairs(ents.FindByClass("prop_nail")) do
+                    if IsValid(nail) and (not nail.MapCreationID or nail:MapCreationID() <= -1) then
+                        nail:Remove()
+                    end
+                end
+                for _, prop in ipairs(ents.FindByClass("prop_physics*")) do
+                    if IsValid(prop) and (prop.NailPlacerSpawned or prop.D3bot_ScenarioBarricadeProp) then
+                        prop:Remove()
+                    end
+                end
+
+                local maxLevel = tonumber(tierOverride) or 999
+                local count, anchorPos = LoadNailsFromFile(maxLevel, mapName)
+
+                if D3bot then
+                    if D3bot.WorldCache and D3bot.WorldCache.Invalidate then
+                        D3bot.WorldCache.Invalidate()
+                    end
+                    if D3bot.FlowField and D3bot.FlowField.Invalidate then
+                        D3bot.FlowField.Invalidate()
+                    end
+                end
+
+                return count, anchorPos
+            end
+        end
 
         -- =====================================================================
         -- 等级规则配置同步（菜单"等级配置"分页）
