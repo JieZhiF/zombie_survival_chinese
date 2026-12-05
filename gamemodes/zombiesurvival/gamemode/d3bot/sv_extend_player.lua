@@ -1,5 +1,5 @@
 -- ============================================================================
--- sv_extend_player.lua — DEbot v2 Player Metatable Extensions
+-- sv_extend_player.lua — DEbot Player Metatable Extensions
 -- Unified on D3bot.NavGraph (zero duplicated SourceNav overrides), nil-safe
 -- link lookups, local trace tables with per-tick cached player filter,
 -- unified baby-bot detection, and ClassTraits-backed D3bot_RerollClass.
@@ -168,33 +168,98 @@ function meta:D3bot_GetOffshoot(offshootFactor)
 	return mem.AngsOffshoot * factor
 end
 
----Finds a nearby nailed barricade entity via random forward traces.
+local function isBarricadeOrBreakableTarget(ent, wc)
+	if not IsValid(ent) then return false end
+	if ent:GetClass() == "prop_creepernest" then
+		return true
+	end
+	if wc and wc.IsBarricadeEntity(ent) then
+		return true
+	end
+	if ent.D3bot_IsBarricade and ent:D3bot_IsBarricade() then
+		return true
+	end
+	if D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent) then
+		return true
+	end
+	return false
+end
+
+---Finds a nearby nailed barricade (or blocking door/nest) via deterministic fan & hull probes.
 function meta:D3bot_FindBarricadeEntity(samples)
 	local weapon = self:GetActiveWeapon()
-	local reach = (IsValid(weapon) and weapon.MeleeReach) or 30
-	local startPos = self:GetShootPos()
-	local dir = self:GetAimVector()
+	local reach = math.max((IsValid(weapon) and weapon.MeleeReach) or 65, 55) + 18
+	local shootPos = self:GetShootPos()
+	local footPos = self:GetPos()
+	local lowStart = Vector(footPos.x, footPos.y, footPos.z + 24)
+	local aimAng = self:EyeAngles()
+	local fwd = aimAng:Forward()
 	local wc = D3bot.WorldCache
 
 	local traceData = {
-		start = startPos,
 		filter = self,
 		mask = MASK_SOLID,
 		collisiongroup = COLLISION_GROUP_DEBRIS_TRIGGER,
 		ignoreworld = true,
 	}
 
-	for _ = 1, (samples or 1) do
-		traceData.endpos = startPos + (dir + VectorRand(-1, 1)):GetNormalized() * reach
+	-- Deterministic probe directions: straight (eye & waist), horizontal fan (+/-25 deg), pitch (+/-20 deg)
+	local probes = {
+		{ start = shootPos, dir = fwd },
+		{ start = lowStart, dir = fwd },
+		{ start = shootPos, dir = Angle(aimAng.p, aimAng.y + 25, 0):Forward() },
+		{ start = shootPos, dir = Angle(aimAng.p, aimAng.y - 25, 0):Forward() },
+		{ start = shootPos, dir = Angle(aimAng.p - 20, aimAng.y, 0):Forward() },
+		{ start = shootPos, dir = Angle(aimAng.p + 20, aimAng.y, 0):Forward() },
+	}
+
+	local bestEnt, bestPos, bestDistSqr = nil, nil, math.huge
+	local nestEnt, nestPos = nil, nil
+
+	for i = 1, #probes do
+		local p = probes[i]
+		traceData.start = p.start
+		traceData.endpos = p.start + p.dir * reach
 		local tr = util.TraceLine(traceData)
 		local trEnt = tr.Entity
-		if tr.Hit and IsValid(trEnt) then
-			local isBarricade = (wc and wc.IsBarricadeEntity(trEnt))
-				or (trEnt.D3bot_IsBarricade and trEnt:D3bot_IsBarricade())
-			if isBarricade then
-				return trEnt, tr.HitPos
+		if tr.Hit and IsValid(trEnt) and isBarricadeOrBreakableTarget(trEnt, wc) then
+			if trEnt:GetClass() == "prop_creepernest" then
+				nestEnt = nestEnt or trEnt
+				nestPos = nestPos or tr.HitPos
+			else
+				local d2 = p.start:DistToSqr(tr.HitPos)
+				if d2 < bestDistSqr then
+					bestDistSqr = d2
+					bestEnt = trEnt
+					bestPos = tr.HitPos
+				end
 			end
 		end
+	end
+
+	if bestEnt then
+		return bestEnt, bestPos
+	end
+
+	-- Compact forward hull fallback to catch thin planks / diagonal slats
+	local hullTr = util.TraceHull({
+		start = lowStart,
+		endpos = lowStart + fwd * reach,
+		mins = Vector(-12, -12, -8),
+		maxs = Vector(12, 12, 28),
+		filter = self,
+		mask = MASK_SOLID,
+		ignoreworld = true,
+	})
+	if hullTr.Hit and IsValid(hullTr.Entity) and isBarricadeOrBreakableTarget(hullTr.Entity, wc) then
+		if hullTr.Entity:GetClass() == "prop_creepernest" then
+			return hullTr.Entity, hullTr.HitPos
+		end
+		return hullTr.Entity, hullTr.HitPos
+	end
+
+	if nestEnt then
+		return nestEnt, nestPos
 	end
 
 	return nil, nil

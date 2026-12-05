@@ -1,5 +1,5 @@
 -- ============================================================================
--- undead_fleshcreeper.lua — DEbot v2 Clean Modular Flesh Creeper Handler
+-- undead_fleshcreeper.lua — DEbot Clean Modular Flesh Creeper Handler
 -- Complete rewrite replacing the legacy 3,279-line monolith (~500 lines).
 -- Key improvements:
 --   1. ZERO continue keywords, ZERO ents.GetAll(), pure Lua 5.1 / LuaJIT.

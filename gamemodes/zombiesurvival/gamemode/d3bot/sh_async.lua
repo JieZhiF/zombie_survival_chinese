@@ -1,5 +1,5 @@
 -- ============================================================================
--- sh_async.lua — DEbot v2 Budget-Capped Cooperative Coroutine Scheduler
+-- sh_async.lua — DEbot Budget-Capped Cooperative Coroutine Scheduler
 -- Preserves D3bot.Async.Run compatibility wrapper while introducing
 -- D3bot.Scheduler for time-sliced AI tasks (FlowField, ambush search,
 -- Flesh Creeper build-position search, etc.).

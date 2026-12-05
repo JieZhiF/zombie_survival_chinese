@@ -1,5 +1,5 @@
 -- ============================================================================
--- sv_zs_worldcache.lua — DEbot v2 Event-Driven ZS World Entity Cache
+-- sv_zs_worldcache.lua — DEbot Event-Driven ZS World Entity Cache
 -- Eliminates all ents.GetAll() and hot-path ents.FindByClass() scans by
 -- tracking barricades, unnailed props, nests, sigils, spawns, gas spawners,
 -- deployables, and per-tick player/human snapshots.
@@ -657,8 +657,25 @@ if hook and hook.Add then
 		end
 	end
 
+	-- Fast O(1) prefix filter so projectiles, particles, weapons, and gibs never allocate a timer.
+	local function isPossiblyTrackedClass(cls)
+		if not cls or cls == "" then return false end
+		local p4 = string.sub(cls, 1, 4)
+		if p4 == "prop" or p4 == "info" or p4 == "env_" then
+			return true
+		end
+		local p5 = string.sub(cls, 1, 5)
+		if p5 == "point" then
+			return true
+		end
+		return cls == "zombiegasses" or cls == "status_poisonzombie"
+	end
+
 	hook.Add("OnEntityCreated", hookPrefix .. "EntityCreated", function(ent)
-		-- Defer 0s so entity class/fields finish initializing
+		if not IsValid(ent) then return end
+		local cls = ent.GetClass and ent:GetClass() or nil
+		if cls and not isPossiblyTrackedClass(cls) then return end
+		-- Defer 0s so entity fields (e.g. nail state / owner) finish initializing
 		if timer and timer.Simple then
 			timer.Simple(0, function()
 				if IsValid(ent) then

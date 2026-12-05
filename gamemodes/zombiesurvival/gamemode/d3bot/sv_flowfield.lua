@@ -72,6 +72,17 @@ local function getCurrentWave()
 	return 0
 end
 
+local function nodeKey(node)
+	if not node then return nil end
+	if D3bot.NavGraph and D3bot.NavGraph.GetNodeKey then
+		return D3bot.NavGraph.GetNodeKey(node)
+	end
+	if not istable(node) and node.GetID then
+		return node:GetID()
+	end
+	return node
+end
+
 local function collectHumanSeedNodes()
 	local seeds = {}
 	local seen = {}
@@ -88,8 +99,9 @@ local function collectHumanSeedNodes()
 			and (not ply.IsFlagSet or not ply:IsFlagSet(flNoTarget)) then
 			local pos = ply.GetPos and ply:GetPos()
 			local node = resolveNode(pos)
-			if node and not seen[node] then
-				seen[node] = true
+			local key = nodeKey(node)
+			if key ~= nil and not seen[key] then
+				seen[key] = true
 				seeds[#seeds + 1] = node
 			end
 		end
@@ -117,8 +129,9 @@ local function collectSigilSeedNodes()
 			if not corrupted and healthOk then
 				local pos = sigil.GetPos and sigil:GetPos()
 				local node = resolveNode(pos)
-				if node and not seen[node] then
-					seen[node] = true
+				local key = nodeKey(node)
+				if key ~= nil and not seen[key] then
+					seen[key] = true
 					seeds[#seeds + 1] = node
 				end
 			end
@@ -144,7 +157,7 @@ local function canTraverseForward(fromNode, toNode, link, wave)
 		if dir == "Backward" and link.Nodes and link.Nodes[2] ~= fromNode then
 			return false
 		end
-		if D3bot.BlacklistedLinks and D3bot.BlacklistedLinks[link] then
+		if D3bot.IsLinkBlacklisted and D3bot.IsLinkBlacklisted(link) then
 			return false
 		end
 	end
@@ -183,113 +196,101 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 	local newNearestHuman = {}
 	local newSigilDist = {}
 
-	-- Combined queue entry or two queues sharing a single pass:
-	-- Using a single Indexed Min-Heap keyed by `math.min(humanDist, sigilDist)`
+	-- Combined queue entry sharing a single pass:
+	-- Indexed Min-Heap keyed by stable nodeKey (`node` for D3botNav, `GetID()` for SourceNav)
 	-- lets us relax both human and sigil distance labels in ONE reverse Dijkstra pass!
 	local minKeyByNode = {}
-	local queue = D3bot.NewSortedQueue(function(nodeA, nodeB)
-		return (minKeyByNode[nodeA] or mathHuge) > (minKeyByNode[nodeB] or mathHuge)
+	local nodeByKey = {}
+	local queue = D3bot.NewSortedQueue(function(keyA, keyB)
+		return (minKeyByNode[keyA] or mathHuge) > (minKeyByNode[keyB] or mathHuge)
 	end)
 
 	for i = 1, #humanSeeds do
 		local seed = humanSeeds[i]
-		if seed then
-			newHumanDist[seed] = 0
-			newNearestHuman[seed] = seed
-			minKeyByNode[seed] = 0
-			queue:Enqueue(seed)
+		local key = nodeKey(seed)
+		if key ~= nil then
+			nodeByKey[key] = seed
+			newHumanDist[key] = 0
+			newNearestHuman[key] = seed
+			minKeyByNode[key] = 0
+			queue:Enqueue(key)
 		end
 	end
 
 	for i = 1, #sigilSeeds do
 		local seed = sigilSeeds[i]
-		if seed then
-			newSigilDist[seed] = 0
-			minKeyByNode[seed] = 0
-			queue:Enqueue(seed)
+		local key = nodeKey(seed)
+		if key ~= nil then
+			nodeByKey[key] = seed
+			newSigilDist[key] = 0
+			minKeyByNode[key] = 0
+			queue:Enqueue(key)
 		end
 	end
 
 	local visitedCount = 0
 	local navGraph = D3bot.NavGraph
 
-	while true do
-		local curr = queue:Dequeue()
-		if not curr then break end
+	local function relaxEdge(prevNode, curr, link, currHumanDist, currHumanRoot, currSigilDist)
+		if not prevNode or not canTraverseForward(prevNode, curr, link, wave) then return end
+		local prevKey = nodeKey(prevNode)
+		if prevKey == nil then return end
+		local stepCost = getStepCost(prevNode, curr, link)
+		local updated = false
 
-		visitedCount = visitedCount + 1
-		local currHumanDist = newHumanDist[curr] or mathHuge
-		local currHumanRoot = newNearestHuman[curr]
-		local currSigilDist = newSigilDist[curr] or mathHuge
-
-		if istable(curr) and curr.LinkByLinkedNode then
-			for prevNode, link in pairs(curr.LinkByLinkedNode) do
-				if canTraverseForward(prevNode, curr, link, wave) then
-					local stepCost = getStepCost(prevNode, curr, link)
-					local updated = false
-
-					if currHumanDist < mathHuge then
-						local candHuman = currHumanDist + stepCost
-						if candHuman < (newHumanDist[prevNode] or mathHuge) then
-							newHumanDist[prevNode] = candHuman
-							newNearestHuman[prevNode] = currHumanRoot
-							updated = true
-						end
-					end
-
-					if currSigilDist < mathHuge then
-						local candSigil = currSigilDist + stepCost
-						if candSigil < (newSigilDist[prevNode] or mathHuge) then
-							newSigilDist[prevNode] = candSigil
-							updated = true
-						end
-					end
-
-					if updated then
-						local bestH = newHumanDist[prevNode] or mathHuge
-						local bestS = newSigilDist[prevNode] or mathHuge
-						minKeyByNode[prevNode] = bestH < bestS and bestH or bestS
-						queue:Enqueue(prevNode)
-					end
-				end
-			end
-		elseif navGraph and navGraph.GetNeighbors then
-			for _, edge in ipairs(navGraph.GetNeighbors(curr)) do
-				local prevNode = edge.node
-				local link = edge.link
-				if prevNode and canTraverseForward(prevNode, curr, link, wave) then
-					local stepCost = getStepCost(prevNode, curr, link)
-					local updated = false
-
-					if currHumanDist < mathHuge then
-						local candHuman = currHumanDist + stepCost
-						if candHuman < (newHumanDist[prevNode] or mathHuge) then
-							newHumanDist[prevNode] = candHuman
-							newNearestHuman[prevNode] = currHumanRoot
-							updated = true
-						end
-					end
-
-					if currSigilDist < mathHuge then
-						local candSigil = currSigilDist + stepCost
-						if candSigil < (newSigilDist[prevNode] or mathHuge) then
-							newSigilDist[prevNode] = candSigil
-							updated = true
-						end
-					end
-
-					if updated then
-						local bestH = newHumanDist[prevNode] or mathHuge
-						local bestS = newSigilDist[prevNode] or mathHuge
-						minKeyByNode[prevNode] = bestH < bestS and bestH or bestS
-						queue:Enqueue(prevNode)
-					end
-				end
+		if currHumanDist < mathHuge then
+			local candHuman = currHumanDist + stepCost
+			if candHuman < (newHumanDist[prevKey] or mathHuge) then
+				newHumanDist[prevKey] = candHuman
+				newNearestHuman[prevKey] = currHumanRoot
+				updated = true
 			end
 		end
 
-		if canYield and (visitedCount % 32) == 0 then
-			scheduler.YieldIfOverBudget()
+		if currSigilDist < mathHuge then
+			local candSigil = currSigilDist + stepCost
+			if candSigil < (newSigilDist[prevKey] or mathHuge) then
+				newSigilDist[prevKey] = candSigil
+				updated = true
+			end
+		end
+
+		if updated then
+			nodeByKey[prevKey] = prevNode
+			local bestH = newHumanDist[prevKey] or mathHuge
+			local bestS = newSigilDist[prevKey] or mathHuge
+			minKeyByNode[prevKey] = bestH < bestS and bestH or bestS
+			queue:Enqueue(prevKey)
+		end
+	end
+
+	while true do
+		local currKey = queue:Dequeue()
+		if currKey == nil then break end
+		local curr = nodeByKey[currKey]
+		if curr then
+			visitedCount = visitedCount + 1
+			local currHumanDist = newHumanDist[currKey] or mathHuge
+			local currHumanRoot = newNearestHuman[currKey]
+			local currSigilDist = newSigilDist[currKey] or mathHuge
+
+			if istable(curr) and curr.LinkByLinkedNode then
+				for prevNode, link in pairs(curr.LinkByLinkedNode) do
+					relaxEdge(prevNode, curr, link, currHumanDist, currHumanRoot, currSigilDist)
+				end
+			elseif navGraph and navGraph.ForEachIncoming then
+				navGraph.ForEachIncoming(curr, function(prevNode, link)
+					relaxEdge(prevNode, curr, link, currHumanDist, currHumanRoot, currSigilDist)
+				end)
+			elseif navGraph and navGraph.GetNeighbors then
+				for _, edge in ipairs(navGraph.GetNeighbors(curr)) do
+					relaxEdge(edge.node, curr, edge.link, currHumanDist, currHumanRoot, currSigilDist)
+				end
+			end
+
+			if canYield and (visitedCount % 32) == 0 then
+				scheduler.YieldIfOverBudget()
+			end
 		end
 	end
 
@@ -355,8 +356,9 @@ function FlowField.GetDistToHuman(posOrNode)
 	if not posOrNode then return mathHuge end
 	ensureFresh(true)
 	local node = resolveNode(posOrNode)
-	if not node then return mathHuge end
-	local dist = humanDistByNode[node]
+	local key = nodeKey(node)
+	if key == nil then return mathHuge end
+	local dist = humanDistByNode[key]
 	if not dist then return mathHuge end
 	if isVectorLike(posOrNode) then
 		local nodePos = D3bot.NavGraph and D3bot.NavGraph.GetNodePos(node) or node.Pos
@@ -375,8 +377,9 @@ function FlowField.GetDistToSigil(posOrNode)
 	if not posOrNode then return mathHuge end
 	ensureFresh(true)
 	local node = resolveNode(posOrNode)
-	if not node then return mathHuge end
-	local dist = sigilDistByNode[node]
+	local key = nodeKey(node)
+	if key == nil then return mathHuge end
+	local dist = sigilDistByNode[key]
 	if not dist then return mathHuge end
 	if isVectorLike(posOrNode) then
 		local nodePos = D3bot.NavGraph and D3bot.NavGraph.GetNodePos(node) or node.Pos
@@ -394,8 +397,9 @@ function FlowField.GetNearestHumanNode(posOrNode)
 	if not posOrNode then return nil end
 	ensureFresh(true)
 	local node = resolveNode(posOrNode)
-	if not node then return nil end
-	return nearestHumanNodeByNode[node]
+	local key = nodeKey(node)
+	if key == nil then return nil end
+	return nearestHumanNodeByNode[key]
 end
 
 ---Returns diagnostic statistics for the most recent FlowField build.

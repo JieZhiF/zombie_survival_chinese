@@ -541,7 +541,7 @@ local function formatMarkdownReport(report)
 	local m = report.memory
 	local e = report.events
 	local lines = {
-		"# DEbot v2 Scenario Benchmark Report",
+		"# DEbot Scenario Benchmark Report",
 		"",
 		string.format("- **Map**: `%s`", report.map),
 		string.format("- **Tier**: `%s` (%d Survivor Bots vs %d Zombie Bots, Wave %d, +%d Bosses)",

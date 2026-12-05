@@ -1,5 +1,5 @@
 -- ============================================================================
--- undead_fallback.lua — DEbot v2 General Undead Bot Handler
+-- undead_fallback.lua — DEbot General Undead Bot Handler
 -- Refactored to:
 --   1. Fix IsPathClearOfBarricades inverted trace filter.
 --   2. Replace hardcoded class monolith with modular ClassTraits ability runner
@@ -236,7 +236,8 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 	end
 
 	-- 10. Door opener bosses (Doom Crab, Extinction Crab, huge bosses): USE doors instead of punching them
-	if traits.door_opener and facesHindrance then
+	if traits.door_opener and facesHindrance and (vol.NextDoorOpenerTrace or 0) <= now then
+		vol.NextDoorOpenerTrace = now + 0.25
 		local eyePos = bot:EyePos()
 		local tr = util.TraceLine({
 			start = eyePos,
@@ -267,6 +268,82 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			end
 		end
 	end
+end
+
+--------------------------------------------------------------------------------
+-- Pure Stuck Recovery Policy (unit-testable)
+--------------------------------------------------------------------------------
+
+---Evaluate staged recovery action when a zombie bot is stuck.
+---@param state table { now, stuckSince, lastDamage, isBoss, isBaby, suicideEnabled, suicideSec, attackingBarricade, lastWarpAt, stuckStage }
+---@return string action "none" | "retarget" | "warp" | "suicide"
+function HANDLER.EvaluateStuckRecovery(state)
+	if not state or not state.stuckSince then return "none" end
+	local now = state.now or 0
+	local elapsed = now - state.stuckSince
+	if elapsed < 0 then return "none" end
+
+	-- Active effective combat/barricade breaking is not a true stuck state.
+	local lastDmg = state.lastDamage or 0
+	if lastDmg > 0 and (now - lastDmg) <= 4 then
+		return "none"
+	end
+
+	local suicideSec = math.max(tonumber(state.suicideSec) or 15, 5)
+	local stage = state.stuckStage or 0
+
+	if state.isBaby then
+		if elapsed >= math.min(12, suicideSec) then
+			return "suicide"
+		end
+		return "none"
+	end
+
+	if state.isBoss then
+		if stage < 1 and elapsed >= 6 then
+			return "retarget"
+		end
+		local bossTimeout = suicideSec * 2
+		local lastWarp = state.lastWarpAt or -999
+		if elapsed >= bossTimeout and (now - lastWarp) >= 20 then
+			return "warp"
+		end
+		return "none"
+	end
+
+	-- Regular zombie: stage 1 retarget/repath, stage 2 gentle suicide & SmartSpawn.
+	if stage < 1 and elapsed >= 6 then
+		return "retarget"
+	end
+	if state.suicideEnabled ~= false and not state.attackingBarricade and elapsed >= suicideSec then
+		return "suicide"
+	end
+	return "none"
+end
+
+---Find a clear nearby nav node position to gently unstick a Boss bot without suiciding.
+local function tryWarpBossToNavNode(bot)
+	local nav = D3bot.NavGraph
+	if not nav or not nav.GetNearestNode or not nav.GetNodePos then return false end
+	local node = nav.GetNearestNode(bot:GetPos())
+	if not node then return false end
+	local nodePos = nav.GetNodePos(node)
+	if not nodePos then return false end
+
+	local dest = nodePos + Vector(0, 0, 8)
+	local mins, maxs = bot:GetHull()
+	local tr = util.TraceHull({
+		start = dest,
+		endpos = dest + Vector(0, 0, 4),
+		mins = mins or Vector(-16, -16, 0),
+		maxs = maxs or Vector(16, 16, 72),
+		filter = bot,
+		mask = MASK_PLAYERSOLID,
+	})
+	if tr.Hit then return false end
+
+	bot:SetPos(dest)
+	return true
 end
 
 --------------------------------------------------------------------------------
@@ -308,15 +385,18 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 
 	actions = actions or {}
 
-	-- Search for barricade entity on hindrance; flag nest blocking into unified obstacle avoidance
-	if facesHindrance and (CurTime() - (bot.D3bot_LastDamage or 0) > 2) then
+	-- Search for barricade entity on hindrance (throttled to 5Hz); flag nest blocking into unified obstacle avoidance
+	local scanNow = CurTime()
+	if facesHindrance and (scanNow - (bot.D3bot_LastDamage or 0) > 1.5) and (vol.NextBarricadeScan or 0) <= scanNow then
+		vol.NextBarricadeScan = scanNow + 0.2
 		local entity, entityPos = bot:D3bot_FindBarricadeEntity(1)
 		if IsValid(entity) and entityPos then
 			if entity:GetClass() == "prop_creepernest" then
-				vol.NestBlockingStart = vol.NestBlockingStart or CurTime()
+				vol.NestBlockingStart = vol.NestBlockingStart or scanNow
 			else
 				mem.BarricadeAttackEntity = entity
 				mem.BarricadeAttackPos = entityPos
+				mem.BarricadeLockUntil = scanNow + 3.0
 			end
 		end
 	end
@@ -377,15 +457,54 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	-- Execute modular class traits (all 81 classes)
 	executeClassAbilities(bot, mem, actions, facesHindrance, minorStuck, majorStuck)
 
-	-- Baby bot stuck timeout (12s)
-	if bot.D3bot_IsBabyBot and bot:D3bot_IsBabyBot() then
-		if majorStuck then
-			vol.BabyStuckTime = vol.BabyStuckTime or CurTime()
-			if CurTime() - vol.BabyStuckTime > 12 then
-				bot:Kill()
+	-- Staged stuck recovery (stage 1: retarget & repath; stage 2: suicide for regular/baby, nav-node warp for Boss)
+	local now = CurTime()
+	local isBaby = bot.D3bot_IsBabyBot and bot:D3bot_IsBabyBot() or false
+	local isBoss = D3bot.ClassTraits and D3bot.ClassTraits.IsBoss(bot:GetZombieClass()) or false
+	local attackingBarricade = IsValid(mem.BarricadeAttackEntity) and (mem.BarricadeLockUntil or 0) > now
+
+	if majorStuck or (facesHindrance and (not bot.D3bot_LastDamage or now - bot.D3bot_LastDamage > 4)) then
+		vol.StuckSince = vol.StuckSince or now
+	elseif not facesHindrance and bot:GetVelocity():Length2DSqr() > 40 * 40 then
+		vol.StuckSince = nil
+		vol.StuckStage = nil
+	end
+
+	if vol.StuckSince then
+		local action = HANDLER.EvaluateStuckRecovery({
+			now = now,
+			stuckSince = vol.StuckSince,
+			lastDamage = bot.D3bot_LastDamage or 0,
+			isBoss = isBoss,
+			isBaby = isBaby,
+			suicideEnabled = D3bot.StuckSuicideEnabled ~= false,
+			suicideSec = D3bot.StuckSuicideSec or 15,
+			attackingBarricade = attackingBarricade,
+			lastWarpAt = vol.LastBossWarpAt or -999,
+			stuckStage = vol.StuckStage or 0,
+		})
+
+		if action == "retarget" then
+			vol.StuckStage = 1
+			mem.BarricadeAttackEntity = nil
+			mem.BarricadeAttackPos = nil
+			mem.BarricadeLockUntil = nil
+			mem.ForceRecomputePath = true
+			actions.Jump = true
+			actions.Duck = true
+			HANDLER.RerollTarget(bot)
+		elseif action == "warp" then
+			vol.LastBossWarpAt = now
+			vol.StuckSince = now
+			vol.StuckStage = 1
+			if tryWarpBossToNavNode(bot) then
+				mem.ForceRecomputePath = true
+				HANDLER.RerollTarget(bot)
 			end
-		else
-			vol.BabyStuckTime = nil
+		elseif action == "suicide" then
+			vol.StuckSince = nil
+			vol.StuckStage = nil
+			bot:Kill()
 		end
 	end
 
@@ -436,6 +555,13 @@ local function selectNestSpawnTarget(bot, nestPos)
 		return blueSigils[1].sigil, "sigil_near_nest"
 	end
 	return nil, nil
+end
+
+-- Module-level reusable path cost callback (avoids per-tick closure allocation in ThinkFunction).
+local function lethalPathCostFunction(node, linkedNode, link)
+	if not link then return 0 end
+	local meta = D3bot.GetLinkMetadata and D3bot.GetLinkMetadata(link) or D3bot.LinkMetadata[link]
+	return (meta and meta.ZombieDeathCost) or 0
 end
 
 function HANDLER.ThinkFunction(bot)
@@ -565,7 +691,7 @@ function HANDLER.ThinkFunction(bot)
 						local d2 = botPos:DistToSqr(pl:GetPos())
 						if d2 < 500 * 500 then
 							-- Prioritize humans currently reviving a downed teammate!
-							local isRescuing = ZSDowned and ZSDowned.GetRescuing and IsValid(ZSDowned.GetRescuing(pl))
+							local isRescuing = dir and dir.IsRescuing and dir.IsRescuing(pl)
 							local score = isRescuing and (d2 * 0.25) or d2
 							if score < bestScore and bot:D3bot_CanSeeTarget(nil, pl) then
 								bestScore = score
@@ -603,12 +729,8 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
-	-- 4. Pathfinding via unified D3bot.NavGraph & D3bot.GetLinkMetadata
-	local function pathCostFunction(node, linkedNode, link)
-		if not mem.ConsidersPathLethality or not link then return 0 end
-		local meta = D3bot.GetLinkMetadata and D3bot.GetLinkMetadata(link) or D3bot.LinkMetadata[link]
-		return (meta and meta.ZombieDeathCost) or 0
-	end
+	-- 4. Pathfinding via unified D3bot.NavGraph & D3bot.GetLinkMetadata (reusable callback)
+	local pathCostFn = mem.ConsidersPathLethality and lethalPathCostFunction or nil
 
 	local hasLegalTarget = HANDLER.CanBeTgt(bot, mem.TgtOrNil) or mem.PosTgtOrNil or mem.NodeTgtOrNil
 	if not hasLegalTarget then
@@ -616,17 +738,20 @@ function HANDLER.ThinkFunction(bot)
 			mem.NextNoTargetRetry = now + 2
 			HANDLER.RerollTarget(bot)
 			if HANDLER.CanBeTgt(bot, mem.TgtOrNil) then
-				bot:D3bot_UpdatePath(pathCostFunction, nil)
+				bot:D3bot_UpdatePath(pathCostFn, nil)
 			end
 		end
-	elseif bot:D3bot_ShouldRecomputePath() then
-		bot:D3bot_UpdatePath(pathCostFunction, nil)
+	elseif bot:D3bot_ShouldRecomputePath() and (not mem.NextPathFailRetry or mem.NextPathFailRetry <= now) then
+		bot:D3bot_UpdatePath(pathCostFn, nil)
 		if not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
 			mem.ForceRecomputePath = true
+			mem.NextPathFailRetry = now + 1.0
 			if not mem.NextNoTargetRetry or mem.NextNoTargetRetry < now then
 				mem.NextNoTargetRetry = now + 2
 				HANDLER.RerollTarget(bot)
 			end
+		else
+			mem.NextPathFailRetry = nil
 		end
 	end
 end
@@ -650,9 +775,12 @@ function HANDLER.OnDoDamageFunction(bot, ent, dmg)
 	local mem = bot.D3bot_Mem
 	if not mem then return end
 	local wc = D3bot.WorldCache
-	if IsValid(ent) and ((wc and wc.IsBarricadeEntity(ent)) or (ent.D3bot_IsBarricade and ent:D3bot_IsBarricade())) then
+	if IsValid(ent) and ((wc and wc.IsBarricadeEntity(ent))
+		or (ent.D3bot_IsBarricade and ent:D3bot_IsBarricade())
+		or (D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent))) then
 		mem.BarricadeAttackEntity = ent
 		mem.BarricadeAttackPos = dmg:GetDamagePosition()
+		mem.BarricadeLockUntil = CurTime() + 3.0
 	end
 end
 
@@ -703,48 +831,216 @@ function HANDLER.CanBeTgt(bot, target)
 	return false
 end
 
+---Base tactical value for non-human objective entities (turrets/crates/sigils).
+---@param ent any
+---@return number
+function HANDLER.GetObjectiveValue(ent)
+	if not ent then return 60 end
+	local cls = ent.GetClass and ent:GetClass() or ent.class or ""
+	if cls == "prop_obj_sigil" then
+		return 95
+	end
+	if string.find(cls, "turret", 1, true) or string.sub(cls, 1, 11) == "prop_zapper" then
+		return 110
+	end
+	if cls == "prop_arsenalcrate" or cls == "prop_resupplybox" then
+		return 100
+	end
+	return 70
+end
+
+local function weightedPick(entries, randFn)
+	local count = #entries
+	if count == 0 then return nil end
+	if count == 1 then return entries[1].target end
+
+	local totalWeight = 0
+	for i = 1, count do
+		totalWeight = totalWeight + entries[i].weight
+	end
+	if totalWeight <= 0 then
+		local idx = math.floor(randFn() * count) + 1
+		if idx > count then idx = count end
+		return entries[idx].target
+	end
+
+	local roll = randFn() * totalWeight
+	local acc = 0
+	for i = 1, count do
+		acc = acc + entries[i].weight
+		if roll <= acc then
+			return entries[i].target
+		end
+	end
+	return entries[count].target
+end
+
+---Distance- and value-weighted target selection splitting pressure between humans and key objectives.
+---@param botPos GVector|nil
+---@param humans table
+---@param downed table
+---@param sigils table
+---@param deployables table
+---@param getDistFn function|nil function(target, kind) -> number
+---@param splitPct number|nil 0..80 percentage routed to objectives when both pools exist
+---@param randFn function|nil returns [0, 1)
+---@param isRescuingFn function|nil function(pl) -> boolean
+---@return any|nil
+function HANDLER.PickWeightedTarget(botPos, humans, downed, sigils, deployables, getDistFn, splitPct, randFn, isRescuingFn)
+	randFn = randFn or math.random
+	splitPct = math.Clamp(tonumber(splitPct) or 25, 0, 80)
+
+	local function resolveDist(tgt, kind)
+		if getDistFn then
+			local d = getDistFn(tgt, kind)
+			if d and d < math.huge then
+				return math.max(0, d)
+			end
+		end
+		if botPos and tgt and tgt.GetPos then
+			return math.max(0, botPos:Distance(tgt:GetPos()))
+		end
+		return 600
+	end
+
+	local humanPool = {}
+	for i = 1, #(humans or {}) do
+		local pl = humans[i]
+		if pl then
+			local baseVal = 100
+			if isRescuingFn and isRescuingFn(pl) then
+				baseVal = baseVal * 2.5
+			end
+			local dist = resolveDist(pl, "human")
+			humanPool[#humanPool + 1] = {
+				target = pl,
+				weight = baseVal / (1 + dist / 600),
+			}
+		end
+	end
+
+	-- Downed humans: primary fallback if no standing humans, otherwise small finishing weight.
+	local downedBase = (#humanPool == 0) and 80 or 20
+	for i = 1, #(downed or {}) do
+		local dPl = downed[i]
+		if dPl then
+			local dist = resolveDist(dPl, "downed")
+			humanPool[#humanPool + 1] = {
+				target = dPl,
+				weight = downedBase / (1 + dist / 600),
+			}
+		end
+	end
+
+	local objectivePool = {}
+	for i = 1, #(sigils or {}) do
+		local s = sigils[i]
+		if s then
+			local dist = resolveDist(s, "sigil")
+			objectivePool[#objectivePool + 1] = {
+				target = s,
+				weight = HANDLER.GetObjectiveValue(s) / (1 + dist / 600),
+			}
+		end
+	end
+	for i = 1, #(deployables or {}) do
+		local dep = deployables[i]
+		if dep then
+			local dist = resolveDist(dep, "deployable")
+			objectivePool[#objectivePool + 1] = {
+				target = dep,
+				weight = HANDLER.GetObjectiveValue(dep) / (1 + dist / 600),
+			}
+		end
+	end
+
+	local chosenPool
+	if #humanPool > 0 and #objectivePool > 0 then
+		if (randFn() * 100) < splitPct then
+			chosenPool = objectivePool
+		else
+			chosenPool = humanPool
+		end
+	elseif #humanPool > 0 then
+		chosenPool = humanPool
+	elseif #objectivePool > 0 then
+		chosenPool = objectivePool
+	else
+		return nil
+	end
+
+	return weightedPick(chosenPool, randFn)
+end
+
 function HANDLER.RerollTarget(bot)
 	local wc = D3bot.WorldCache
-	local targets = {}
+	local dir = D3bot.Director
+	local ff = D3bot.FlowField
+	local botPos = bot:GetPos()
 
-	-- 1. Living humans
-	local humans = wc and wc.GetHumans() or D3bot.RemoveObsDeadTgts(team.GetPlayers(TEAM_HUMAN))
-	for i = 1, #humans do
-		if IsValid(humans[i]) and humans[i] ~= bot then
-			targets[#targets + 1] = humans[i]
+	local rawHumans = wc and wc.GetHumans() or D3bot.RemoveObsDeadTgts(team.GetPlayers(TEAM_HUMAN))
+	local humans = {}
+	for i = 1, #rawHumans do
+		local h = rawHumans[i]
+		if IsValid(h) and h ~= bot then
+			humans[#humans + 1] = h
 		end
 	end
 
-	-- 2. Downed humans (if no standing humans, or small chance to finish them)
-	if D3bot.Director then
-		local downed = D3bot.Director.GetDownedHumans()
-		if #targets == 0 or (#downed > 0 and math.random(1, 4) == 1) then
-			for i = 1, #downed do
-				if IsValid(downed[i]) then
-					targets[#targets + 1] = downed[i]
-				end
+	local downed = {}
+	if dir and dir.GetDownedHumans then
+		local rawDowned = dir.GetDownedHumans()
+		for i = 1, #rawDowned do
+			if IsValid(rawDowned[i]) then
+				downed[#downed + 1] = rawDowned[i]
 			end
 		end
 	end
 
-	-- 3. Uncorrupted sigils & deployables from WorldCache
+	local sigils = {}
+	local deployables = {}
 	if wc then
-		local sigils = wc.GetSigils(true)
-		for i = 1, #sigils do
-			if IsValid(sigils[i]) then
-				targets[#targets + 1] = sigils[i]
+		local rawSigils = wc.GetSigils(true)
+		for i = 1, #rawSigils do
+			if IsValid(rawSigils[i]) then
+				sigils[#sigils + 1] = rawSigils[i]
 			end
 		end
-		local deployables = wc.GetDeployables()
-		for i = 1, #deployables do
-			if IsValid(deployables[i]) then
-				targets[#targets + 1] = deployables[i]
+		local rawDeps = wc.GetDeployables()
+		for i = 1, #rawDeps do
+			if IsValid(rawDeps[i]) then
+				deployables[#deployables + 1] = rawDeps[i]
 			end
 		end
 	end
 
-	if #targets > 0 then
-		bot:D3bot_SetTgtOrNil(targets[math.random(#targets)], false, nil)
+	local function getDist(tgt, kind)
+		if ff and kind == "sigil" and ff.GetDistToSigil then
+			local d = ff.GetDistToSigil(botPos)
+			if d and d < math.huge then
+				return math.max(d, botPos:Distance(tgt:GetPos()))
+			end
+		end
+		return botPos:Distance(tgt:GetPos())
+	end
+
+	local splitPct = D3bot.ObjectiveSplitPct
+	if splitPct == nil then splitPct = 25 end
+
+	local picked = HANDLER.PickWeightedTarget(
+		botPos,
+		humans,
+		downed,
+		sigils,
+		deployables,
+		getDist,
+		splitPct,
+		math.random,
+		dir and dir.IsRescuing or nil
+	)
+
+	if picked then
+		bot:D3bot_SetTgtOrNil(picked, false, nil)
 	else
 		bot:D3bot_ResetTgt()
 	end

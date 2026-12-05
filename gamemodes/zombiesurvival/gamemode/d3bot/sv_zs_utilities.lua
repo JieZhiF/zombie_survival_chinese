@@ -1,5 +1,5 @@
 -- ============================================================================
--- sv_zs_utilities.lua — DEbot v2 Shared ZS Utility Facade
+-- sv_zs_utilities.lua — DEbot Shared ZS Utility Facade
 -- Delegates to WorldCache, FlowField, ClassTraits, Director, and NavGraph
 -- while preserving 100% backwards compatibility for all D3bot.ZS.* functions.
 -- Pure Lua 5.1 / LuaJIT compliant. Zero ents.GetAll().

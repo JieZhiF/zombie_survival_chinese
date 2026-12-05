@@ -21,73 +21,153 @@ local function getAreaZBounds(area, centerZ)
 	return math_min(nw, ne, se, sw), math_max(nw, ne, se, sw)
 end
 
-function D3bot.ConvertNavmesh(callback)
-	if D3bot.StartedConversion then return end
-	D3bot.StartedConversion = true
+local function areaHasAttr(area, flag)
+	if not area or not flag or not area.HasAttributes then return false end
+	return area:HasAttributes(flag) == true
+end
 
-	local co = coroutine.create(function()
-		PrintMessage(HUD_PRINTTALK, "Starting navmesh conversion...")
+local function areaConnectsBack(neighbor, targetArea)
+	if not neighbor or not neighbor.GetAdjacentAreas then return false end
+	local backAdj = neighbor:GetAdjacentAreas()
+	if not backAdj then return false end
+	local targetId = targetArea.GetID and targetArea:GetID() or nil
+	for _, a in pairs(backAdj) do
+		if a == targetArea or (targetId ~= nil and a.GetID and a:GetID() == targetId) then
+			return true
+		end
+	end
+	return false
+end
 
-		local mapNavMesh = D3bot.NewNavMesh()
-		local allAreas = navmesh.GetAllNavAreas()
-		local nodeByArea = {}
-		local boundsByArea = {}
+---Pure-friendly SourceNav -> D3botNav conversion core (preserves one-way ledges, jumps, crouch areas, and ladders).
+---@param allAreas table
+---@param mapNavMesh table
+---@param yieldFn function|nil
+---@return table mapNavMesh
+function D3bot.ConvertNavAreasToMesh(allAreas, mapNavMesh, yieldFn)
+	local nodeByKey = {}
+	local boundsByKey = {}
+	local attrCrouch = NAV_MESH_CROUCH or 1
+	local attrJump = NAV_MESH_JUMP or 2
 
-		for idx, area in ipairs(allAreas) do
-			local center = area:GetCenter()
-			local node = mapNavMesh:NewNode()
-			setPos(node, center)
+	local function getAreaKey(area)
+		return (area.GetID and area:GetID()) or area
+	end
 
-			local northWestCorner = area:GetCorner(0)
-			local southEastCorner = area:GetCorner(2)
+	for idx, area in ipairs(allAreas) do
+		local center = area:GetCenter()
+		local node = mapNavMesh:NewNode()
+		setPos(node, center)
 
-			node:SetParam("AreaXMin", math_min(northWestCorner.x, southEastCorner.x))
-			node:SetParam("AreaYMin", math_min(northWestCorner.y, southEastCorner.y))
-			node:SetParam("AreaXMax", math_max(northWestCorner.x, southEastCorner.x))
-			node:SetParam("AreaYMax", math_max(northWestCorner.y, southEastCorner.y))
+		local northWestCorner = area:GetCorner(0)
+		local southEastCorner = area:GetCorner(2)
 
-			nodeByArea[area] = node
-			local zLow, zHigh = getAreaZBounds(area, center.z)
-			boundsByArea[area] = { centerZ = center.z, low = zLow, high = zHigh }
+		node:SetParam("AreaXMin", math_min(northWestCorner.x, southEastCorner.x))
+		node:SetParam("AreaYMin", math_min(northWestCorner.y, southEastCorner.y))
+		node:SetParam("AreaXMax", math_max(northWestCorner.x, southEastCorner.x))
+		node:SetParam("AreaYMax", math_max(northWestCorner.y, southEastCorner.y))
 
-			if (idx % 64) == 0 then
-				coroutine.yield()
-			end
+		if areaHasAttr(area, attrCrouch) then
+			node:SetParam("Duck", "Always")
+			node:SetParam("MaxHeight", 40)
+		end
+		if areaHasAttr(area, attrJump) then
+			node:SetParam("Jump", "Always")
 		end
 
-		PrintMessage(HUD_PRINTTALK, "Nodes placed.")
+		local key = getAreaKey(area)
+		nodeByKey[key] = node
+		local zLow, zHigh = getAreaZBounds(area, center.z)
+		boundsByKey[key] = { centerZ = center.z, low = zLow, high = zHigh }
 
-		local stepCount = 0
-		for _, area in ipairs(allAreas) do
-			local selectedNode = nodeByArea[area]
-			local areaBounds = boundsByArea[area]
-			if selectedNode and areaBounds then
-				local areaCenterZ = areaBounds.centerZ
-				local areaLowest = areaBounds.low
-				local areaHighest = areaBounds.high
+		if yieldFn and (idx % 64) == 0 then
+			yieldFn()
+		end
+	end
 
-				for _, neighbor in ipairs(area:GetAdjacentAreas()) do
-					local neighborNode = nodeByArea[neighbor]
-					local neighborBounds = boundsByArea[neighbor]
-					if neighborNode and neighborBounds then
-						if math_abs(areaCenterZ - neighborBounds.centerZ) <= 58
-							or math_abs(areaHighest - neighborBounds.low) <= 58
-							or math_abs(areaLowest - neighborBounds.high) <= 58 then
-							mapNavMesh:ForceGetLink(selectedNode, neighborNode)
+	local stepCount = 0
+	for _, area in ipairs(allAreas) do
+		local areaKey = getAreaKey(area)
+		local selectedNode = nodeByKey[areaKey]
+		local areaBounds = boundsByKey[areaKey]
+		if selectedNode and areaBounds then
+			local areaCenterZ = areaBounds.centerZ
+			local areaLowest = areaBounds.low
+			local areaHighest = areaBounds.high
+
+			for _, neighbor in ipairs(area:GetAdjacentAreas() or {}) do
+				local neighborKey = getAreaKey(neighbor)
+				local neighborNode = nodeByKey[neighborKey]
+				local neighborBounds = boundsByKey[neighborKey]
+				if neighborNode and neighborBounds and neighborNode ~= selectedNode then
+					local zUp = neighborBounds.centerZ - areaCenterZ
+					local minZGap = math_min(
+						math_abs(areaCenterZ - neighborBounds.centerZ),
+						math_abs(areaHighest - neighborBounds.low),
+						math_abs(areaLowest - neighborBounds.high)
+					)
+					local bidirectional = areaConnectsBack(neighbor, area)
+					local canLink = (minZGap <= 58) or (zUp > 18 and zUp <= 68) or (not bidirectional and zUp < -58)
+
+					if canLink then
+						local link = mapNavMesh:ForceGetLink(selectedNode, neighborNode)
+						if link then
+							-- Preserve one-way ledge drops / one-way SourceNav connections
+							if not bidirectional then
+								local dirStr = (link.Nodes and link.Nodes[1] == selectedNode) and "Forward" or "Backward"
+								link:SetParam("Direction", dirStr)
+							end
+							-- Annotate upward jumps (18..68u) or explicit NAV_MESH_JUMP areas
+							if (zUp > 18 and zUp <= 68) or areaHasAttr(neighbor, attrJump) then
+								link:SetParam("Jumping", "Needed")
+							end
 						end
 					end
+				end
 
-					stepCount = stepCount + 1
-					if (stepCount % 32) == 0 then
-						coroutine.yield()
+				stepCount = stepCount + 1
+				if yieldFn and (stepCount % 32) == 0 then
+					yieldFn()
+				end
+			end
+
+			-- Preserve SourceNav ladder links when engine exposes area:GetLadders()
+			if area.GetLadders then
+				local ladders = area:GetLadders() or {}
+				for _, ladder in pairs(ladders) do
+					if ladder then
+						local topArea = ladder.GetTopArea and ladder:GetTopArea() or nil
+						local bottomArea = ladder.GetBottomArea and ladder:GetBottomArea() or nil
+						local topNode = topArea and nodeByKey[getAreaKey(topArea)] or nil
+						local bottomNode = bottomArea and nodeByKey[getAreaKey(bottomArea)] or nil
+						if topNode and bottomNode and topNode ~= bottomNode then
+							local link = mapNavMesh:ForceGetLink(bottomNode, topNode)
+							if link then
+								link:SetParam("Path", "Ladder")
+							end
+						end
 					end
 				end
 			end
 		end
+	end
 
-		PrintMessage(HUD_PRINTTALK, "Links connected.")
-		PrintMessage(HUD_PRINTTALK, " ")
+	return mapNavMesh
+end
 
+function D3bot.ConvertNavmesh(callback)
+	if D3bot.StartedConversion then return end
+	D3bot.StartedConversion = true
+
+	local function runConversion(yieldFn)
+		PrintMessage(HUD_PRINTTALK, "Starting navmesh conversion...")
+
+		local mapNavMesh = D3bot.NewNavMesh()
+		local allAreas = navmesh.GetAllNavAreas()
+
+		D3bot.ConvertNavAreasToMesh(allAreas, mapNavMesh, yieldFn)
+
+		PrintMessage(HUD_PRINTTALK, "Nodes and links converted.")
 		D3bot.ReplaceDraftMapNavMesh(mapNavMesh)
 
 		PrintMessage(HUD_PRINTTALK, "Complete!")
@@ -95,12 +175,27 @@ function D3bot.ConvertNavmesh(callback)
 		PrintMessage(HUD_PRINTTALK, "This mesh does not autosave. Save this manually.")
 		PrintMessage(HUD_PRINTTALK, "Also, make sure that D3bot.ValveNavOverride in sv_config.lua is set to false.")
 
-		hook.Remove("Think", "ConverterCoroutineStep")
 		D3bot.StartedConversion = false
-
 		if callback then
 			callback()
 		end
+	end
+
+	-- Prefer D3bot.Scheduler budget-capped coroutine when available
+	if D3bot.Scheduler and D3bot.Scheduler.Run then
+		D3bot.Scheduler.Run("D3bot_NavMesh_Convert", function()
+			local ok, err = pcall(runConversion, D3bot.Scheduler.YieldIfOverBudget)
+			if not ok then
+				D3bot.StartedConversion = false
+				D3bot.LogError("Navmesh conversion failed: " .. tostring(err))
+			end
+		end)
+		return
+	end
+
+	local co = coroutine.create(function()
+		runConversion(coroutine.yield)
+		hook.Remove("Think", "ConverterCoroutineStep")
 	end)
 
 	hook.Add("Think", "ConverterCoroutineStep", function()

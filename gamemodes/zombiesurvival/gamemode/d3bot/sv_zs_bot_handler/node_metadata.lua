@@ -1,5 +1,5 @@
 -- ============================================================================
--- node_metadata.lua — DEbot v2 NavNode / Link Tactical Metadata
+-- node_metadata.lua — DEbot NavNode / Link Tactical Metadata
 -- Unified on D3bot.NavGraph (no duplicated bottom-of-file SourceNav overrides).
 -- Fixes #v.PlayerFactorByTeam == 0 (always 0 for hash tables) -> next(...) == nil.
 -- Pure Lua 5.1 / LuaJIT compliant.

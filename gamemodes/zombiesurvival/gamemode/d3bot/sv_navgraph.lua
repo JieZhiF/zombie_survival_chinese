@@ -122,27 +122,79 @@ function NavGraph.GetLinkParams(link)
 	return EMPTY_PARAMS
 end
 
+---Returns a stable table key for `node` (node table itself for D3botNav, numeric Area ID for SourceNav).
+---Avoids GMod CNavArea userdata wrapper identity mismatches across lookups.
+---@param node any
+---@return any
+function NavGraph.GetNodeKey(node)
+	if not node then return nil end
+	if isSourceNavNode(node) and node.GetID then
+		return node:GetID()
+	end
+	return node
+end
+
+---Iterates outgoing neighbors of `node` without allocating intermediate arrays.
+---@param node any
+---@param fn function function(neighborNode, linkOrNil)
+function NavGraph.ForEachNeighbor(node, fn)
+	if not node or not fn then return end
+	if istable(node) and node.LinkByLinkedNode then
+		for linkedNode, link in pairs(node.LinkByLinkedNode) do
+			fn(linkedNode, link)
+		end
+		return
+	end
+	if node.GetAdjacentAreas then
+		local adj = node:GetAdjacentAreas()
+		if adj then
+			for _, adjArea in pairs(adj) do
+				local link = node.SharesLink and node:SharesLink(adjArea) or nil
+				fn(adjArea, link)
+			end
+		end
+	end
+end
+
+---Iterates incoming predecessor neighbors of `node` (for reverse Dijkstra / FlowField).
+---On SourceNav, prefers `GetIncomingConnections()` so one-way ledges relax accurately.
+---@param node any
+---@param fn function function(prevNode, linkOrNil)
+function NavGraph.ForEachIncoming(node, fn)
+	if not node or not fn then return end
+	if istable(node) and node.LinkByLinkedNode then
+		for linkedNode, link in pairs(node.LinkByLinkedNode) do
+			fn(linkedNode, link)
+		end
+		return
+	end
+	local incoming = node.GetIncomingConnections and node:GetIncomingConnections() or nil
+	if incoming then
+		for _, prevArea in pairs(incoming) do
+			local link = prevArea.SharesLink and prevArea:SharesLink(node) or nil
+			fn(prevArea, link)
+		end
+		return
+	end
+	if node.GetAdjacentAreas then
+		local adj = node:GetAdjacentAreas()
+		if adj then
+			for _, adjArea in pairs(adj) do
+				local link = adjArea.SharesLink and adjArea:SharesLink(node) or nil
+				fn(adjArea, link)
+			end
+		end
+	end
+end
+
 ---Returns an array of `{ node = neighborNode, link = linkOrNil }` for `node`.
 ---@param node any
 ---@return table
 function NavGraph.GetNeighbors(node)
 	local neighbors = {}
-	if not node then return neighbors end
-
-	if istable(node) and node.LinkByLinkedNode then
-		for linkedNode, link in pairs(node.LinkByLinkedNode) do
-			neighbors[#neighbors + 1] = { node = linkedNode, link = link }
-		end
-		return neighbors
-	end
-
-	if node.GetAdjacentAreas then
-		for _, adjArea in pairs(node:GetAdjacentAreas()) do
-			local link = node.SharesLink and node:SharesLink(adjArea) or nil
-			neighbors[#neighbors + 1] = { node = adjArea, link = link }
-		end
-	end
-
+	NavGraph.ForEachNeighbor(node, function(neighborNode, link)
+		neighbors[#neighbors + 1] = { node = neighborNode, link = link }
+	end)
 	return neighbors
 end
 
@@ -243,6 +295,9 @@ end
 function NavGraph.IsEdgeBlacklisted(nodeA, nodeB)
 	if not nodeA then return false end
 	if not nodeB and istable(nodeA) and nodeA.Type == "link" then
+		if D3bot.IsLinkBlacklisted then
+			return D3bot.IsLinkBlacklisted(nodeA)
+		end
 		return not not (D3bot.BlacklistedLinks and D3bot.BlacklistedLinks[nodeA])
 	end
 	if not nodeB then return false end
@@ -251,6 +306,9 @@ function NavGraph.IsEdgeBlacklisted(nodeA, nodeB)
 	end
 	local link = NavGraph.GetLink(nodeA, nodeB)
 	if not link then return false end
+	if D3bot.IsLinkBlacklisted then
+		return D3bot.IsLinkBlacklisted(link)
+	end
 	return not not (D3bot.BlacklistedLinks and D3bot.BlacklistedLinks[link])
 end
 

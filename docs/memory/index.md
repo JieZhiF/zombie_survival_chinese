@@ -6,6 +6,10 @@
 
 | 日期 | 主题 | 类别 |
 | --- | --- | --- |
+| 2026-12-05 | [DEbot 黑名单边 TTL 与门实体不拉黑契约](2026-12-05.md#debot-blacklist-ttl-and-doors) | 重大改动 |
+| 2026-12-05 | [SourceNav 反向 FlowField 入边与 Area ID 键契约](2026-12-05.md#sourcenav-flowfield-incoming-and-id-key) | 复杂问题的解法 |
+| 2026-12-05 | [ZSDowned 服务端救人者字段契约](2026-12-05.md#zsdowned-server-rescuing-field) | AI 易错 |
+| 2026-12-05 | [启用 ZSC 内置 DEbot 时需移除外部 addons/d3bot](2026-12-05.md#builtin-debot-external-override) | AI 易错 |
 | 2026-11-21 | [ZSC 内置机器人单模结构与外部机器人零冲突切换](2026-11-21.md#builtin-debot-single-mode) | 重大改动 |
 | 2026-11-21 | [GMod include 相对路径、ConCommand 与 file.Write 白名单陷阱](2026-11-21.md#gmod-include-and-filewrite-rules) | AI 易错 |
 | 2026-11-21 | [导航网格按需自动释放：DATA 域不读取插件内文件](2026-11-21.md#navmesh-auto-release) | 复杂问题的解法 |

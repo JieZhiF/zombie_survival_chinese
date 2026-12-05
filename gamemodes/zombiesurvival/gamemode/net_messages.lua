@@ -146,7 +146,7 @@ NET_MSG = {
 	-- 调试菜单类消息（!debugmenu / zs_debugmenu）
 	DEBUGMENU = "zs_debugmenu",             -- 客户端 → 服务端：取状态 / 改写服务端 ConVar / 执行诊断命令
 	DEBUGMENU_STATE = "zs_debugmenu_state", -- 服务端 → 客户端：调试项取值快照与单项更新
-	-- DEbot v2 导航网格与路径调试消息
+	-- DEbot 导航网格与路径调试消息
 	D3BOT_NAVMESH = "D3bot Map NavMesh",             -- 服务端 → 客户端：全量导航网格预览同步
 	D3BOT_NAVMESH_DELTA = "D3bot Map NavMesh Delta", -- 服务端 → 客户端：增量导航网格节点/连接更新
 	D3BOT_DEBUG_PATH = "D3bot Debug Path",           -- 服务端 → 客户端：寻路调试折线坐标同步

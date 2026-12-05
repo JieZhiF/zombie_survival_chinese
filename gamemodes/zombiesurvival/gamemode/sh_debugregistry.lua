@@ -314,7 +314,7 @@ ZS_OPTION_DESCRIPTORS = {
 			         [1] = { zh = "所有人",   en = "Everyone" },
 			         [2] = { zh = "仅超管",   en = "Superadmins only" } } },
 	},
-	-- ==== DEbot v2 服务端运行时控制（仅调试菜单暴露） ====
+	-- ==== DEbot 服务端运行时控制（仅调试菜单暴露） ====
 	["zs_builtin_bot"] = {
 		kind = "bool", label = "Option_ZSBuiltinBot",
 		debug = { realm = "server", kind = "bool", default = "1" },
@@ -346,6 +346,22 @@ ZS_OPTION_DESCRIPTORS = {
 	["d3bot_scenario_profile_sec"] = {
 		kind = "int", label = "Option_D3botScenarioProfileSec",
 		debug = { realm = "server", kind = "int", default = "10", min = 0, max = 60 },
+	},
+	["d3bot_blacklist_ttl"] = {
+		kind = "int", label = "Option_D3botBlacklistTTL",
+		debug = { realm = "server", kind = "int", default = "25", min = 5, max = 300 },
+	},
+	["d3bot_stuck_suicide"] = {
+		kind = "bool", label = "Option_D3botStuckSuicide",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
+	["d3bot_stuck_suicide_sec"] = {
+		kind = "int", label = "Option_D3botStuckSuicideSec",
+		debug = { realm = "server", kind = "int", default = "15", min = 5, max = 120 },
+	},
+	["d3bot_objective_split_pct"] = {
+		kind = "int", label = "Option_D3botObjectiveSplitPct",
+		debug = { realm = "server", kind = "int", default = "25", min = 0, max = 80 },
 	},
 }
 
@@ -699,7 +715,7 @@ ZS_DEBUG.Options = {
 	},
 
 	-- ========================================================================
-	-- DEbot v2 AI 控制与场景性能基准
+	-- DEbot AI 控制与场景性能基准
 	-- ========================================================================
 	{
 		id = "zs_builtin_bot",
@@ -722,9 +738,9 @@ ZS_DEBUG.Options = {
 		category = "system",
 		name = { zh = "DEbot AI 总开关", en = "DEbot AI master switch" },
 		desc = {
-			zh = "实时启用或停用 DEbot v2 机器人 AI 主循环与人口调度（d3bot_enabled）。\n"
+			zh = "实时启用或停用 DEbot 机器人 AI 主循环与人口调度（d3bot_enabled）。\n"
 				.. "关闭后机器人将停止寻路与自动补位。",
-			en = "Enables or disables the DEbot v2 AI runtime and population supervisor (d3bot_enabled).\n"
+			en = "Enables or disables the DEbot AI runtime and population supervisor (d3bot_enabled).\n"
 				.. "When disabled, bots stop pathfinding and auto-spawning.",
 		},
 		source = "gamemode/d3bot/sv_config.lua",
@@ -779,6 +795,54 @@ ZS_DEBUG.Options = {
 		},
 		source = "gamemode/d3bot/sv_config.lua",
 		danger = true,
+	},
+
+	{
+		id = "d3bot_blacklist_ttl",
+		key = "d3bot_blacklist_ttl",
+		category = "system",
+		name = { zh = "DEbot 黑名单导航边过期时间 (s)", en = "DEbot blacklisted nav edge TTL (s)" },
+		desc = {
+			zh = "机器人临时拉黑受阻导航边后的自动解封秒数（d3bot_blacklist_ttl），防止通道被永久封死。",
+			en = "Seconds before a temporarily blacklisted navigation edge expires automatically (d3bot_blacklist_ttl).",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_stuck_suicide",
+		key = "d3bot_stuck_suicide",
+		category = "system",
+		name = { zh = "DEbot 卡死超时自杀重刷", en = "DEbot stuck zombie suicide recovery" },
+		desc = {
+			zh = "允许普通僵尸在长时间严重卡死且换目标脱困失败后自动自杀并重新选点刷怪（Boss 不轻易自杀，改为拉回导航节点）。",
+			en = "Allows regular zombies to suicide and respawn via SmartSpawn after prolonged stuck recovery failure (Bosses warp to a valid nav node instead).",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_stuck_suicide_sec",
+		key = "d3bot_stuck_suicide_sec",
+		category = "system",
+		name = { zh = "DEbot 卡死兜底超时阈值 (s)", en = "DEbot stuck recovery timeout (s)" },
+		desc = {
+			zh = "僵尸持续严重卡死且无有效伤害输出达到该秒数后，触发普通僵尸自杀重刷或 Boss（2 倍时长）导航节点拉回。",
+			en = "Seconds of sustained stuck state without damage before triggering regular zombie respawn or Boss nav-node warp (2x timeout).",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_objective_split_pct",
+		key = "d3bot_objective_split_pct",
+		category = "system",
+		name = { zh = "DEbot 拆部署物/符印分流比例 (%)", en = "DEbot deployable/sigil split ratio (%)" },
+		desc = {
+			zh = "僵尸重选全局目标时，分流去拆毁炮塔、补给箱、军火箱与未腐化符印的百分比；其余僵尸按距离加权压迫人类与救人者。",
+			en = "Percentage of zombie target rerolls routed to turrets, crates, deployables, and uncorrupted sigils; the rest pressure humans and rescuers.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
 	},
 
 	{

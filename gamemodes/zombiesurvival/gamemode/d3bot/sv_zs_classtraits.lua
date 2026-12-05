@@ -1,5 +1,5 @@
 -- ============================================================================
--- sv_zs_classtraits.lua — DEbot v2 Dynamic 81-Class Registry & Trait System
+-- sv_zs_classtraits.lua — DEbot Dynamic 81-Class Registry & Trait System
 -- Dynamically inspects GAMEMODE.ZombieClasses (deduplicating numeric vs string
 -- keys) and weapons.GetStored at runtime so ALL vanilla + zombie_survival_change
 -- + extrazombie classes work with zero hardcoded name typos.
@@ -91,11 +91,14 @@ local function buildClassInfo(idx, cls)
 		traits.ranged = true
 	end
 
-	-- 2. Shade / Frost Shade / Death rock or scythe projectile control
-	if lname == "shade" or lname == "frost shade" or lname == "death"
-		or containsAny(lswep, { "weapon_zs_shade", "weapon_zs_frostshade", "weapon_zs_deathscythe" }) then
+	-- 2. Shade / Frost Shade rock projectile control (Death uses scythe, not env_shadecontrol)
+	if lname == "shade" or lname == "frost shade"
+		or containsAny(lswep, { "weapon_zs_shade", "weapon_zs_frostshade" }) then
 		traits.shade_throw = true
 		traits.ranged = true
+	end
+	if lname == "death" or containsAny(lswep, { "weapon_zs_deathscythe" }) then
+		traits.boss_special = true
 	end
 
 	-- 3. Devourer grapple hook

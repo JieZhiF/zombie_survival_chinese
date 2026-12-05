@@ -24,9 +24,18 @@ local DEFAULT_ABILITIES = {
 	Width = 32,
 }
 
--- Process-local. Shared by every bot. Not serialized. Cleared only by map change or restart.
+-- Process-local temporary edge blacklists with automatic TTL expiration and round reset.
+-- Values store expiration timestamps (CurTime() + TTL) rather than permanent booleans.
 D3bot.BlacklistedLinks = D3bot.BlacklistedLinks or {}
 D3bot.BlacklistedAdjacencies = D3bot.BlacklistedAdjacencies or {}
+
+local function getNow()
+	return (CurTime and CurTime()) or 0
+end
+
+local function getBlacklistTTL()
+	return mathMax(tonumber(D3bot.LinkBlacklistTTL) or 25, 1)
+end
 
 local function getCurrentWave()
 	if GAMEMODE and GAMEMODE.GetWave then
@@ -69,57 +78,152 @@ local function reconstructValveAreaPath(endArea, cameFrom)
 	return reverseArrayInPlace(path)
 end
 
----Blacklists the d3bot link a bot is traversing. No-op without a link.
+---Blacklists the d3bot link a bot is traversing for D3bot.LinkBlacklistTTL seconds.
 ---@param link any
-function D3bot.BlacklistLink(link)
+---@param ttlOverride number|nil
+function D3bot.BlacklistLink(link, ttlOverride)
 	if not link then return end
-	D3bot.BlacklistedLinks[link] = true
+	local ttl = ttlOverride or getBlacklistTTL()
+	D3bot.BlacklistedLinks[link] = getNow() + ttl
 	if D3bot.FlowField and D3bot.FlowField.Invalidate then
 		D3bot.FlowField.Invalidate()
 	end
 end
 
----Blacklists the SourceNav adjacency from the current area to the next area.
+---Returns whether a d3bot link is currently blacklisted (lazily evicting expired entries).
+---@param link any
+---@return boolean
+function D3bot.IsLinkBlacklisted(link)
+	if not link or not D3bot.BlacklistedLinks then return false end
+	local expiry = D3bot.BlacklistedLinks[link]
+	if not expiry then return false end
+	if expiry == true then
+		-- Migrate any legacy boolean entry to TTL.
+		D3bot.BlacklistedLinks[link] = getNow() + getBlacklistTTL()
+		return true
+	end
+	if getNow() >= expiry then
+		D3bot.BlacklistedLinks[link] = nil
+		return false
+	end
+	return true
+end
+
+---Blacklists the SourceNav adjacency from the current area to the next area for D3bot.LinkBlacklistTTL seconds.
 ---@param area any
 ---@param nextArea any
-function D3bot.BlacklistAdjacency(area, nextArea)
+---@param ttlOverride number|nil
+function D3bot.BlacklistAdjacency(area, nextArea, ttlOverride)
 	if not area or not nextArea or not area.GetID or not nextArea.GetID then return end
 	local fromId = area:GetID()
+	local ttl = ttlOverride or getBlacklistTTL()
 	D3bot.BlacklistedAdjacencies[fromId] = D3bot.BlacklistedAdjacencies[fromId] or {}
-	D3bot.BlacklistedAdjacencies[fromId][nextArea:GetID()] = true
+	D3bot.BlacklistedAdjacencies[fromId][nextArea:GetID()] = getNow() + ttl
 	if D3bot.FlowField and D3bot.FlowField.Invalidate then
 		D3bot.FlowField.Invalidate()
 	end
 end
 
----Returns whether a SourceNav adjacency is blacklisted for this process.
+---Returns whether a SourceNav adjacency is currently blacklisted (lazily evicting expired entries).
 ---@param area any
 ---@param nextArea any
 ---@return boolean
 function D3bot.IsAdjacencyBlacklisted(area, nextArea)
 	if not area or not nextArea or not area.GetID or not nextArea.GetID then return false end
-	local fromSet = D3bot.BlacklistedAdjacencies[area:GetID()]
-	return fromSet and fromSet[nextArea:GetID()] or false
+	local fromId = area:GetID()
+	local fromSet = D3bot.BlacklistedAdjacencies[fromId]
+	if not fromSet then return false end
+	local toId = nextArea:GetID()
+	local expiry = fromSet[toId]
+	if not expiry then return false end
+	if expiry == true then
+		fromSet[toId] = getNow() + getBlacklistTTL()
+		return true
+	end
+	if getNow() >= expiry then
+		fromSet[toId] = nil
+		return false
+	end
+	return true
 end
 
----Returns whether the node is blocked for the given wave, cached for a short TTL.
+---Clears all temporary link and adjacency blacklists (called on round restart).
+function D3bot.ClearBlacklists()
+	D3bot.BlacklistedLinks = {}
+	D3bot.BlacklistedAdjacencies = {}
+	if D3bot.FlowField and D3bot.FlowField.Invalidate then
+		D3bot.FlowField.Invalidate()
+	end
+end
+
+if hook and hook.Add then
+	hook.Add("PreRestartRound", "D3bot_ClearBlacklists", function()
+		D3bot.ClearBlacklists()
+	end)
+end
+
+---Returns whether the node (D3botNav or SourceNav) is blocked for the given wave, cached for a short TTL.
 ---@param node any
 ---@param wave number
 ---@return boolean
 local function isNodeBlocked(node, wave)
-	local params = node and node.Params
-	if not params then return false end
+	if not node then return false end
+	local params, pos, cacheKey
+	if istable(node) and node.Params then
+		params = node.Params
+		pos = node.Pos
+		cacheKey = node
+	else
+		local meta = node.GetMetaData and node:GetMetaData() or nil
+		params = meta and meta.Params or nil
+		pos = node.GetCenter and node:GetCenter() or nil
+		cacheKey = (node.GetID and node:GetID()) or node
+	end
+	if not params or not pos then return false end
 	if not (params.Condition or params.BlockEntity or params.BlockBeforeWave or params.BlockAfterWave) then
 		return false
 	end
 	local now = CurTime and CurTime() or 0
-	local entry = NodeBlockedCache[node]
+	local entry = NodeBlockedCache[cacheKey]
 	if entry and entry.Wave == wave and entry.Expiry >= now then
 		return entry.Blocked
 	end
-	local blocked = D3bot.IsNavMeshNodeBlocked(params, node.Pos, wave)
-	NodeBlockedCache[node] = { Blocked = blocked, Wave = wave, Expiry = now + NODE_BLOCKED_TTL }
+	local blocked = D3bot.IsNavMeshNodeBlocked(params, pos, wave)
+	NodeBlockedCache[cacheKey] = { Blocked = blocked, Wave = wave, Expiry = now + NODE_BLOCKED_TTL }
 	return blocked
+end
+
+---Shared SourceNav edge traversal capability and cost evaluator (parity with D3botNav).
+local function canTraverseValveEdge(current, linkedArea, currentCenter, linkedCenter, linkedParams, linkParams, abilities, wave)
+	local a_Walk = abilities.Walk
+	local a_Pounce = abilities.Pounce
+	local a_Climb = abilities.Climb
+	local a_Crab = abilities.Crab
+	local a_Jump = abilities.Jump or DEFAULT_ABILITIES.Jump
+	local a_Height = abilities.Height or DEFAULT_ABILITIES.Height
+
+	if not a_Walk and linkParams.Walking == "Needed" then return false end
+	if not a_Pounce and linkParams.Pouncing == "Needed" then return false end
+	if not a_Crab and linkParams.CrabPouncing == "Needed" then return false end
+	if not a_Climb and (linkParams.Climbing == "Needed" or linkedParams.Climbing == "Needed") then return false end
+
+	local zDiff = (linkedCenter.z or 0) - (currentCenter.z or 0)
+	if linkParams.Jumping == "Needed" and a_Jump < zDiff then return false end
+	if linkedParams.MaxHeight and tonumber(linkedParams.MaxHeight) and tonumber(linkedParams.MaxHeight) < a_Height then
+		return false
+	end
+
+	if linkParams.Direction == "Backward" then
+		return false
+	end
+
+	if D3bot.IsAdjacencyBlacklisted(current, linkedArea) then
+		return false
+	end
+	if isNodeBlocked(linkedArea, wave) then
+		return false
+	end
+	return true
 end
 
 D3bot.IsNodeBlockedCached = isNodeBlocked
@@ -185,7 +289,7 @@ function D3bot.GetBestMeshPathOrNil(startNode, endNode, pathCostFunction, heuris
 
 			local blockedForward = (linkParams.Direction == "Forward" and not forwards)
 			local blockedBackward = (linkParams.Direction == "Backward" and forwards)
-			local blacklisted = D3bot.BlacklistedLinks[link]
+			local blacklisted = D3bot.IsLinkBlacklisted(link)
 
 			if able and not blockedForward and not blockedBackward and not blacklisted and not isNodeBlocked(linkedNode, wave) then
 				local linkDist = link.CachedDist
@@ -240,32 +344,12 @@ function D3bot.GetBestValveMeshPathOrNil(startArea, endArea, pathCostFunction, h
 			local linkData = (link and link.GetMetaData and link:GetMetaData()) or { Params = {} }
 			local linkParams = linkData.Params or {}
 
-			local blocked = false
-			if linkedParams.Condition == "Unblocked" or linkedParams.Condition == "Blocked" then
-				local center = linkedArea:GetCenter()
-				local entities = ents.FindInBox(center + D3bot.NodeBlocking.mins, center + D3bot.NodeBlocking.maxs)
-				for _, ent in ipairs(entities) do
-					if D3bot.NodeBlocking.classes[ent:GetClass()] then
-						blocked = true
-						break
-					end
-				end
-				if linkedParams.Condition == "Blocked" then
-					blocked = not blocked
-				end
-			end
+			local linkedCenter = linkedArea:GetCenter()
+			local wave = getCurrentWave()
 
-			local able = true
-			if linkParams.Walking == "Needed" and not abilities.Walk then able = false end
-			if linkParams.Pouncing == "Needed" and not abilities.Pounce then able = false end
-			if linkedParams.Climbing == "Needed" and not abilities.Climb then able = false end
-
-			local blacklisted = D3bot.IsAdjacencyBlacklisted(current, linkedArea)
-
-			if able and not blocked and not blacklisted then
-				local linkedCenter = linkedArea:GetCenter()
-				local extraAreaCost = (linkedParams.Cost and currentCost / 4) or 0
-				local extraLinkCost = (linkParams.Cost and currentCost / 4) or 0
+			if canTraverseValveEdge(current, linkedArea, currentCenter, linkedCenter, linkedParams, linkParams, abilities, wave) then
+				local extraAreaCost = tonumber(linkedParams.Cost) or 0
+				local extraLinkCost = tonumber(linkParams.Cost) or 0
 				local customCost = (pathCostFunction and pathCostFunction(current, linkedArea, link)) or 0
 				local newCostSoFar = currentCost + mathMax(Distance(currentCenter, linkedCenter) + extraAreaCost + extraLinkCost + customCost, 0)
 
@@ -348,7 +432,7 @@ function D3bot.GetEscapeMeshPathOrNil(startNode, iterations, pathCostFunction, h
 
 			local blockedForward = (linkParams.Direction == "Forward" and not forwards)
 			local blockedBackward = (linkParams.Direction == "Backward" and forwards)
-			local blacklisted = D3bot.BlacklistedLinks[link]
+			local blacklisted = D3bot.IsLinkBlacklisted(link)
 
 			if able and not blockedForward and not blockedBackward and not blacklisted and not isNodeBlocked(linkedNode, wave) then
 				local linkDist = link.CachedDist
@@ -411,32 +495,12 @@ function D3bot.GetEscapeValveMeshPathOrNil(startArea, iterations, pathCostFuncti
 			local linkData = (link and link.GetMetaData and link:GetMetaData()) or { Params = {} }
 			local linkParams = linkData.Params or {}
 
-			local blocked = false
-			if linkedParams.Condition == "Unblocked" or linkedParams.Condition == "Blocked" then
-				local center = linkedArea:GetCenter()
-				local entities = ents.FindInBox(center + D3bot.NodeBlocking.mins, center + D3bot.NodeBlocking.maxs)
-				for _, ent in ipairs(entities) do
-					if D3bot.NodeBlocking.classes[ent:GetClass()] then
-						blocked = true
-						break
-					end
-				end
-				if linkedParams.Condition == "Blocked" then
-					blocked = not blocked
-				end
-			end
+			local linkedCenter = linkedArea:GetCenter()
+			local wave = getCurrentWave()
 
-			local able = true
-			if linkParams.Walking == "Needed" and not abilities.Walk then able = false end
-			if linkParams.Pouncing == "Needed" and not abilities.Pounce then able = false end
-			if linkedParams.Climbing == "Needed" and not abilities.Climb then able = false end
-
-			local blacklisted = D3bot.IsAdjacencyBlacklisted(current, linkedArea)
-
-			if able and not blocked and not blacklisted then
-				local linkedCenter = linkedArea:GetCenter()
-				local extraAreaCost = (linkedParams.Cost and currentCost / 4) or 0
-				local extraLinkCost = (linkParams.Cost and currentCost / 4) or 0
+			if canTraverseValveEdge(current, linkedArea, currentCenter, linkedCenter, linkedParams, linkParams, abilities, wave) then
+				local extraAreaCost = tonumber(linkedParams.Cost) or 0
+				local extraLinkCost = tonumber(linkParams.Cost) or 0
 				local customCost = (pathCostFunction and pathCostFunction(current, linkedArea, link)) or 0
 				local newCostSoFar = currentCost + mathMax(Distance(currentCenter, linkedCenter) + extraAreaCost + extraLinkCost + customCost, 0)
 

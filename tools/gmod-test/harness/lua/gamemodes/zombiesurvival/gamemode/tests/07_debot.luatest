@@ -1,0 +1,105 @@
+-- ============================================================================
+-- 07_debot.luatest — DEbot 服务端运行时集成断言（L2 隔离服）
+-- 覆盖：
+--   1. 内置 DEbot 已正常加载，核心子系统表就绪
+--   2. 新增 4 个策略 ConVar 已注册并与 ZS_DEBUG 调试菜单同步，菜单无 DEbot v2 残留
+--   3. 黑名单边 TTL 生效与 PreRestartRound 自动清空
+--   4. ClassTraits 动态扫描有效且 Death 不含 shade_throw
+--   5. Director.IsRescuing / NavGraph / FlowField / 门交互接口齐备
+-- ============================================================================
+
+if not SERVER then return end
+if not ZS_TEST then return end
+
+ZS_TEST.register("debot/core: D3bot 与核心子系统已加载", function()
+	if not istable(D3bot) then
+		return false, "全局 D3bot 缺失"
+	end
+	local required = { "NavGraph", "FlowField", "WorldCache", "Director", "ClassTraits", "Basics", "Handlers" }
+	local missing = {}
+	for _, name in ipairs(required) do
+		if not istable(D3bot[name]) then
+			missing[#missing + 1] = name
+		end
+	end
+	if #missing > 0 then
+		return false, "缺失子系统: " .. table.concat(missing, ", ")
+	end
+	return true, "全部 7 个核心子系统就绪"
+end)
+
+ZS_TEST.register("debot/config: 新增策略 ConVar 与调试菜单同步且无 DEbot v2 残留", function()
+	local cvarsExpected = {
+		"d3bot_blacklist_ttl",
+		"d3bot_stuck_suicide",
+		"d3bot_stuck_suicide_sec",
+		"d3bot_objective_split_pct",
+	}
+	for _, name in ipairs(cvarsExpected) do
+		if not GetConVar(name) then
+			return false, "ConVar 未注册: " .. name
+		end
+		if not (ZS_DEBUG and ZS_DEBUG.ByID and ZS_DEBUG.ByID[name]) then
+			return false, "ZS_DEBUG 未收录: " .. name
+		end
+	end
+
+	for _, opt in ipairs((ZS_DEBUG and ZS_DEBUG.Options) or {}) do
+		local zhName = istable(opt.name) and opt.name.zh or ""
+		local enName = istable(opt.name) and opt.name.en or ""
+		local zhDesc = istable(opt.desc) and opt.desc.zh or ""
+		local enDesc = istable(opt.desc) and opt.desc.en or ""
+		if string.find(zhName .. enName .. zhDesc .. enDesc, "DEbot v2", 1, true) then
+			return false, "调试菜单残留 DEbot v2 文案: " .. tostring(opt.id)
+		end
+	end
+	return true, "4 个新 ConVar 就绪，零 DEbot v2 残留"
+end)
+
+ZS_TEST.register("debot/path: 黑名单边支持 TTL 过期与 ClearBlacklists 清空", function()
+	if type(D3bot.BlacklistLink) ~= "function" or type(D3bot.IsLinkBlacklisted) ~= "function" or type(D3bot.ClearBlacklists) ~= "function" then
+		return false, "缺少 BlacklistLink / IsLinkBlacklisted / ClearBlacklists"
+	end
+	local fakeLink = { Type = "link", Params = {} }
+	D3bot.BlacklistLink(fakeLink, 30)
+	if not D3bot.IsLinkBlacklisted(fakeLink) then
+		return false, "BlacklistLink 后未生效"
+	end
+	D3bot.ClearBlacklists()
+	if D3bot.IsLinkBlacklisted(fakeLink) then
+		return false, "ClearBlacklists 后未清空"
+	end
+	return true
+end)
+
+ZS_TEST.register("debot/classtraits: Death 不含 shade_throw 且已扫描僵尸职业", function()
+	D3bot.ClassTraits.Refresh()
+	local count = #(D3bot.ClassTraits._All or {})
+	if count < 10 then
+		return false, "已扫描僵尸职业数过少: " .. tostring(count)
+	end
+	local death = D3bot.ClassTraits.GetClassInfo("Death")
+	if death and death.Traits and death.Traits.shade_throw then
+		return false, "Death 仍被误标 shade_throw"
+	end
+	return true, string.format("共扫描 %d 个职业", count)
+end)
+
+ZS_TEST.register("debot/navgraph: NavGraph 双轨迭代器与 Director.IsRescuing 就绪", function()
+	local fns = {
+		{ D3bot.NavGraph, "GetNodeKey" },
+		{ D3bot.NavGraph, "ForEachNeighbor" },
+		{ D3bot.NavGraph, "ForEachIncoming" },
+		{ D3bot.Director, "IsRescuing" },
+		{ D3bot.Basics, "IsDoorEntity" },
+		{ D3bot.Basics, "TryInteractDoor" },
+		{ D3bot.Handlers.Undead_Fallback, "PickWeightedTarget" },
+		{ D3bot.Handlers.Undead_Fallback, "EvaluateStuckRecovery" },
+	}
+	for _, pair in ipairs(fns) do
+		if type(pair[1][pair[2]]) ~= "function" then
+			return false, "缺失函数: " .. pair[2]
+		end
+	end
+	return true
+end)

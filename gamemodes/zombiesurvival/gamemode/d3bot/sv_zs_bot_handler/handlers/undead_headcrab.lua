@@ -1,5 +1,5 @@
 -- ============================================================================
--- undead_headcrab.lua — DEbot v2 Headcrab Bot Handler
+-- undead_headcrab.lua — DEbot Headcrab Bot Handler
 -- Cleaned up to use D3bot.NavGraph, D3bot.ClassTraits, D3bot.WorldCache,
 -- D3bot.GetLinkMetadata, and D3bot.Basics.ActionsToButtons.
 -- Pure Lua 5.1 / LuaJIT compliant. Zero ents.GetAll().

@@ -369,7 +369,6 @@ if CLIENT then
 
 		self:DrawElectrohammerHud()
 
-		if GetConVar("crosshair"):GetInt() ~= 1 then return end
-		self:DrawLockCrosshair()
+		self:DrawWeaponCrosshair()
 	end
 end

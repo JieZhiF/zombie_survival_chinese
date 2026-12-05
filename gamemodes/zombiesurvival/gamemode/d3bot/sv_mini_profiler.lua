@@ -1,5 +1,5 @@
 -- ============================================================================
--- sv_mini_profiler.lua — DEbot v2 Built-in Headless Mini Profiler
+-- sv_mini_profiler.lua — DEbot Built-in Headless Mini Profiler
 -- Inspired by Falco's FProfiler (debug.sethook "cr" + SysTime), redesigned for
 -- headless server console / scenario benchmark profiling:
 --   1. Low-overhead hook: direct debug.sethook(onEvent, "cr"), lazy metadata
@@ -618,7 +618,7 @@ function PROF.SaveStandaloneReport(rep, ply)
 	local mdPath = PROFILE_DIR .. "/" .. baseName .. ".md.txt"
 
 	local mdHeader = table.concat({
-		"# DEbot v2 Standalone Mini Profiler Report",
+		"# DEbot Standalone Mini Profiler Report",
 		"",
 		string_format("- **Map**: `%s`", rep.map or "unknown"),
 		string_format("- **Tag**: `%s`", safeTag),

@@ -1,5 +1,5 @@
 -- ============================================================================
--- undead_crow.lua — DEbot v2 Crow Bot Handler
+-- undead_crow.lua — DEbot Crow Bot Handler
 -- Cleaned up to use D3bot.NavGraph, D3bot.WorldCache, and ActionsToButtons.
 -- Pure Lua 5.1 / LuaJIT compliant. Zero ents.GetAll().
 -- ============================================================================

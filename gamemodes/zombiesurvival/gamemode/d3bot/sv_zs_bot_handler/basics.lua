@@ -1,5 +1,5 @@
 -- ============================================================================
--- basics.lua — DEbot v2 Unified Locomotion, Obstacle Avoidance & Combat Basics
+-- basics.lua — DEbot Unified Locomotion, Obstacle Avoidance & Combat Basics
 -- Refactored to:
 --   1. Deduplicate Walk and WalkAttackAuto into shared MoveInternal (fixing
 --      the missing nextMaxHeightParam bug in WalkAttackAuto).
@@ -104,10 +104,20 @@ function D3bot.Basics.ActionsToButtons(actions)
 	)
 end
 
----True when the entity in the way can be broken or walked around later.
+---Returns true when `ent` is an interactive/breakable map door.
+---@param ent any
+---@return boolean
+local function isDoorEntity(ent)
+	if not IsValid(ent) then return false end
+	local cls = ent:GetClass()
+	return cls == "prop_door_rotating" or cls == "func_door_rotating" or cls == "func_door"
+end
+
+---True when the entity in the way can be broken, opened, or walked around later.
 local function isBreakableObstacle(ent)
 	if not IsValid(ent) then return false end
 	if ent:IsPlayer() then return true end
+	if isDoorEntity(ent) then return true end
 	if D3bot.WorldCache and D3bot.WorldCache.IsBarricadeEntity(ent) then return true end
 	if ent.D3bot_IsBarricade and ent:D3bot_IsBarricade() then return true end
 	if ent.IsBarricadeObject then return true end
@@ -117,6 +127,67 @@ local function isBreakableObstacle(ent)
 		return true
 	end
 	return false
+end
+
+D3bot.Basics.IsDoorEntity = isDoorEntity
+D3bot.Basics.IsBreakableObstacle = isBreakableObstacle
+
+---Throttled door interaction when hindered: pulses IN_USE to open unlocked doors;
+---escalates to attacking the door if still blocked (locked or nailed).
+---@param bot GPlayer
+---@param mem table
+---@param actions table
+---@return boolean facingDoor
+function D3bot.Basics.TryInteractDoor(bot, mem, actions)
+	local now = CurTime()
+	local vol = mem.Volatile
+	if not vol then return false end
+
+	if (vol.NextDoorCheck or 0) <= now then
+		vol.NextDoorCheck = now + 0.2
+		local eyePos = bot:EyePos()
+		local tr = util.TraceLine({
+			start = eyePos,
+			endpos = eyePos + bot:GetAimVector() * 85,
+			filter = bot,
+			mask = MASK_SOLID,
+		})
+		if tr.Hit and IsValid(tr.Entity) and isDoorEntity(tr.Entity) then
+			vol.DoorEntity = tr.Entity
+			vol.DoorHitPos = tr.HitPos
+			vol.DoorInteractSince = vol.DoorInteractSince or now
+		else
+			vol.DoorEntity = nil
+			vol.DoorHitPos = nil
+			vol.DoorInteractSince = nil
+		end
+	end
+
+	local door = vol.DoorEntity
+	if not IsValid(door) then
+		vol.DoorEntity = nil
+		vol.DoorInteractSince = nil
+		return false
+	end
+
+	-- Locked or nailed door: escalate to breaking it down after ~1.2s of failed open attempts.
+	local isNailedDoor = (door.IsNailed and door:IsNailed()) or (door.GetNumNails and door:GetNumNails() > 0)
+	local stuckOnDoor = vol.DoorInteractSince and (now - vol.DoorInteractSince >= 1.2)
+	if isNailedDoor or stuckOnDoor then
+		mem.BarricadeAttackEntity = door
+		mem.BarricadeAttackPos = vol.DoorHitPos or door:WorldSpaceCenter()
+		mem.BarricadeLockUntil = now + 2.5
+		actions.Attack = true
+		return true
+	end
+
+	-- Unlocked door: pulse IN_USE every 0.6s so we don't toggle it open and closed every tick.
+	if (vol.NextDoorUsePulse or 0) <= now then
+		vol.NextDoorUsePulse = now + 0.6
+		actions.Use = true
+	end
+	actions.Attack = false
+	return true
 end
 
 ---One forward trace, taken once after sidesteps fail, to decide whether to blacklist the edge.
@@ -285,6 +356,33 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 		end
 	end
 
+	-- SourceNav attribute parity: honor NAV_MESH_CROUCH / NAV_MESH_JUMP & step-up height when no manual params exist.
+	local nav = getNav()
+	if nav and nav.IsSourceNav and nav.IsSourceNav() then
+		local attrCrouch = NAV_MESH_CROUCH or 1
+		local attrJump = NAV_MESH_JUMP or 2
+		if not duckParam and nodeOrNil and nodeOrNil.HasAttributes and nodeOrNil:HasAttributes(attrCrouch) then
+			duckParam = "Always"
+		end
+		if not duckToParam and nextNodeOrNil and nextNodeOrNil.HasAttributes and nextNodeOrNil:HasAttributes(attrCrouch) then
+			duckToParam = "Close"
+		end
+		if not jumpParam and nodeOrNil and nodeOrNil.HasAttributes and nodeOrNil:HasAttributes(attrJump) then
+			jumpParam = "Always"
+		end
+		if not jumpToParam and nextNodeOrNil then
+			if nextNodeOrNil.HasAttributes and nextNodeOrNil:HasAttributes(attrJump) then
+				jumpToParam = "Close"
+			elseif nodeOrNil then
+				local nodePos = getNodePos(nodeOrNil)
+				local nextPos = getNodePos(nextNodeOrNil)
+				if nodePos and nextPos and (nextPos.z - nodePos.z) > 22 then
+					jumpToParam = "Close"
+				end
+			end
+		end
+	end
+
 	-- Compute movement vector in bot's local 2D heading frame
 	local movementVector = movePos - origin
 	local proximity = opts.proximity or 10
@@ -413,12 +511,23 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 		mem.AntiStuckCounter = nil
 	end
 
-	if opts.attackMode then
-		actions.Attack = opts.facesTgt or facesHindrance
-	else
-		actions.Attack = facesHindrance and not shouldClimb
+	local facingDoor = false
+	if facesHindrance then
+		facingDoor = D3bot.Basics.TryInteractDoor(bot, mem, actions)
+	elseif mem.Volatile then
+		mem.Volatile.DoorEntity = nil
+		mem.Volatile.DoorInteractSince = nil
 	end
-	actions.Use = actions.Use or facesHindrance
+
+	if not facingDoor then
+		if opts.attackMode then
+			actions.Attack = opts.facesTgt or opts.attackBarricade or facesHindrance
+		else
+			actions.Attack = (opts.attackBarricade or facesHindrance) and not shouldClimb
+		end
+		-- Avoid blindly pulsing IN_USE when facing a door (handled by TryInteractDoor pulse).
+		actions.Use = actions.Use or facesHindrance
+	end
 
 	if movementVector.x > 0 then actions.MoveForward = true end
 	if movementVector.x < 0 then actions.MoveBackward = true end
@@ -460,8 +569,14 @@ function D3bot.Basics.Walk(bot, pos, aimAngle, slowdown, proximity)
 	local origin = bot:GetPos()
 	local actions = {}
 
+	local attackingBarricade = false
+	local now = CurTime()
+	local wep = bot:GetActiveWeapon()
+	local cadeRange = ((IsValid(wep) and wep.MeleeReach) or 70) + 60
+	local cadeRangeSqr = cadeRange * cadeRange
+
 	if shouldClimb then
-		local weapon = bot:GetActiveWeapon()
+		local weapon = wep
 		if IsValid(weapon) and weapon.GetClimbing and weapon:GetClimbing() and weapon.GetClimbSurface then
 			local tr = weapon:GetClimbSurface()
 			if tr and tr.Hit then
@@ -471,13 +586,17 @@ function D3bot.Basics.Walk(bot, pos, aimAngle, slowdown, proximity)
 			bot:D3bot_AngsRotateTo(Vector(pos.x - origin.x, pos.y - origin.y, 0):Angle(), 0.5)
 		end
 	else
-		if IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos and mem.BarricadeAttackPos:DistToSqr(origin) < 100 * 100 then
+		local lockAlive = (not mem.BarricadeLockUntil) or (mem.BarricadeLockUntil >= now)
+		if lockAlive and IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos
+			and mem.BarricadeAttackPos:DistToSqr(origin) <= cadeRangeSqr
+			and isBreakableObstacle(mem.BarricadeAttackEntity) then
 			local targetAim = aimAngle or (mem.BarricadeAttackPos - bot:GetShootPos()):Angle()
 			bot:D3bot_AngsRotateTo(targetAim, 0.5)
+			attackingBarricade = true
 		else
 			local targetAim = aimAngle or (pos - origin):Angle()
 			bot:D3bot_AngsRotateTo(targetAim, D3bot.BotAngLerpFactor)
-			mem.BarricadeAttackPos, mem.BarricadeAttackEntity = nil, nil
+			mem.BarricadeAttackPos, mem.BarricadeAttackEntity, mem.BarricadeLockUntil = nil, nil, nil
 		end
 	end
 
@@ -487,6 +606,7 @@ function D3bot.Basics.Walk(bot, pos, aimAngle, slowdown, proximity)
 		minInvProximity = 0,
 		shouldClimb = shouldClimb,
 		attackMode = false,
+		attackBarricade = attackingBarricade,
 	})
 end
 
@@ -531,11 +651,14 @@ function D3bot.Basics.WalkAttackAuto(bot)
 			actions.Duck = true
 		end
 	elseif mem.BarricadeAttackEntity and mem.BarricadeAttackPos then
-		if IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos:DistToSqr(origin) < rangeSqr then
+		local lockAlive = (not mem.BarricadeLockUntil) or (mem.BarricadeLockUntil >= CurTime())
+		local cadeRangeSqr = (range + 35) * (range + 35)
+		if lockAlive and IsValid(mem.BarricadeAttackEntity) and isBreakableObstacle(mem.BarricadeAttackEntity)
+			and mem.BarricadeAttackPos:DistToSqr(origin) <= cadeRangeSqr then
 			attackPos = mem.BarricadeAttackPos
 			facesTgt = true
 		else
-			mem.BarricadeAttackPos, mem.BarricadeAttackEntity = nil, nil
+			mem.BarricadeAttackPos, mem.BarricadeAttackEntity, mem.BarricadeLockUntil = nil, nil, nil
 		end
 	end
 

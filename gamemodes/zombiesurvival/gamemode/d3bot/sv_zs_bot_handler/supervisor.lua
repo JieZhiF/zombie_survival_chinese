@@ -1,5 +1,5 @@
 -- ============================================================================
--- supervisor.lua — DEbot v2 Bot Population & Node Trigger Supervisor
+-- supervisor.lua — DEbot Bot Population & Node Trigger Supervisor
 -- Fixes:
 --   1. PreviouslyDied SteamID64 + UniqueID sync + explicit pl.D3bot_SpawnTeam
 --      (removes recursive GAMEMODE:PlayerInitialSpawn(pl) inside hook!)

@@ -1,5 +1,5 @@
 -- ============================================================================
--- sv_zs_director.lua — DEbot v2 Tactical Director Blackboard
+-- sv_zs_director.lua — DEbot Tactical Director Blackboard
 -- Coordinates:
 --   1. O(1) FlowField-backed SmartSpawn selection (eliminates O(S*H) A* storm)
 --   2. Flesh Creeper leader/follower election & shared build state
@@ -62,6 +62,24 @@ function DIR.GetDownedPos(pl)
 		if pos then return pos end
 	end
 	return pl:GetPos()
+end
+
+---Returns true if the player is currently reviving a downed teammate.
+---Server-side ZSDowned stores the target on `pl.ZSRescuing` (GetRescuing is client-only).
+---@param pl GPlayer
+---@return boolean
+function DIR.IsRescuing(pl)
+	if not IsValid(pl) then return false end
+	if pl.ZSRescuing ~= nil and IsValid(pl.ZSRescuing) then
+		return true
+	end
+	if ZSDowned and ZSDowned.GetRescuing then
+		local target = ZSDowned.GetRescuing(pl)
+		if IsValid(target) then
+			return true
+		end
+	end
+	return false
 end
 
 ---Get all currently downed human players.

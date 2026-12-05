@@ -1,5 +1,5 @@
 -- ============================================================================
--- sv_config.lua — DEbot v2 Server Configuration & ConVar Runtime Sync
+-- sv_config.lua — DEbot Server Configuration & ConVar Runtime Sync
 -- Preserves all D3bot.* config fields while exposing runtime ConVars.
 -- Pure Lua 5.1 / LuaJIT compliant.
 -- ============================================================================
@@ -69,18 +69,28 @@ D3bot.BotKickReason = "I did my job. :)"
 D3bot.DebugAI = false
 D3bot.SmartSpawnEnabled = true
 
+-- Navigation recovery & tactical target-splitting defaults
+D3bot.LinkBlacklistTTL = 25						-- Seconds before a blacklisted nav edge expires automatically.
+D3bot.StuckSuicideEnabled = true				-- Allow regular zombies to suicide & respawn after prolonged majorStuck.
+D3bot.StuckSuicideSec = 15						-- Seconds of prolonged majorStuck before fallback recovery triggers.
+D3bot.ObjectiveSplitPct = 25					-- Percentage of zombie rerolls targeting deployables/sigils instead of humans.
+
 --------------------------------------------------------------------------------
 -- ConVar-backed runtime config synchronization
 --------------------------------------------------------------------------------
 if CreateConVar and cvars and cvars.AddChangeCallback then
 	local cvarFlags = bit.bor(FCVAR_ARCHIVE, FCVAR_NOTIFY)
 
-	local cvEnabled = CreateConVar("d3bot_enabled", "1", cvarFlags, "启用或停用 DEbot v2 机器人 AI 运行时主循环与人口调度")
+	local cvEnabled = CreateConVar("d3bot_enabled", "1", cvarFlags, "启用或停用 DEbot 机器人 AI 运行时主循环与人口调度")
 	local cvSurvivors = CreateConVar("d3bot_survivors_enabled", D3bot.SurvivorsEnabled and "1" or "0", cvarFlags, "允许生成并接管幸存者（人类阵营）机器人")
 	local cvSmartSpawn = CreateConVar("d3bot_smartspawn", D3bot.SmartSpawnEnabled and "1" or "0", cvarFlags, "启用基于 FlowField 距离场的僵尸智能选点重生")
-	local cvDebugAI = CreateConVar("d3bot_debug_ai", D3bot.DebugAI and "1" or "0", FCVAR_ARCHIVE, "在服务端控制台输出 DEbot v2 详细 AI 诊断日志")
+	local cvDebugAI = CreateConVar("d3bot_debug_ai", D3bot.DebugAI and "1" or "0", FCVAR_ARCHIVE, "在服务端控制台输出 DEbot 详细 AI 诊断日志")
 	local cvZombiesMod = CreateConVar("d3bot_zombies_mod", tostring(D3bot.ZombiesCountAddition or 0), cvarFlags, "在基础僵尸数量公式上额外增减的僵尸机器人数量修正")
 	local cvSchedulerBudget = CreateConVar("d3bot_scheduler_budget_ms", "1.5", FCVAR_ARCHIVE, "D3bot.Scheduler 时间片协程每帧最大 CPU 预算（毫秒）")
+	local cvBlacklistTTL = CreateConVar("d3bot_blacklist_ttl", tostring(D3bot.LinkBlacklistTTL or 25), cvarFlags, "黑名单导航边自动解封的过期时间（秒，5-300）")
+	local cvStuckSuicide = CreateConVar("d3bot_stuck_suicide", D3bot.StuckSuicideEnabled and "1" or "0", cvarFlags, "允许普通僵尸在长时间严重卡死脱困失败后自动自杀重刷")
+	local cvStuckSuicideSec = CreateConVar("d3bot_stuck_suicide_sec", tostring(D3bot.StuckSuicideSec or 15), cvarFlags, "僵尸严重卡死触发自杀重刷或 Boss 拉回的基础超时秒数（5-120）")
+	local cvObjectiveSplitPct = CreateConVar("d3bot_objective_split_pct", tostring(D3bot.ObjectiveSplitPct or 25), cvarFlags, "僵尸目标重选时分流拆毁关键部署物与未腐化符印的权重占比（0-80%）")
 
 	local function syncFromConVars()
 		D3bot.ConfigEnabled = cvEnabled:GetBool()
@@ -94,6 +104,10 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 		end
 		D3bot.DebugAI = cvDebugAI:GetBool()
 		D3bot.ZombiesCountAddition = cvZombiesMod:GetInt()
+		D3bot.LinkBlacklistTTL = math.Clamp(cvBlacklistTTL:GetInt(), 5, 300)
+		D3bot.StuckSuicideEnabled = cvStuckSuicide:GetBool()
+		D3bot.StuckSuicideSec = math.Clamp(cvStuckSuicideSec:GetInt(), 5, 120)
+		D3bot.ObjectiveSplitPct = math.Clamp(cvObjectiveSplitPct:GetInt(), 0, 80)
 		if D3bot.Scheduler then
 			D3bot.Scheduler.MaxBudgetMs = math.Clamp(cvSchedulerBudget:GetFloat(), 0.2, 10.0)
 		end
@@ -134,6 +148,22 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 		if D3bot.Scheduler then
 			D3bot.Scheduler.MaxBudgetMs = math.Clamp(tonumber(newVal) or 1.5, 0.2, 10.0)
 		end
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_blacklist_ttl", function(_, _, newVal)
+		D3bot.LinkBlacklistTTL = math.Clamp(tonumber(newVal) or 25, 5, 300)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_stuck_suicide", function(_, _, newVal)
+		D3bot.StuckSuicideEnabled = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_stuck_suicide_sec", function(_, _, newVal)
+		D3bot.StuckSuicideSec = math.Clamp(tonumber(newVal) or 15, 5, 120)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_objective_split_pct", function(_, _, newVal)
+		D3bot.ObjectiveSplitPct = math.Clamp(tonumber(newVal) or 25, 0, 80)
 	end, "D3bot_ConfigSync")
 
 	-- Apply initial ConVar values once sv_utilities.lua has also loaded.

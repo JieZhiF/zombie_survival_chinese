@@ -1,5 +1,5 @@
 -- ============================================================================
--- handle.lua — DEbot v2 Bot Handler Registry & Lifecycle Hooks
+-- handle.lua — DEbot Bot Handler Registry & Lifecycle Hooks
 -- Fixes:
 --   1. handlerLookup[team] cache-wiping bug (use `or {}`) + nil-check ZombieClasses
 --   2. Namespaces D3bot.FindHandler & D3bot.GetPlayerHandler (no global leak!)

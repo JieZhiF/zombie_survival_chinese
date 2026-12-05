@@ -1,5 +1,5 @@
 -- ============================================================================
--- redeemer.lua — DEbot v2 Redeemer Team Handler
+-- redeemer.lua — DEbot Redeemer Team Handler
 -- Delegates cleanly to Survivor_Fallback. Pure Lua 5.1 / LuaJIT compliant.
 -- ============================================================================
 

@@ -1,5 +1,5 @@
 -- ============================================================================
--- survivor_fallback.lua — DEbot v2 Production-Ready Survivor (Human) AI Handler
+-- survivor_fallback.lua — DEbot Production-Ready Survivor (Human) AI Handler
 -- Built for Human AI vs Zombie AI scenarios across BOTH D3botNav and SourceNav:
 --   1. Unified on D3bot.NavGraph (works on BOTH D3botNav and SourceNav!).
 --   2. Nil-safe weapon rating across ALL ZS weapon bases (ranged + melee fallback,
@@ -262,6 +262,15 @@ local function findDownedTeammate(bot)
 	return bestPl
 end
 
+-- Module-level reusable path cost callback (avoids per-tick closure allocation in ThinkFunction).
+local function survivorPathCostFunction(node, linkedNode, link)
+	local meta = D3bot.GetNodeMetadata and D3bot.GetNodeMetadata(linkedNode) or D3bot.NodeMetadata[linkedNode]
+	local pTeam = meta and meta.PlayerFactorByTeam
+	local surv = pTeam and pTeam[TEAM_SURVIVOR] or 0
+	local undead = pTeam and pTeam[TEAM_UNDEAD] or 0
+	return undead * 3000 - surv * 4000
+end
+
 ---Called every frame.
 function HANDLER.ThinkFunction(bot)
 	local mem = bot.D3bot_Mem
@@ -411,18 +420,13 @@ function HANDLER.ThinkFunction(bot)
 	end
 
 	-- 2. Path recomputation using unified D3bot.NavGraph & D3bot.GetNodeMetadata
-	local function pathCostFunction(node, linkedNode, link)
-		local meta = D3bot.GetNodeMetadata and D3bot.GetNodeMetadata(linkedNode) or D3bot.NodeMetadata[linkedNode]
-		local pTeam = meta and meta.PlayerFactorByTeam
-		local surv = pTeam and pTeam[TEAM_SURVIVOR] or 0
-		local undead = pTeam and pTeam[TEAM_UNDEAD] or 0
-		return undead * 3000 - surv * 4000
-	end
-
-	if bot:D3bot_ShouldRecomputePath() then
-		bot:D3bot_UpdatePath(pathCostFunction, nil)
+	if bot:D3bot_ShouldRecomputePath() and (not mem.NextPathFailRetry or mem.NextPathFailRetry <= now) then
+		bot:D3bot_UpdatePath(survivorPathCostFunction, nil)
 		if not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
 			mem.ForceRecomputePath = true
+			mem.NextPathFailRetry = now + 1.0
+		else
+			mem.NextPathFailRetry = nil
 		end
 	end
 
