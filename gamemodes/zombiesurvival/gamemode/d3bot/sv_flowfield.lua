@@ -20,6 +20,8 @@ local SCHEDULER_KEY = "D3bot_FlowField_Rebuild"
 -- Active published snapshot (read in O(1) by Director, SmartSpawn, FleshCreeper, etc.)
 local humanDistByNode = {}
 local nearestHumanNodeByNode = {}
+local nextHopHumanByNode = {}
+local nextHopSourceNodeByKey = {}
 local sigilDistByNode = {}
 
 local lastRebuildTime = -1
@@ -194,6 +196,8 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 
 	local newHumanDist = {}
 	local newNearestHuman = {}
+	local newNextHopHuman = {}
+	local newNextHopSource = {}
 	local newSigilDist = {}
 
 	-- Combined queue entry sharing a single pass:
@@ -243,6 +247,8 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 			if candHuman < (newHumanDist[prevKey] or mathHuge) then
 				newHumanDist[prevKey] = candHuman
 				newNearestHuman[prevKey] = currHumanRoot
+				newNextHopHuman[prevKey] = curr
+				newNextHopSource[prevKey] = prevNode
 				updated = true
 			end
 		end
@@ -297,6 +303,8 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 	-- Publish completed snapshot atomically.
 	humanDistByNode = newHumanDist
 	nearestHumanNodeByNode = newNearestHuman
+	nextHopHumanByNode = newNextHopHuman
+	nextHopSourceNodeByKey = newNextHopSource
 	sigilDistByNode = newSigilDist
 
 	local endSys = SysTime and SysTime() or os.clock()
@@ -400,6 +408,37 @@ function FlowField.GetNearestHumanNode(posOrNode)
 	local key = nodeKey(node)
 	if key == nil then return nil end
 	return nearestHumanNodeByNode[key]
+end
+
+---Returns the immediate downhill next-hop node toward the nearest living human from `posOrNode`, or nil.
+---@param posOrNode any
+---@return any|nil
+function FlowField.GetNextHopToHuman(posOrNode)
+	if not posOrNode then return nil end
+	ensureFresh(true)
+	local node = resolveNode(posOrNode)
+	local key = nodeKey(node)
+	if key == nil then return nil end
+	return nextHopHumanByNode[key]
+end
+
+---Returns up to `maxCount` D3botNav flow arrows `{ fromId, toId }` for Live debug visualization.
+---@param maxCount number|nil
+---@return table
+function FlowField.GetDebugArrows(maxCount)
+	local limit = mathMax(tonumber(maxCount) or 256, 0)
+	local arrows = {}
+	if limit == 0 then return arrows end
+	for key, nextNode in pairs(nextHopHumanByNode) do
+		local srcNode = nextHopSourceNodeByKey[key]
+		local fromId = srcNode and tonumber(srcNode.Id)
+		local toId = nextNode and tonumber(nextNode.Id)
+		if fromId and toId and fromId ~= toId then
+			arrows[#arrows + 1] = { fromId = fromId, toId = toId }
+			if #arrows >= limit then break end
+		end
+	end
+	return arrows
 end
 
 ---Returns diagnostic statistics for the most recent FlowField build.

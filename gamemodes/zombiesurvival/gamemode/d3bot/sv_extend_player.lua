@@ -447,7 +447,8 @@ function meta:D3bot_UpdateAngsOffshoot(angOffshoot)
 
 	if (nodeParams and nodeParams.Aim == "Straight")
 		or (nextParams and nextParams.AimTo == "Straight")
-		or (linkParams and linkParams.CrabPouncing == "Needed") then
+		or (linkParams and (linkParams.CrabPouncing == "Needed" or linkParams.Path == "Ladder"))
+		or (self.GetMoveType and MOVETYPE_LADDER ~= nil and self:GetMoveType() == MOVETYPE_LADDER) then
 		mem.AngsOffshoot = angle_zero
 		return
 	end
@@ -564,19 +565,58 @@ function meta:D3bot_UpdatePathProgress()
 	if not mem then return end
 	local nav = getNav()
 	local pos = self:GetPos()
+	local onLadder = self.GetMoveType and MOVETYPE_LADDER ~= nil and self:GetMoveType() == MOVETYPE_LADDER
 
 	while mem.NextNodeOrNil do
+		local nextNode = mem.NextNodeOrNil
+		local curNode = mem.NodeOrNil
+		local isVerticalTransition = onLadder == true
+
+		if not isVerticalTransition and curNode then
+			local linkParams = nil
+			if nav and nav.GetLink and nav.GetLinkParams then
+				local link = nav.GetLink(nextNode, curNode) or nav.GetLink(curNode, nextNode)
+				linkParams = link and nav.GetLinkParams(link) or nil
+			elseif curNode.LinkByLinkedNode then
+				local link = curNode.LinkByLinkedNode[nextNode]
+				linkParams = link and link.Params or nil
+			end
+			if linkParams and linkParams.Path == "Ladder" then
+				isVerticalTransition = true
+			else
+				local curPos = (nav and nav.GetNodePos and nav.GetNodePos(curNode)) or curNode.Pos
+				local nextPos = (nav and nav.GetNodePos and nav.GetNodePos(nextNode)) or nextNode.Pos
+				if curPos and nextPos and math.abs(nextPos.z - curPos.z) > 48 then
+					isVerticalTransition = true
+				end
+			end
+		end
+
+		local verticalLimit = isVerticalTransition and 24 or 100
 		local inside
 		if nav and nav.ContainsPos then
-			inside = nav.ContainsPos(mem.NextNodeOrNil, pos, 100)
-		elseif mem.NextNodeOrNil.GetContains then
-			inside = mem.NextNodeOrNil:GetContains(pos, 100)
+			inside = nav.ContainsPos(nextNode, pos, verticalLimit)
+		elseif nextNode.GetContains then
+			inside = nextNode:GetContains(pos, verticalLimit)
 		else
 			inside = false
 		end
 
+		-- Prevent advancing through a thin solid brush wall into a node on the other side
+		if inside and D3bot.IsBrushWallBetween and not (nav and nav.IsSourceNav and nav.IsSourceNav()) then
+			local closestPt = (nav and nav.GetClosestPoint and nav.GetClosestPoint(nextNode, pos))
+				or (nextNode.GetClosestPointOnArea and nextNode:GetClosestPointOnArea(pos))
+				or nextNode.Pos
+			if closestPt then
+				local wallBlocked, startSolid = D3bot.IsBrushWallBetween(pos.x, pos.y, pos.z, closestPt.x, closestPt.y, closestPt.z)
+				if wallBlocked and not startSolid then
+					inside = false
+				end
+			end
+		end
+
 		if inside then
-			mem.NodeOrNil = mem.NextNodeOrNil
+			mem.NodeOrNil = nextNode
 			mem.NextNodeOrNil = table.remove(mem.RemainingNodes, 1)
 		else
 			break

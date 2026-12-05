@@ -413,5 +413,242 @@ local deathInfo = D3bot.ClassTraits.GetClassInfo("Death")
 check(shadeInfo and shadeInfo.Traits.shade_throw == true, "T6.1 Shade 保留 shade_throw")
 check(deathInfo and deathInfo.Traits.shade_throw == nil and deathInfo.Traits.boss_special == true, "T6.2 Death 不含 shade_throw 且归为 boss_special")
 
+-- ============================================================================
+-- T7: 薄墙感知 GetNearestNodeOrNil + 竖梯攀爬/路径推进引擎级修复
+-- ============================================================================
+MOVETYPE_WALK = 2
+MOVETYPE_LADDER = 9
+MASK_SOLID_BRUSHONLY = 16395
+D3bot.BotAngLerpFactor = 0.125
+D3bot.BotAttackAngLerpFactor = 0.125
+D3bot.BotAimPosVelocityOffshoot = 0
+if not string.Explode then
+	function string.Explode(sep, str)
+		local out = {}
+		if sep == "" then return { str } end
+		local pos = 1
+		while true do
+			local s, e = string.find(str, sep, pos, true)
+			if not s then
+				out[#out + 1] = string.sub(str, pos)
+				break
+			end
+			out[#out + 1] = string.sub(str, pos, s - 1)
+			pos = e + 1
+		end
+		return out
+	end
+end
+
+local AngMT = {}
+AngMT.__index = AngMT
+function Angle(p, y, r)
+	return setmetatable({ p = p or 0, y = y or 0, r = r or 0, pitch = p or 0, yaw = y or 0, roll = r or 0 }, AngMT)
+end
+angle_zero = Angle(0, 0, 0)
+function LerpAngle(t, a, b)
+	local p = (a.pitch or a.p or 0) + ((b.pitch or b.p or 0) - (a.pitch or a.p or 0)) * t
+	local y = (a.yaw or a.y or 0) + ((b.yaw or b.y or 0) - (a.yaw or a.y or 0)) * t
+	return Angle(p, y, 0)
+end
+function VecMT:Unpack() return self.x, self.y, self.z end
+function VecMT:Length() return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z) end
+function VecMT:Length2D() return math.sqrt(self.x * self.x + self.y * self.y) end
+function VecMT:Length2DSqr() return self.x * self.x + self.y * self.y end
+function VecMT:Normalize()
+	local l = self:Length()
+	if l > 0 then self.x, self.y, self.z = self.x / l, self.y / l, self.z / l end
+end
+function VecMT:Mul(s) self.x, self.y, self.z = self.x * s, self.y * s, self.z * s end
+function VecMT:Rotate(ang)
+	local rad = math.rad(ang.yaw or ang.y or 0)
+	local c, s = math.cos(rad), math.sin(rad)
+	local nx = self.x * c - self.y * s
+	local ny = self.x * s + self.y * c
+	self.x, self.y = nx, ny
+end
+function VecMT:Angle()
+	local yaw = math.deg(math.atan2(self.y, self.x))
+	local horiz = math.sqrt(self.x * self.x + self.y * self.y)
+	local pitch = -math.deg(math.atan2(self.z, horiz))
+	return Angle(pitch, yaw, 0)
+end
+
+local PlayerMeta = {}
+PlayerMeta.__index = PlayerMeta
+function FindMetaTable(name)
+	if name == "Player" then return PlayerMeta end
+	return nil
+end
+
+local traceMode = "wall_x0"
+util = {
+	TraceLine = function(td)
+		if traceMode == "wall_x0" then
+			-- Thin solid wall at x = 0
+			if (td.start.x < 0 and td.endpos.x > 0) or (td.start.x > 0 and td.endpos.x < 0) then
+				return { Hit = true, Fraction = 0.4, StartSolid = false }
+			end
+			return { Hit = false, Fraction = 1.0, StartSolid = false }
+		elseif traceMode == "floor_z96" then
+			-- Thin floor/ceiling at z = 96
+			if (td.start.z < 96 and td.endpos.z > 96) or (td.start.z > 96 and td.endpos.z < 96) then
+				return { Hit = true, Fraction = 0.5, StartSolid = false }
+			end
+			return { Hit = false, Fraction = 1.0, StartSolid = false }
+		elseif traceMode == "start_solid" then
+			return { Hit = true, Fraction = 0, StartSolid = true }
+		elseif traceMode == "all_blocked" then
+			return { Hit = true, Fraction = 0.2, StartSolid = false }
+		end
+		return { Hit = false, Fraction = 1.0, StartSolid = false }
+	end,
+}
+
+if not string.Split then function string.Split(str, sep) return string.Explode(sep, str) end end
+if not string.StripExtension then function string.StripExtension(str) return (str:gsub("%.[^%./\\]+$", "")) end end
+if not string.EndsWith then function string.EndsWith(str, suffix) return suffix == "" or str:sub(-#suffix) == suffix end end
+if not string.GetFileFromFilename then function string.GetFileFromFilename(str) return str:match("([^/\\]+)$") or str end end
+if not string.GetPathFromFilename then function string.GetPathFromFilename(str) return str:match("^(.*[/\\])") or "" end end
+if not string.Implode then
+	function string.Implode(sep, tbl)
+		local out = {}
+		for _, v in ipairs(tbl) do out[#out + 1] = tostring(v) end
+		return table.concat(out, sep)
+	end
+end
+function Color(r, g, b, a) return { r = r, g = g, b = b, a = a or 255 } end
+function ColorAlpha(c, a) return { r = c.r, g = c.g, b = c.b, a = a } end
+function isnumber(x) return type(x) == "number" end
+function isfunction(x) return type(x) == "function" end
+function MsgC() end
+function AddCSLuaFile() end
+function include(relPath)
+	local clean = relPath:gsub("^d3bot/", "")
+	return dofile(D3DIR .. "/" .. clean)
+end
+dofile(D3DIR .. "/azlib.lua")("D3bot", { "1_navmesh.lua" }, "d3bot/")
+dofile(D3DIR .. "/sv_extend_player.lua")
+
+local function setNodePos(n, x, y, z)
+	n:SetParam("X", x)
+	n:SetParam("Y", y)
+	n:SetParam("Z", z)
+end
+
+-- T7.1: Thin wall at x = 0 — GetNearestNodeOrNil skips closer cross-wall node A (-20) and picks same-side node B (+60)
+local wallMesh = D3bot.NewNavMesh()
+local nodeOtherSide = wallMesh:NewNode()
+setNodePos(nodeOtherSide, -20, 0, 0)
+local nodeSameSide = wallMesh:NewNode()
+setNodePos(nodeSameSide, 60, 0, 0)
+
+traceMode = "wall_x0"
+local pickedSame = wallMesh:GetNearestNodeOrNil(Vector(10, 0, 0))
+check(pickedSame == nodeSameSide, "T7.1 薄墙感知 GetNearestNodeOrNil 跳过跨墙更近节点并选同侧节点")
+
+-- T7.2: StartSolid & all-blocked gracefully fall back to Euclidean nearest (never nil)
+traceMode = "start_solid"
+check(wallMesh:GetNearestNodeOrNil(Vector(10, 0, 0)) == nodeOtherSide, "T7.2 StartSolid 时优雅回退到欧氏最近节点")
+traceMode = "all_blocked"
+check(wallMesh:GetNearestNodeOrNil(Vector(10, 0, 0)) == nodeOtherSide, "T7.3 全部候选被遮挡时优雅回退不返回 nil")
+
+-- T7.4: Thin ceiling at z = 96 — 1F player skips 2F node directly above (dist 110) and picks 1F node (dist 140)
+local floorMesh = D3bot.NewNavMesh()
+local node2F = floorMesh:NewNode()
+setNodePos(node2F, 0, 0, 110)
+local node1F = floorMesh:NewNode()
+setNodePos(node1F, 140, 0, 0)
+traceMode = "floor_z96"
+check(floorMesh:GetNearestNodeOrNil(Vector(0, 0, 0)) == node1F, "T7.4 薄楼板感知跳过 2F 头顶节点并选 1F 同层节点")
+
+-- Ensure D3bot.NavGraph uses D3botNav (non-SourceNav) for path progress tests
+D3bot.UsingSourceNav = false
+D3bot.GetLiveMapNavMesh = function() return wallMesh end
+
+-- T7.5: D3bot_UpdatePathProgress blocks advancing through a thin wall (< 40u point node proximity)
+local function makeNavBot(pos, moveType)
+	local b = setmetatable({
+		_pos = pos,
+		_moveType = moveType or MOVETYPE_WALK,
+		_vel = Vector(0, 0, 0),
+		_canSee = false,
+		D3bot_Mem = {
+			Angs = Angle(0, 0, 0),
+			AngsOffshoot = Angle(10, 10, 0),
+			RemainingNodes = {},
+		},
+	}, PlayerMeta)
+	function b:GetPos() return self._pos end
+	function b:GetShootPos() return self._pos + Vector(0, 0, 64) end
+	function b:GetMoveType() return self._moveType end
+	function b:GetVelocity() return self._vel end
+	function b:GetMaxSpeed() return 220 end
+	function b:IsOnGround() return self._moveType ~= MOVETYPE_LADDER end
+	function b:WaterLevel() return 0 end
+	function b:Crouching() return false end
+	function b:GetActiveWeapon() return nil end
+	function b:GetHull() return Vector(-16, -16, 0), Vector(16, 16, 72) end
+	function b:D3bot_CheckStuck() return false, false end
+	function b:D3bot_CanSeeTargetCached() return self._canSee end
+	return b
+end
+
+traceMode = "wall_x0"
+local wallBot = makeNavBot(Vector(10, 0, 0), MOVETYPE_WALK)
+wallBot.D3bot_Mem.NodeOrNil = nodeSameSide
+wallBot.D3bot_Mem.NextNodeOrNil = nodeOtherSide
+wallBot.D3bot_Mem.RemainingNodes = {}
+wallBot:D3bot_UpdatePathProgress()
+check(wallBot.D3bot_Mem.NextNodeOrNil == nodeOtherSide, "T7.5 D3bot_UpdatePathProgress 禁止隔薄墙穿点推进（30u < 40u）")
+
+wallBot._pos = Vector(-10, 0, 0) -- Moved to same side of thin wall
+wallBot:D3bot_UpdatePathProgress()
+check(wallBot.D3bot_Mem.NodeOrNil == nodeOtherSide and wallBot.D3bot_Mem.NextNodeOrNil == nil, "T7.6 绕过薄墙到同侧后正常推进节点")
+
+-- T7.7: Vertical ladder path progress uses tight 24u vertical limit (never pops 90u early!)
+traceMode = "clear"
+local ladderMesh = D3bot.NewNavMesh()
+local ladBotNode = ladderMesh:NewNode()
+setNodePos(ladBotNode, 0, 0, 0)
+local ladTopNode = ladderMesh:NewNode()
+setNodePos(ladTopNode, 0, 0, 180)
+local ladPlatNode = ladderMesh:NewNode()
+setNodePos(ladPlatNode, 60, 0, 180)
+local ladLink = ladderMesh:ForceGetLink(ladBotNode, ladTopNode)
+ladLink:SetParam("Path", "Ladder")
+ladderMesh:ForceGetLink(ladTopNode, ladPlatNode)
+
+local ladBot = makeNavBot(Vector(0, 0, 90), MOVETYPE_LADDER)
+ladBot._vel = Vector(0, 0, 180) -- Pure vertical climb: Length2D() == 0, Length() == 180
+ladBot.D3bot_Mem.NodeOrNil = ladBotNode
+ladBot.D3bot_Mem.NextNodeOrNil = ladTopNode
+ladBot.D3bot_Mem.RemainingNodes = { ladPlatNode }
+
+ladBot:D3bot_UpdatePathProgress()
+check(ladBot.D3bot_Mem.NextNodeOrNil == ladTopNode, "T7.7 竖梯半空（距梯顶 90u）不提前误判到达梯顶")
+
+-- T7.8: Vertical ladder locomotion — no false hindrance, no IN_USE detach, pure forward + upward pitch
+local okW, actsW, fwdW, sideW, _, angsW, _, _, hindranceW = D3bot.Basics.Walk(ladBot, ladTopNode.Pos, nil)
+check(okW == true and hindranceW == false, "T7.8 竖梯纯垂直攀爬不误判 facesHindrance（按 3D 速度）")
+check(not actsW.Use, "T7.9 竖梯攀爬中不误触发 IN_USE 强制脱梯")
+check(actsW.MoveForward == true and fwdW > 0 and math.abs(sideW) < 0.01, "T7.10 竖梯攀爬保持纯向前推力且不横向滑落")
+check(angsW.pitch <= -20, "T7.11 竖梯向上攀爬时俯仰角明确抬头（pitch <= -20）")
+
+-- T7.12: WalkAttackAuto stays on ladder path even when human target is visible
+ladBot._canSee = true
+ladBot.D3bot_Mem.TgtOrNil = { _valid = true, GetPos = function() return Vector(200, 200, 0) end }
+local okWA, actsWA, fwdWA = D3bot.Basics.WalkAttackAuto(ladBot)
+check(okWA == true and actsWA.MoveForward == true and fwdWA > 0 and not actsWA.Attack, "T7.12 梯上看到人类也不打断爬梯去直追攻击")
+
+-- T7.13: UpdateAngsOffshoot zeros offshoot on ladder link / MOVETYPE_LADDER
+ladBot:D3bot_UpdateAngsOffshoot(15)
+check(ladBot.D3bot_Mem.AngsOffshoot == angle_zero, "T7.13 梯子边与 MOVETYPE_LADDER 自动清零随机视角偏移")
+
+-- T7.14: Reaching within 24u of ladder top advances to platform node
+ladBot._pos = Vector(0, 0, 160)
+ladBot:D3bot_UpdatePathProgress()
+check(ladBot.D3bot_Mem.NodeOrNil == ladTopNode and ladBot.D3bot_Mem.NextNodeOrNil == ladPlatNode, "T7.14 爬至梯顶 24u 内正常推进到上岸平台节点")
+
 print(string.format("\n23_debot_ai_nav: failures=%d", failures))
 os.exit(failures == 0 and 0 or 1)

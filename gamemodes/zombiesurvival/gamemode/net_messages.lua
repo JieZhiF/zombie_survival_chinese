@@ -150,4 +150,8 @@ NET_MSG = {
 	D3BOT_NAVMESH = "D3bot Map NavMesh",             -- 服务端 → 客户端：全量导航网格预览同步
 	D3BOT_NAVMESH_DELTA = "D3bot Map NavMesh Delta", -- 服务端 → 客户端：增量导航网格节点/连接更新
 	D3BOT_DEBUG_PATH = "D3bot Debug Path",           -- 服务端 → 客户端：寻路调试折线坐标同步
+	D3BOT_NAVMESH_EDITOR_CMD = "D3bot NavMesh Editor Cmd",     -- 客户端 → 服务端：路径编辑器指令与准星目标同步
+	D3BOT_NAVMESH_EDITOR_STATE = "D3bot NavMesh Editor State", -- 服务端 → 客户端：路径编辑器状态/选区/撤销栈同步
+	D3BOT_NAVMESH_DEBUG_OVERLAY = "D3bot NavMesh Debug Overlay", -- 服务端 → 客户端：按需下发 Live 流场/黑名单/死亡热区叠加层
+	D3BOT_NAVMESH_VALIDATE = "D3bot NavMesh Validate",           -- 服务端 → 客户端：网格质检报告同步
 }

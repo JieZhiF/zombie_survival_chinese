@@ -255,13 +255,58 @@ registerSuperadminCmd("EditMeshSpec", plsParam, function(caller, pls) for k, pl 
 registerSuperadminCmd("HideMesh", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.SetMapNavMeshUiSubscription(pl, nil) end end)
 
 registerSuperadminCmd("SaveMesh", function(caller)
-	D3bot.SaveMapNavMesh()
-	reply(caller, "Saved.")
+	local ok, backupPath = D3bot.SaveMapNavMesh()
+	if not ok then
+		reply(caller, "[DEbot] Save failed.")
+		return
+	end
+	local extra = backupPath and (" (backup: data/" .. backupPath .. ")") or ""
+	reply(caller, "[DEbot] Draft saved" .. extra .. ". Run !bot publishmesh or d3bot_nav_publish to apply to live bots.")
+end)
+registerSuperadminCmd("PublishMesh", function(caller)
+	if D3bot.PublishDraftToLive and D3bot.PublishDraftToLive() then
+		reply(caller, "[DEbot] Published draft navmesh to live bots and refreshed FlowField.")
+	else
+		reply(caller, "[DEbot] Publish failed.")
+	end
+end)
+registerSuperadminCmd("UndoMesh", function(caller)
+	if not D3bot.UndoNavMeshDraft then return end
+	local ok, label = D3bot.UndoNavMeshDraft()
+	if ok then
+		D3bot.UpdateMapNavMeshUiSubscribers()
+		reply(caller, "[DEbot] Undone: " .. tostring(label or "edit"))
+	else
+		reply(caller, "[DEbot] Nothing to undo.")
+	end
+end)
+registerSuperadminCmd("RedoMesh", function(caller)
+	if not D3bot.RedoNavMeshDraft then return end
+	local ok, label = D3bot.RedoNavMeshDraft()
+	if ok then
+		D3bot.UpdateMapNavMeshUiSubscribers()
+		reply(caller, "[DEbot] Redone: " .. tostring(label or "edit"))
+	else
+		reply(caller, "[DEbot] Nothing to redo.")
+	end
 end)
 registerSuperadminCmd("ReloadMesh", function(caller)
 	D3bot.LoadMapNavMesh()
 	D3bot.UpdateMapNavMeshUiSubscribers()
 	reply(caller, "Reloaded.")
+end)
+registerSuperadminCmd("ValidateMesh", function(caller)
+	if not D3bot.NavValidator or not D3bot.NavValidator.Validate then
+		reply(caller, "[DEbot] Validator unavailable.")
+		return
+	end
+	local report = D3bot.NavValidator.Validate(D3bot.GetDraftMapNavMesh())
+	if IsValid(caller) and D3bot.SendNavValidateReport then
+		D3bot.SendNavValidateReport(caller, report)
+	end
+	local c = report.counts or {}
+	reply(caller, string.format("[DEbot] Validation: %d total (%d errors, %d warnings, %d info).",
+		c.total or 0, c.error or 0, c.warn or 0, c.info or 0))
 end)
 registerSuperadminCmd("GenerateMesh", function(caller)
 	if not requirePlayer(caller) then return end
@@ -277,7 +322,10 @@ end)
 registerSuperadminCmd("SetParam", strParam, strParam, optionalStrParam, function(caller, id, name, serializedNumOrStrOrEmpty)
 	D3bot.TryCatch(function()
 		local draft = D3bot.GetDraftMapNavMesh()
-		draft.ItemById[D3bot.DeserializeNavMeshItemId(id)]:SetParam(name, serializedNumOrStrOrEmpty)
+		local item = draft.ItemById[D3bot.DeserializeNavMeshItemId(id)]
+		if not item then error("Invalid item ID.") end
+		if D3bot.PushNavMeshUndoSnapshot then D3bot.PushNavMeshUndoSnapshot("设置参数 " .. tostring(name)) end
+		item:SetParam(name, serializedNumOrStrOrEmpty)
 		if IsValid(caller) and D3bot.SetLastMapNavMeshParam then
 			D3bot.SetLastMapNavMeshParam(caller, name, serializedNumOrStrOrEmpty)
 		end
@@ -290,6 +338,7 @@ end)
 
 registerSuperadminCmd("SetMapParam", strParam, optionalStrParam, function(caller, name, serializedNumOrStrOrEmpty)
 	D3bot.TryCatch(function()
+		if D3bot.PushNavMeshUndoSnapshot then D3bot.PushNavMeshUndoSnapshot("设置地图参数 " .. tostring(name)) end
 		D3bot.GetDraftMapNavMesh():SetParam(name, serializedNumOrStrOrEmpty)
 		D3bot.SaveMapNavMeshParams()
 		if D3bot.SyncMapParamToLive then D3bot.SyncMapParamToLive(name, serializedNumOrStrOrEmpty) end
@@ -298,6 +347,7 @@ registerSuperadminCmd("SetMapParam", strParam, optionalStrParam, function(caller
 				D3bot.EnsureForcedCadeBots()
 			end
 		end
+		if D3bot.BroadcastNavMeshEditorState then D3bot.BroadcastNavMeshEditorState() end
 	end, function(errorMsg)
 		reply(caller, "Error. Re-check your parameters.")
 	end)

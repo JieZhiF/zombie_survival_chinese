@@ -1,5 +1,8 @@
 return function(lib)
 	lib.MapNavMeshDir = "d3bot/navmesh/map/"
+	lib.MapNavMeshBackupDir = "d3bot/navmesh/backups/"
+	lib.NavMeshMaxBackupsPerMap = 5
+	lib.NavUndoMaxSteps = 30
 
 	function lib.GetMapNavMeshPath(mapName)
 		return lib.MapNavMeshDir .. mapName .. ".txt"
@@ -107,11 +110,14 @@ return function(lib)
 		end)
 	end
 
-	lib.NetMsg = lib.NetMsg or {
-		NAVMESH = (NET_MSG and NET_MSG.D3BOT_NAVMESH) or lib.MapNavMeshNetworkStr or "D3bot Map NavMesh",
-		NAVMESH_DELTA = (NET_MSG and NET_MSG.D3BOT_NAVMESH_DELTA) or "D3bot Map NavMesh Delta",
-		DEBUG_PATH = (NET_MSG and NET_MSG.D3BOT_DEBUG_PATH) or "D3bot Debug Path",
-	}
+	lib.NetMsg = lib.NetMsg or {}
+	lib.NetMsg.NAVMESH = lib.NetMsg.NAVMESH or (NET_MSG and NET_MSG.D3BOT_NAVMESH) or lib.MapNavMeshNetworkStr or "D3bot Map NavMesh"
+	lib.NetMsg.NAVMESH_DELTA = lib.NetMsg.NAVMESH_DELTA or (NET_MSG and NET_MSG.D3BOT_NAVMESH_DELTA) or "D3bot Map NavMesh Delta"
+	lib.NetMsg.DEBUG_PATH = lib.NetMsg.DEBUG_PATH or (NET_MSG and NET_MSG.D3BOT_DEBUG_PATH) or "D3bot Debug Path"
+	lib.NetMsg.NAVMESH_EDITOR_CMD = lib.NetMsg.NAVMESH_EDITOR_CMD or (NET_MSG and NET_MSG.D3BOT_NAVMESH_EDITOR_CMD) or "D3bot NavMesh Editor Cmd"
+	lib.NetMsg.NAVMESH_EDITOR_STATE = lib.NetMsg.NAVMESH_EDITOR_STATE or (NET_MSG and NET_MSG.D3BOT_NAVMESH_EDITOR_STATE) or "D3bot NavMesh Editor State"
+	lib.NetMsg.NAVMESH_DEBUG_OVERLAY = lib.NetMsg.NAVMESH_DEBUG_OVERLAY or (NET_MSG and NET_MSG.D3BOT_NAVMESH_DEBUG_OVERLAY) or "D3bot NavMesh Debug Overlay"
+	lib.NetMsg.NAVMESH_VALIDATE = lib.NetMsg.NAVMESH_VALIDATE or (NET_MSG and NET_MSG.D3BOT_NAVMESH_VALIDATE) or "D3bot NavMesh Validate"
 	lib.MapNavMeshNetworkStr = lib.NetMsg.NAVMESH
 
 	local function ensureNetworkString(str)
@@ -124,6 +130,10 @@ return function(lib)
 	ensureNetworkString(lib.NetMsg.NAVMESH)
 	ensureNetworkString(lib.NetMsg.NAVMESH_DELTA)
 	ensureNetworkString(lib.NetMsg.DEBUG_PATH)
+	ensureNetworkString(lib.NetMsg.NAVMESH_EDITOR_CMD)
+	ensureNetworkString(lib.NetMsg.NAVMESH_EDITOR_STATE)
+	ensureNetworkString(lib.NetMsg.NAVMESH_DEBUG_OVERLAY)
+	ensureNetworkString(lib.NetMsg.NAVMESH_VALIDATE)
 
 	function lib.UploadMapNavMesh(plOrPls, navMesh)
 		navMesh = navMesh or lib.GetDraftMapNavMesh()
@@ -278,15 +288,208 @@ return function(lib)
 		mapNavMesh:InvalidateCache()
 	end
 
+	-- ============================================================================
+	-- Draft / Live State, 30-Step Undo/Redo History & Auto-Backup Rotation
+	-- ============================================================================
+	lib.NavUndoStack = lib.NavUndoStack or {}
+	lib.NavRedoStack = lib.NavRedoStack or {}
+	lib.DraftDirty = false
+	lib.DraftUnpublished = false
+
+	local function captureDraftSnapshot(label)
+		local draft = lib.GetDraftMapNavMesh()
+		if not draft then return nil end
+		return {
+			serialized = draft:Serialize(),
+			paramsSerialized = draft:ParamsSerializeSorted(),
+			nextNodeId = draft.NextNodeId or 1,
+			label = tostring(label or "edit"),
+		}
+	end
+
+	local function restoreDraftSnapshot(snap)
+		if not snap then return false end
+		local restored = lib.DeserializeNavMesh(snap.serialized or "")
+		if snap.paramsSerialized and snap.paramsSerialized ~= "" then
+			restored:DeserializeNavMeshParams(snap.paramsSerialized)
+		end
+		if snap.nextNodeId and snap.nextNodeId > (restored.NextNodeId or 1) then
+			restored.NextNodeId = snap.nextNodeId
+		end
+		lib.ReplaceDraftMapNavMesh(restored)
+		return true
+	end
+
+	function lib.ResetNavMeshHistory()
+		lib.NavUndoStack = {}
+		lib.NavRedoStack = {}
+	end
+
+	---Captures the current Draft BEFORE a mutation so Undo can restore it.
+	---@param label string|nil
+	function lib.PushNavMeshUndoSnapshot(label)
+		local snap = captureDraftSnapshot(label)
+		if not snap then return false end
+		local stack = lib.NavUndoStack
+		stack[#stack + 1] = snap
+		local maxSteps = math.max(tonumber(lib.NavUndoMaxSteps) or 30, 1)
+		while #stack > maxSteps do
+			table.remove(stack, 1)
+		end
+		lib.NavRedoStack = {}
+		lib.DraftDirty = true
+		lib.DraftUnpublished = true
+		return true
+	end
+
+	---Restores the most recent Draft snapshot from the Undo stack.
+	---@return boolean ok
+	---@return string|nil label
+	function lib.UndoNavMeshDraft()
+		local undoStack = lib.NavUndoStack
+		if #undoStack == 0 then return false, nil end
+		local prevSnap = table.remove(undoStack)
+		local curSnap = captureDraftSnapshot(prevSnap.label)
+		if curSnap then
+			lib.NavRedoStack[#lib.NavRedoStack + 1] = curSnap
+		end
+		restoreDraftSnapshot(prevSnap)
+		lib.DraftDirty = true
+		lib.DraftUnpublished = true
+		return true, prevSnap.label
+	end
+
+	---Re-applies the most recently undone Draft snapshot.
+	---@return boolean ok
+	---@return string|nil label
+	function lib.RedoNavMeshDraft()
+		local redoStack = lib.NavRedoStack
+		if #redoStack == 0 then return false, nil end
+		local nextSnap = table.remove(redoStack)
+		local curSnap = captureDraftSnapshot(nextSnap.label)
+		if curSnap then
+			lib.NavUndoStack[#lib.NavUndoStack + 1] = curSnap
+		end
+		restoreDraftSnapshot(nextSnap)
+		lib.DraftDirty = true
+		lib.DraftUnpublished = true
+		return true, nextSnap.label
+	end
+
+	function lib.GetNavMeshCounts(navMesh)
+		if not navMesh then return 0, 0 end
+		local nodes, links = 0, 0
+		if navMesh.NodeById then
+			for _ in pairs(navMesh.NodeById) do nodes = nodes + 1 end
+		end
+		if navMesh.LinkById then
+			for _ in pairs(navMesh.LinkById) do links = links + 1 end
+		end
+		return nodes, links
+	end
+
+	function lib.GetNavMeshEditorSummary()
+		local draftNodes, draftLinks = lib.GetNavMeshCounts(lib.GetDraftMapNavMesh())
+		local liveNodes, liveLinks = lib.GetNavMeshCounts(lib.GetLiveMapNavMesh())
+		local undoTop = lib.NavUndoStack[#lib.NavUndoStack]
+		local redoTop = lib.NavRedoStack[#lib.NavRedoStack]
+		return {
+			draftNodes = draftNodes,
+			draftLinks = draftLinks,
+			liveNodes = liveNodes,
+			liveLinks = liveLinks,
+			dirty = not not lib.DraftDirty,
+			unpublished = not not lib.DraftUnpublished,
+			undoCount = #lib.NavUndoStack,
+			redoCount = #lib.NavRedoStack,
+			nextUndoLabel = undoTop and undoTop.label or "",
+			nextRedoLabel = redoTop and redoTop.label or "",
+		}
+	end
+
+	---Creates a timestamped backup of the current saved navmesh on disk before overwriting,
+	---pruning older backups for the same map beyond `lib.NavMeshMaxBackupsPerMap`.
+	---@param mapName string|nil
+	---@param timestampOverride string|nil
+	---@return boolean backedUp
+	---@return string|nil backupRelPath
+	function lib.BackupMapNavMesh(mapName, timestampOverride)
+		mapName = mapName or game.GetMap()
+		local srcPath = lib.GetMapNavMeshPath(mapName)
+		if not file.Exists(srcPath, "DATA") then
+			return false, nil
+		end
+		local raw = file.Read(srcPath, "DATA")
+		if not raw or raw == "" then
+			return false, nil
+		end
+
+		file.CreateDir(lib.MapNavMeshBackupDir)
+		local stamp = timestampOverride or os.date("%Y%m%d_%H%M%S")
+		local baseName = mapName .. "_" .. stamp
+		local backupPath = lib.MapNavMeshBackupDir .. baseName .. ".txt"
+		local suffix = 1
+		while file.Exists(backupPath, "DATA") do
+			backupPath = lib.MapNavMeshBackupDir .. baseName .. "_" .. tostring(suffix) .. ".txt"
+			suffix = suffix + 1
+		end
+		file.Write(backupPath, raw)
+
+		local srcParamsPath = lib.GetMapNavMeshParamsPath(mapName)
+		if file.Exists(srcParamsPath, "DATA") then
+			local rawParams = file.Read(srcParamsPath, "DATA")
+			if rawParams and rawParams ~= "" then
+				local paramsBackupPath = backupPath:sub(1, -5) .. ".params.txt"
+				file.Write(paramsBackupPath, rawParams)
+			end
+		end
+
+		-- Prune oldest backups beyond max per map.
+		local maxKeep = math.max(tonumber(lib.NavMeshMaxBackupsPerMap) or 5, 1)
+		local found = file.Find(lib.MapNavMeshBackupDir .. mapName .. "_*.txt", "DATA") or {}
+		local primaries = {}
+		for i = 1, #found do
+			local fname = found[i]
+			if not fname:find("%.params%.txt$") then
+				primaries[#primaries + 1] = fname
+			end
+		end
+		table.sort(primaries)
+		local excess = #primaries - maxKeep
+		if excess > 0 and file.Delete then
+			for i = 1, excess do
+				local oldFile = primaries[i]
+				file.Delete(lib.MapNavMeshBackupDir .. oldFile)
+				local oldParams = oldFile:sub(1, -5) .. ".params.txt"
+				if file.Exists(lib.MapNavMeshBackupDir .. oldParams, "DATA") then
+					file.Delete(lib.MapNavMeshBackupDir .. oldParams)
+				end
+			end
+		end
+
+		return true, backupPath
+	end
+
 	---Clones the current draft navmesh into the live navmesh and invalidates caches.
 	function lib.PublishDraftToLive()
 		local draft = lib.GetDraftMapNavMesh()
-		if not draft then return end
+		if not draft then return false end
 		lib.LiveMapNavMesh = draft.Clone and draft:Clone() or draft
 		lib.LiveMapNavMesh:InvalidateCache()
 		if lib.FlowField and lib.FlowField.Invalidate then
 			lib.FlowField.Invalidate()
 		end
+		if lib.ClearBlacklists then
+			lib.ClearBlacklists()
+		end
+		lib.DraftUnpublished = false
+		if lib.UpdateMapNavMeshUiViewers then
+			lib.UpdateMapNavMeshUiViewers()
+		end
+		if lib.BroadcastNavMeshEditorState then
+			lib.BroadcastNavMeshEditorState()
+		end
+		return true
 	end
 
 	---Synchronizes a map-level navmesh parameter onto both Draft and Live meshes.
@@ -300,10 +503,19 @@ return function(lib)
 		end
 	end
 
-	function lib.SaveMapNavMesh()
+	---Saves the Draft navmesh to disk (with timestamped backup).
+	---Does NOT publish Draft to Live (manual separation).
+	function lib.SaveMapNavMesh(timestampOverride)
 		local draft = lib.GetDraftMapNavMesh()
+		if not draft then return false, nil end
+		local backedUp, backupPath = lib.BackupMapNavMesh(game.GetMap(), timestampOverride)
 		file.Write(lib.MapNavMeshPath, draft:SerializeSorted())
 		file.Write(lib.MapNavMeshParamsPath, draft:ParamsSerializeSorted())
+		lib.DraftDirty = false
+		if lib.BroadcastNavMeshEditorState then
+			lib.BroadcastNavMeshEditorState()
+		end
+		return true, backedUp and backupPath or nil
 	end
 
 	function lib.SaveMapNavMeshParams()
@@ -314,12 +526,21 @@ return function(lib)
 	---clone as the live mesh so draft edits never mutate the live mesh in-place.
 	function lib.LoadMapNavMesh()
 		local mapNavMesh = lib.ReadMapNavMeshFromDisk()
+		lib.ResetNavMeshHistory()
+		lib.DraftDirty = false
 		if not lib.LiveMapNavMesh then
 			lib.LiveMapNavMesh = mapNavMesh
 			local draftClone = mapNavMesh.Clone and mapNavMesh:Clone() or lib.ReadMapNavMeshFromDisk()
 			lib.ReplaceDraftMapNavMesh(draftClone)
+			lib.DraftUnpublished = false
 		else
 			lib.ReplaceDraftMapNavMesh(mapNavMesh)
+			local liveSer = lib.LiveMapNavMesh.SerializeSorted and lib.LiveMapNavMesh:SerializeSorted() or ""
+			local draftSer = mapNavMesh.SerializeSorted and mapNavMesh:SerializeSorted() or ""
+			lib.DraftUnpublished = (liveSer ~= draftSer)
+		end
+		if lib.BroadcastNavMeshEditorState then
+			lib.BroadcastNavMeshEditorState()
 		end
 	end
 	lib.LoadMapNavMesh()

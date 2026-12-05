@@ -714,6 +714,23 @@ ZS_DEBUG.Options = {
 		source = "gamemode/sv_concommands.lua",
 	},
 
+	{
+		id = "act_debot_nav_edit",
+		realm = "server",
+		kind = "action",
+		command = "d3bot_nav_edit",
+		category = "tools",
+		name = { zh = "DEbot 路径编辑器（开关）", en = "DEbot NavMesh Editor (Toggle)" },
+		desc = {
+			zh = "开关 DEbot 导航网格路径编辑器（默认进入飞行漫游视角，支持 Undo/Redo、自动备份、连画与手动发布到 Live）。\n"
+				.. "仅超级管理员可执行；退出后自动还原原位置与武器。",
+			en = "Toggles the DEbot navmesh editor (defaults to free-roam camera with Undo/Redo, auto-backup, chain-draw, and manual Publish to Live).\n"
+				.. "SuperAdmin only; restores original position and weapons on exit.",
+		},
+		source = "gamemode/d3bot/2_mapnavmeshui_sv.lua",
+		danger = true,
+	},
+
 	-- ========================================================================
 	-- DEbot AI 控制与场景性能基准
 	-- ========================================================================

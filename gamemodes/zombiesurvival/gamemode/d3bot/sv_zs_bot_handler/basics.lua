@@ -383,18 +383,26 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 		end
 	end
 
+	local onLadder = (MOVETYPE_LADDER ~= nil) and (bot:GetMoveType() == MOVETYPE_LADDER)
+
 	-- Compute movement vector in bot's local 2D heading frame
 	local movementVector = movePos - origin
+	local verticalDelta = movePos.z - origin.z
 	local proximity = opts.proximity or 10
 	local minInv = opts.minInvProximity or 0
 	local invProximity = math.Clamp((movementVector:Length2D() - proximity) / 60, minInv, 1)
-	local speed = (bot:GetMaxSpeed() or 220) * (opts.slowdown and invProximity or 1)
-	movementVector.z = 0
-	if movementVector:Length2DSqr() > 0.0001 then
-		movementVector:Normalize()
+	local speed = (bot:GetMaxSpeed() or 220) * ((opts.slowdown and not onLadder) and invProximity or 1)
+	if onLadder and math.abs(verticalDelta) > 12 then
+		-- On vertical ladders, pure forward (+W) along climb pitch climbs straight up/down without sliding sideways off
+		movementVector = Vector(speed, 0, 0)
+	else
+		movementVector.z = 0
+		if movementVector:Length2DSqr() > 0.0001 then
+			movementVector:Normalize()
+		end
+		movementVector:Mul(speed)
+		movementVector:Rotate(Angle(0, -mem.Angs.yaw, 0))
 	end
-	movementVector:Mul(speed)
-	movementVector:Rotate(Angle(0, -mem.Angs.yaw, 0))
 
 	local now = CurTime()
 
@@ -409,7 +417,7 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 		end
 	end
 
-	local velocity = bot:GetVelocity():Length2D()
+	local velocity = onLadder and bot:GetVelocity():Length() or bot:GetVelocity():Length2D()
 	local facesHindrance = velocity < 0.25 * speed
 	local minorStuck, majorStuck = bot:D3bot_CheckStuck()
 
@@ -521,12 +529,14 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 
 	if not facingDoor then
 		if opts.attackMode then
-			actions.Attack = opts.facesTgt or opts.attackBarricade or facesHindrance
+			actions.Attack = opts.facesTgt or opts.attackBarricade or (facesHindrance and not onLadder)
 		else
-			actions.Attack = (opts.attackBarricade or facesHindrance) and not shouldClimb
+			actions.Attack = (opts.attackBarricade or (facesHindrance and not onLadder)) and not shouldClimb
 		end
-		-- Avoid blindly pulsing IN_USE when facing a door (handled by TryInteractDoor pulse).
-		actions.Use = actions.Use or facesHindrance
+		-- Never spam IN_USE from facesHindrance while on MOVETYPE_LADDER (IN_USE detaches from ladders!).
+		if not onLadder then
+			actions.Use = actions.Use or facesHindrance
+		end
 	end
 
 	if movementVector.x > 0 then actions.MoveForward = true end
@@ -534,7 +544,10 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 	if movementVector.y < 0 then actions.MoveRight = true end
 	if movementVector.y > 0 then actions.MoveLeft = true end
 
-	local recovering, ovFwd, ovSide = D3bot.Basics.ApplyObstacleAvoidance(bot, mem, actions, facesHindrance, nodeOrNil, nextNodeOrNil)
+	local recovering, ovFwd, ovSide = false, nil, nil
+	if not onLadder then
+		recovering, ovFwd, ovSide = D3bot.Basics.ApplyObstacleAvoidance(bot, mem, actions, facesHindrance, nodeOrNil, nextNodeOrNil)
+	end
 	local forwardSpeed = recovering and ovFwd or movementVector.x
 	local sideSpeed = recovering and ovSide or (-movementVector.y)
 
@@ -585,6 +598,19 @@ function D3bot.Basics.Walk(bot, pos, aimAngle, slowdown, proximity)
 		else
 			bot:D3bot_AngsRotateTo(Vector(pos.x - origin.x, pos.y - origin.y, 0):Angle(), 0.5)
 		end
+	elseif MOVETYPE_LADDER ~= nil and bot:GetMoveType() == MOVETYPE_LADDER then
+		local dz = pos.z - origin.z
+		local horiz = Vector(pos.x - origin.x, pos.y - origin.y, 0)
+		local yaw = horiz:Length2DSqr() > 4 and horiz:Angle().yaw or (mem.Angs and mem.Angs.yaw or 0)
+		local rawPitch = (pos - origin):Angle().pitch
+		if rawPitch > 180 then rawPitch = rawPitch - 360 end
+		local pitch = rawPitch
+		if dz > 12 then
+			pitch = math.min(rawPitch, -45)
+		elseif dz < -12 then
+			pitch = math.max(rawPitch, 45)
+		end
+		bot:D3bot_AngsRotateTo(Angle(pitch, yaw, 0), 0.5)
 	else
 		local lockAlive = (not mem.BarricadeLockUntil) or (mem.BarricadeLockUntil >= now)
 		if lockAlive and IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos
@@ -623,9 +649,12 @@ function D3bot.Basics.WalkAttackAuto(bot)
 	local nextNodeOrNil = mem.NextNodeOrNil
 	local nodeParams = getNodeParams(nodeOrNil)
 	local nextParams = getNodeParams(nextNodeOrNil)
+	local linkParams = getLinkParams(nextNodeOrNil, nodeOrNil) or getLinkParams(nodeOrNil, nextNodeOrNil)
 	local shouldClimb = (nodeParams and nodeParams.Climbing == "Needed") or (nextParams and nextParams.Climbing == "Needed")
+	local onLadder = (MOVETYPE_LADDER ~= nil) and (bot:GetMoveType() == MOVETYPE_LADDER)
+	local isLadderLink = (linkParams and linkParams.Path == "Ladder") == true
 
-	if shouldClimb and nextNodeOrNil then
+	if (shouldClimb or onLadder or isLadderLink) and nextNodeOrNil then
 		return D3bot.Basics.Walk(bot, getNodePos(nextNodeOrNil), nil)
 	elseif not bot:D3bot_CanSeeTargetCached() and nextNodeOrNil then
 		return D3bot.Basics.Walk(bot, getNodePos(nextNodeOrNil), nil)

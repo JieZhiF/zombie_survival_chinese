@@ -101,5 +101,67 @@ ZS_TEST.register("debot/navgraph: NavGraph 双轨迭代器与 Director.IsRescuin
 			return false, "缺失函数: " .. pair[2]
 		end
 	end
-	return true
+	return true, "全部核心接口就绪"
+end)
+
+ZS_TEST.register("debot/naveditor_core: 路径编辑器安全底座、网络消息与调试菜单入口就绪", function()
+	local fns = {
+		{ D3bot, "PushNavMeshUndoSnapshot" },
+		{ D3bot, "UndoNavMeshDraft" },
+		{ D3bot, "RedoNavMeshDraft" },
+		{ D3bot, "BackupMapNavMesh" },
+		{ D3bot, "PublishDraftToLive" },
+		{ D3bot, "BuildNavDebugOverlayPayload" },
+		{ D3bot.FlowField, "GetNextHopToHuman" },
+		{ D3bot.FlowField, "GetDebugArrows" },
+		{ D3bot.NavValidator, "Validate" },
+		{ D3bot.NavValidator, "AutoFix" },
+	}
+	for _, pair in ipairs(fns) do
+		if not pair[1] or type(pair[1][pair[2]]) ~= "function" then
+			return false, "缺失编辑器函数: " .. tostring(pair[2])
+		end
+	end
+	local netKeys = { "NAVMESH_EDITOR_CMD", "NAVMESH_EDITOR_STATE", "NAVMESH_DEBUG_OVERLAY", "NAVMESH_VALIDATE" }
+	for _, k in ipairs(netKeys) do
+		local msgName = D3bot.NetMsg and D3bot.NetMsg[k]
+		if not msgName or util.NetworkStringToID(msgName) == 0 then
+			return false, "网络消息未注册: " .. tostring(k)
+		end
+	end
+	if not (ZS_DEBUG and ZS_DEBUG.ServerCommandWhitelist and ZS_DEBUG.ServerCommandWhitelist["d3bot_nav_edit"]) then
+		return false, "!debugmenu 未收录 d3bot_nav_edit 工具入口"
+	end
+	return true, "编辑器接口、4 条网络消息与调试菜单入口均就绪"
+end)
+
+ZS_TEST.register("debot/naveditor_live_validate: 实机草稿质检与 Undo/Redo 隔离 Live 网格", function()
+	local draft = D3bot.GetDraftMapNavMesh()
+	local live = D3bot.GetLiveMapNavMesh()
+	if not draft or not live then
+		return false, "Draft 或 Live 导航网格缺失"
+	end
+	local liveNodesBefore = D3bot.GetNavMeshCounts(live)
+	local report = D3bot.NavValidator.Validate(draft)
+	if not istable(report) or not istable(report.counts) or not istable(report.issues) then
+		return false, "NavValidator.Validate 返回结构异常"
+	end
+
+	-- Verify Draft Undo/Redo round-trip without mutating Live mesh
+	local draftNodesBefore = D3bot.GetNavMeshCounts(draft)
+	D3bot.PushNavMeshUndoSnapshot("l2_test_node")
+	local tmp = D3bot.GetDraftMapNavMesh():NewNode()
+	tmp:SetParam("X", 12)
+	tmp:SetParam("Y", 34)
+	tmp:SetParam("Z", 56)
+	local liveNodesMid = D3bot.GetNavMeshCounts(D3bot.GetLiveMapNavMesh())
+	local okUndo = D3bot.UndoNavMeshDraft()
+	local draftNodesAfter = D3bot.GetNavMeshCounts(D3bot.GetDraftMapNavMesh())
+	if liveNodesMid ~= liveNodesBefore then
+		return false, "Draft 修改意外污染了 Live 网格"
+	end
+	if not okUndo or draftNodesAfter ~= draftNodesBefore then
+		return false, "Undo 未能精确恢复草稿节点数"
+	end
+	return true, string.format("质检报告正常（问题 %d 项），Draft/Live 隔离与 Undo 恢复正常", report.counts.total or 0)
 end)

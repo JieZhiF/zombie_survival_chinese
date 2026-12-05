@@ -522,11 +522,35 @@ return function(lib)
 		return cursoredItemOrNil
 	end
 
+	local WALL_TRACE_Z_OFFSET = 20
+	local WALL_CHECK_MAX_DIST_SQR = 320 * 320
+	local WALL_FALLBACK_RADIUS_MIN = 512
+	local WALL_CANDIDATE_MAX_CHECKS = 12
+
+	---Returns (blocked: boolean, startSolid: boolean) using a brush-only waist-height trace.
+	local function checkBrushWallBetween(ax, ay, az, bx, by, bz)
+		if not (util and util.TraceLine and Vector) then return false, false end
+		local dx, dy, dz = bx - ax, by - ay, bz - az
+		if (dx * dx + dy * dy) <= 16 and mathAbs(dz) <= 24 then
+			return false, false
+		end
+		local tr = util.TraceLine({
+			start = Vector(ax, ay, az + WALL_TRACE_Z_OFFSET),
+			endpos = Vector(bx, by, bz + WALL_TRACE_Z_OFFSET),
+			mask = MASK_SOLID_BRUSHONLY or 16395,
+		})
+		if not tr then return false, false end
+		if tr.StartSolid then return true, true end
+		return (tr.Hit == true and (tr.Fraction or 0) < 0.98), false
+	end
+	lib.IsBrushWallBetween = checkBrushWallBetween
+
 	---Returns the node that is closest to the given position using the 2D Spatial Hash Grid
-	---with mathematically exact expanding-ring termination and linear fallback.
+	---with mathematically exact expanding-ring termination, linear fallback, and thin-wall brush LOS verification.
 	---@param pos GVector
+	---@param opts table|nil
 	---@return D3NavmeshNode|nil
-	function fallback:GetNearestNodeOrNil(pos)
+	function fallback:GetNearestNodeOrNil(pos, opts)
 		if not pos then return nil end
 		local posX, posY, posZ
 		if pos.Unpack then
@@ -536,14 +560,17 @@ return function(lib)
 		end
 
 		local nearestNodeOrNil
+		local bestX, bestY, bestZ = 0, 0, 0
 		local distSqrMin = math.huge
 		local distMin = math.huge
 		local distMinNeg = -distMin
+		local foundInGrid = false
 
 		local grid = self.SpatialGrid
+		local centerCellX, centerCellY
 		if grid and next(grid) ~= nil then
-			local centerCellX = mathFloor(posX * INV_CELL_SIZE)
-			local centerCellY = mathFloor(posY * INV_CELL_SIZE)
+			centerCellX = mathFloor(posX * INV_CELL_SIZE)
+			centerCellY = mathFloor(posY * INV_CELL_SIZE)
 			local seen = {}
 			local maxRings = 8
 
@@ -586,6 +613,7 @@ return function(lib)
 														local distSqr = diffX * diffX + diffY * diffY + diffZ * diffZ
 														if distSqr < distSqrMin then
 															nearestNodeOrNil = node
+															bestX, bestY, bestZ = nodeX, nodeY, nodeZ
 															distSqrMin = distSqr
 															distMin = mathSqrt(distSqr)
 															distMinNeg = -distMin
@@ -603,46 +631,130 @@ return function(lib)
 
 				-- Any cell in ring (r + 1) or beyond has 2D distance >= r * CELL_SIZE from (posX, posY).
 				if nearestNodeOrNil and (r * CELL_SIZE) >= distMin then
-					return nearestNodeOrNil
+					foundInGrid = true
+					break
 				end
 			end
 		end
 
 		-- Fallback linear scan when grid is empty or nearest node lies beyond maxRings * CELL_SIZE.
-		for _, node in pairs(self.NodeById) do
+		if not foundInGrid then
+			for _, node in pairs(self.NodeById) do
+				local nodeX = node.PosX
+				local nodeY = node.PosY
+				local nodeZ = node.PosZ
+				if not nodeX then
+					nodeX, nodeY, nodeZ = node.Pos:Unpack()
+				end
+
+				if node.HasArea then
+					local params = node.Params
+					local areaXMin = params.AreaXMin
+					local areaXMax = params.AreaXMax
+					local areaYMin = params.AreaYMin
+					local areaYMax = params.AreaYMax
+
+					nodeX = (posX > areaXMax and areaXMax) or (posX < areaXMin and areaXMin) or posX
+					nodeY = (posY > areaYMax and areaYMax) or (posY < areaYMin and areaYMin) or posY
+				end
+
+				local diffX = posX - nodeX
+				if diffX < distMin and diffX > distMinNeg then
+					local diffY = posY - nodeY
+					if diffY < distMin and diffY > distMinNeg then
+						local diffZ = posZ - nodeZ
+						if diffZ < distMin and diffZ > distMinNeg then
+							local distSqr = diffX * diffX + diffY * diffY + diffZ * diffZ
+							if distSqr < distSqrMin then
+								nearestNodeOrNil = node
+								bestX, bestY, bestZ = nodeX, nodeY, nodeZ
+								distSqrMin = distSqr
+								distMin = mathSqrt(distSqr)
+								distMinNeg = -distMin
+							end
+						end
+					end
+				end
+			end
+		end
+
+		if not nearestNodeOrNil then return nil end
+		if (opts and opts.skipWallCheck) or distSqrMin > WALL_CHECK_MAX_DIST_SQR or not (util and util.TraceLine and Vector) then
+			return nearestNodeOrNil
+		end
+
+		-- Fast path (1 brush trace): accept immediately when unobstructed or start is inside solid geometry.
+		local blocked, startSolid = checkBrushWallBetween(posX, posY, posZ, bestX, bestY, bestZ)
+		if not blocked or startSolid then
+			return nearestNodeOrNil
+		end
+
+		-- Thin-wall / thin-floor recovery: find closest unobstructed candidate within searchRadius.
+		local searchRadius = mathMax(distMin * 4, WALL_FALLBACK_RADIUS_MIN)
+		local searchRadiusSqr = searchRadius * searchRadius
+		local candidates = {}
+		local function considerCandidate(node)
+			if node == nearestNodeOrNil then return end
 			local nodeX = node.PosX
 			local nodeY = node.PosY
 			local nodeZ = node.PosZ
 			if not nodeX then
 				nodeX, nodeY, nodeZ = node.Pos:Unpack()
 			end
-
 			if node.HasArea then
 				local params = node.Params
 				local areaXMin = params.AreaXMin
 				local areaXMax = params.AreaXMax
 				local areaYMin = params.AreaYMin
 				local areaYMax = params.AreaYMax
-
 				nodeX = (posX > areaXMax and areaXMax) or (posX < areaXMin and areaXMin) or posX
 				nodeY = (posY > areaYMax and areaYMax) or (posY < areaYMin and areaYMin) or posY
 			end
+			local dx = posX - nodeX
+			local dy = posY - nodeY
+			local dz = posZ - nodeZ
+			local dSqr = dx * dx + dy * dy + dz * dz
+			if dSqr <= searchRadiusSqr then
+				candidates[#candidates + 1] = { node = node, distSqr = dSqr, x = nodeX, y = nodeY, z = nodeZ }
+			end
+		end
 
-			local diffX = posX - nodeX
-			if diffX < distMin and diffX > distMinNeg then
-				local diffY = posY - nodeY
-				if diffY < distMin and diffY > distMinNeg then
-					local diffZ = posZ - nodeZ
-					if diffZ < distMin and diffZ > distMinNeg then
-						local distSqr = diffX * diffX + diffY * diffY + diffZ * diffZ
-						if distSqr < distSqrMin then
-							nearestNodeOrNil = node
-							distSqrMin = distSqr
-							distMin = mathSqrt(distSqr)
-							distMinNeg = -distMin
+		if grid and centerCellX ~= nil then
+			local seenCand = {}
+			local ringRange = mathMin(8, mathFloor(searchRadius * INV_CELL_SIZE) + 1)
+			for cx = centerCellX - ringRange, centerCellX + ringRange do
+				local col = grid[cx]
+				if col then
+					for cy = centerCellY - ringRange, centerCellY + ringRange do
+						local bucket = col[cy]
+						if bucket then
+							for node in pairs(bucket) do
+								if not seenCand[node] then
+									seenCand[node] = true
+									considerCandidate(node)
+								end
+							end
 						end
 					end
 				end
+			end
+		end
+		if #candidates == 0 then
+			for _, node in pairs(self.NodeById) do
+				considerCandidate(node)
+			end
+		end
+
+		if #candidates > 1 then
+			table.sort(candidates, function(a, b) return a.distSqr < b.distSqr end)
+		end
+
+		local maxChecks = mathMin(#candidates, WALL_CANDIDATE_MAX_CHECKS)
+		for i = 1, maxChecks do
+			local c = candidates[i]
+			local cBlocked = checkBrushWallBetween(posX, posY, posZ, c.x, c.y, c.z)
+			if not cBlocked then
+				return c.node
 			end
 		end
 

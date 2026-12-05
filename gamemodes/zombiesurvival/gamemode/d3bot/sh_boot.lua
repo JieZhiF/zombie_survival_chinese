@@ -15,6 +15,10 @@ local function BootBuiltinDEbot()
 		NAVMESH = (NET_MSG and NET_MSG.D3BOT_NAVMESH) or "D3bot Map NavMesh",
 		NAVMESH_DELTA = (NET_MSG and NET_MSG.D3BOT_NAVMESH_DELTA) or "D3bot Map NavMesh Delta",
 		DEBUG_PATH = (NET_MSG and NET_MSG.D3BOT_DEBUG_PATH) or "D3bot Debug Path",
+		NAVMESH_EDITOR_CMD = (NET_MSG and NET_MSG.D3BOT_NAVMESH_EDITOR_CMD) or "D3bot NavMesh Editor Cmd",
+		NAVMESH_EDITOR_STATE = (NET_MSG and NET_MSG.D3BOT_NAVMESH_EDITOR_STATE) or "D3bot NavMesh Editor State",
+		NAVMESH_DEBUG_OVERLAY = (NET_MSG and NET_MSG.D3BOT_NAVMESH_DEBUG_OVERLAY) or "D3bot NavMesh Debug Overlay",
+		NAVMESH_VALIDATE = (NET_MSG and NET_MSG.D3BOT_NAVMESH_VALIDATE) or "D3bot NavMesh Validate",
 	}
 
 	if SERVER then
@@ -102,6 +106,7 @@ local function BootBuiltinDEbot()
 		loadServer("sv_names.lua")
 		loadServer("sv_debug.lua")
 		loadServer("sv_navmesh_generate.lua")
+		loadServer("sv_navmesh_validate.lua")
 		loadServer("sv_benchmark.lua")
 
 		loadServer("sv_zs_worldcache.lua")
