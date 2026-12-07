@@ -260,13 +260,19 @@ local function GetChildBonesCached(ent, bone, endbone)
 		ChildrenCache[mdl] = modelCache
 	end
 
-	local key = tostring(bone) .. ":" .. tostring(endbone or "")
-	local cached = modelCache[key]
+	local boneCache = modelCache[bone]
+	if not boneCache then
+		boneCache = {}
+		modelCache[bone] = boneCache
+	end
+
+	local endKey = endbone or -1
+	local cached = boneCache[endKey]
 	if cached then return cached end
 
 	local bones = {}
 	RecursiveGetChildren(ent, bone, bones, endbone)
-	modelCache[key] = bones
+	boneCache[endKey] = bones
 
 	return bones
 end
@@ -419,7 +425,8 @@ local function GetMirror(wep, ply)
 	local mdl = wep.WorldModelMirror or wep:GetModel()
 	local manual = wep.WorldModelOffset ~= nil
 
-	if IsValid(mirror) and mirror.ZS_Model == mdl and mirror.ZS_Manual == manual and mirror:GetParent() == ply then
+	local ownerMatch = manual and (mirror and mirror.ZS_Owner == ply) or (mirror and mirror:GetParent() == ply)
+	if IsValid(mirror) and mirror.ZS_Model == mdl and mirror.ZS_Manual == manual and ownerMatch then
 		return mirror
 	end
 
@@ -445,6 +452,7 @@ local function GetMirror(wep, ply)
 	mirror:SetPlaybackRate(0) -- 循环进度完全由武器实体驱动
 	mirror.ZS_Model = mdl
 	mirror.ZS_Manual = manual
+	mirror.ZS_Owner = ply
 	wep.ZS_TPIK_Mirror = mirror
 
 	return mirror
@@ -816,19 +824,26 @@ local LastFrameByPly = setmetatable({}, { __mode = "k" })
 
 hook.Add("PrePlayerDraw", "ZSTPIK_PrePlayerDraw", function(ply, flags)
 	if not cv_TPIK:GetBool() then return end
+	-- 僵尸无人类枪械 TPIK，直接早退跳过同屏 30-50 只 DEbot 的武器查询
+	if ply:Team() == TEAM_UNDEAD then return end
+	-- 仅在主绘制 Pass（0）与深度 Pass（134217729）执行，跳过阴影/反射等附加 Pass
+	if flags ~= 0 and flags ~= 134217729 then return end
 
 	local wpn = ply:GetActiveWeapon()
 	if not IsValid(wpn) then return end
 	if not ZSTPIK.ShouldTPIK(wpn, ply) then return end
 
 	local tick = FrameNumber()
-	if flags ~= 0 or LastFrameByPly[ply] ~= tick then
-		LastFrameByPly[ply] = tick
+	local isDepthPass = flags == 134217729
+	if isDepthPass or LastFrameByPly[ply] ~= tick then
+		if not isDepthPass then
+			LastFrameByPly[ply] = tick
+		end
 
 		local mirror = GetMirror(wpn, ply)
 		if not mirror then return end
 
-		ZSTPIK.DoTPIK(wpn, ply, flags == 134217729)
+		ZSTPIK.DoTPIK(wpn, ply, isDepthPass)
 	end
 end)
 

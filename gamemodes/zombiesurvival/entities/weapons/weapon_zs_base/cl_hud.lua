@@ -157,6 +157,17 @@ local colReserve = Color(125, 125, 125, 235)    -- 备弹数字（暗灰，垫�
 local FONT_CLIP = "ZSWeaponHUDClip"       -- 大字体弹匣数字
 local FONT_RESERVE = "ZSWeaponHUDReserve" -- 小字体备弹数字
 
+local killiconMatCache = {}
+local function GetCachedKilliconMaterial(path)
+	if not path then return nil end
+	local mat = killiconMatCache[path]
+	if mat == nil then
+		mat = Material(path)
+		killiconMatCache[path] = mat or false
+	end
+	return mat or nil
+end
+
 -- 测量击杀图标的绘制尺寸：字体字形取原始尺寸（位图字体无法缩放），材质按比例缩入最大盒
 local function MeasureKillicon(iconname, maxw, maxh)
 	if not iconname then return 0, 0 end
@@ -168,7 +179,7 @@ local function MeasureKillicon(iconname, maxw, maxh)
 		return surface.GetTextSize(data[2])
 	end
 
-	local mat = Material(data[1])
+	local mat = GetCachedKilliconMaterial(data[1])
 	if not mat or mat:IsError() then return 0, 0 end
 
 	local mw, mh = mat:Width(), mat:Height()
@@ -190,7 +201,7 @@ local function DrawKillicon(iconname, x, y, w, h)
 		return
 	end
 
-	local mat = Material(data[1])
+	local mat = GetCachedKilliconMaterial(data[1])
 	if not mat or mat:IsError() then return end
 	surface.SetMaterial(mat)
 	surface.SetDrawColor(data[2] or color_white)
@@ -293,26 +304,32 @@ function SWEP:CooldownRingMaximumBinding()
     return math.max(0, finishTime - startTime)
 end
 
+local colCooldownRing = Color(255, 40, 40)
+local colCooldownBG = Color(12, 12, 12, 30)
+
 function SWEP:DrawCooldowns()
 	if self:GetPrimaryAmmoCount() <= 0 then return end
+    local remaining = self:CooldownRingBinding()
+    local maximum = self:CooldownRingMaximumBinding()
+    if remaining <= 0 or maximum <= 0 or remaining == math.huge or maximum == math.huge then return end
+
+    local now = CurTime()
+    if now < self:GetReloadStart() or now > self:GetReloadFinish() then return end
+
 	local cooldownIcon = self:GetCooldownIcon()
     local coneGap = self:GetCone() / 2
     local betterscale = BetterScreenScale()
-    local remaining = self:CooldownRingBinding()
-    local maximum = self:CooldownRingMaximumBinding()
     local ringSize = math.Clamp(CrosshairCoolPrimaryCircleSize, 0.5, 16) + coneGap
     local ringSpacing = math.Clamp(CrosshairCoolPrimaryCircleSize, 0, 16) + coneGap + self.CooldownExtraSize
-    local ringColor = Color(255, 40, 40)
-    local backgroundColor = Color(12, 12, 12, 30)
 
-    if remaining > 0 and maximum > 0 and remaining ~= math.huge and maximum ~= math.huge then
+    if true then
         local centerX, centerY = ScrW() * 0.5, ScrH() * 0.5
 
-        if CurTime() >= self:GetReloadStart() and CurTime() <= self:GetReloadFinish() then
+        if true then
             local innerRadius = (ringSpacing) * 10 * betterscale
-            draw.HollowCircle(centerX, centerY, innerRadius, 2 * ringSize, 270, 270 + 360 * remaining / maximum, ringColor)
-            draw.HollowCircle(centerX, centerY, innerRadius, 2 * ringSize, 270, 270 + 360, backgroundColor)
-            draw.SimpleTextBlurry(math.Round(remaining, 1), "RemingtonNoiseless", centerX - innerRadius * 2, centerY,ringColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.HollowCircle(centerX, centerY, innerRadius, 2 * ringSize, 270, 270 + 360 * remaining / maximum, colCooldownRing)
+            draw.HollowCircle(centerX, centerY, innerRadius, 2 * ringSize, 270, 270 + 360, colCooldownBG)
+            draw.SimpleTextBlurry(math.Round(remaining, 1), "RemingtonNoiseless", centerX - innerRadius * 2, centerY, colCooldownRing, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
             local iw, ih = cooldownIcon:Width(), cooldownIcon:Height()
             if iw == 0 or ih == 0 then iw, ih = 64, 64 end

@@ -84,13 +84,38 @@ function ZSSighting.Resolve(w, ctx)
 	}
 end
 
--- [adapter] 收集运行时状态 → 纯解析 → 唯一答案。
+-- [adapter] 收集运行时状态 → 纯解析 → 唯一答案（按输入快照缓存，消除 TranslateFOV 每帧建表）
 -- 双端可调（当前消费者均在 client）
+local _sightingCtx = { scopes_blocked = false, zoom_scale = 1 }
+
 function SWEP:GetSighting()
 	local gamemode_tab = GAMEMODE
+	local scopes_blocked = (gamemode_tab and gamemode_tab.DisableScopes) and true or false
+	local zoom_scale = (gamemode_tab and gamemode_tab.IronsightZoomScale) or 1
+	local scoped = self.Scoped and true or false
+	local itab = type(self.IronSights) == "table" and self.IronSights or nil
+	local mag = (itab and itab.Magnification) or self.ADSMagnification
+	local mult = self.IronsightsMultiplier
 
-	return ZSSighting.Resolve(self, {
-		scopes_blocked = gamemode_tab and gamemode_tab.DisableScopes,
-		zoom_scale = (gamemode_tab and gamemode_tab.IronsightZoomScale) or 1,
-	})
+	local c = self._SightingCache
+	if c and c.scopes_blocked == scopes_blocked and c.zoom_scale == zoom_scale
+		and c.scoped == scoped and c.mag == mag and c.mult == mult then
+		return c.result
+	end
+
+	_sightingCtx.scopes_blocked = scopes_blocked
+	_sightingCtx.zoom_scale = zoom_scale
+	local res = ZSSighting.Resolve(self, _sightingCtx)
+
+	if not c then
+		c = {}
+		self._SightingCache = c
+	end
+	c.scopes_blocked = scopes_blocked
+	c.zoom_scale = zoom_scale
+	c.scoped = scoped
+	c.mag = mag
+	c.mult = mult
+	c.result = res
+	return res
 end

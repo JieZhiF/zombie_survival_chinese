@@ -29,6 +29,25 @@ function ENT:Initialize()
 
 	-- 记录正在观看监控画面的玩家
 	self.Viewers = {}
+	hook.Add("SetupPlayerVisibility", self, self.SetupPlayerVisibility)
+end
+
+local TV_PVS_MAX_DIST_SQR = 768 * 768
+
+-- ==== SetupPlayerVisibility - 仅为正在看本电视的对应玩家扩展其相机 PVS ====
+function ENT:SetupPlayerVisibility(pl)
+	if not IsValid(pl) or not self.Viewers[pl] then return end
+
+	local cam = pl.Camera
+	if not pl:Alive() or pl:Team() ~= TEAM_HUMAN or not IsValid(cam) then
+		self.Viewers[pl] = nil
+		return
+	end
+
+	-- 玩家远离电视屏幕时不扩 PVS，走回屏幕附近自动恢复
+	if pl:GetPos():DistToSqr(self:GetPos()) > TV_PVS_MAX_DIST_SQR then return end
+
+	AddOriginToPVS(cam:WorldSpaceCenter())
 end
 
 -- ==== SetObjectHealth - 设置耐久；归零时生成破碎残骸并移除 ====
@@ -143,14 +162,8 @@ function ENT:Use(activator, caller)
 	if activator.Camera and activator.Camera:IsValid() then
 		self:EmitSound("npc/scanner/combat_scan3.wav", 50, 250)
 
-		-- 登记观看者，并让其监控画面所在位置进入 PVS（保证画面可渲染）
+		-- 登记观看者，由 SetupPlayerVisibility 按 pl 单独扩展该观看者的 PVS
 		self.Viewers[activator] = true
-
-		hook.Add("SetupPlayerVisibility", self, function(tv)
-			if not tv.Viewers[activator] or not activator.Camera:IsValid() then return end
-
-			AddOriginToPVS(activator.Camera:WorldSpaceCenter())
-		end)
 
 		-- 通知客户端切换到对应相机画面
 		net.Start(NET_MSG.TVCAMERA)

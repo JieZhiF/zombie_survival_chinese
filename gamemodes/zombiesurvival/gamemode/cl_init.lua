@@ -2220,7 +2220,18 @@ function GM:_PrePlayerDraw(pl)
 
 	pl.ShadowMan = shadowman
 
-	if pl:CallZombieFunction0("PrePlayerDraw") then return true end
+	if pl:CallZombieFunction0("PrePlayerDraw") then
+		-- 提前返回 true 会跳过 _PostPlayerDraw，必须先复位已设置的渲染覆盖防泄漏
+		if undo then
+			render_SetBlend(1)
+			render_ModelMaterialOverride()
+			render_SetColorModulation(1, 1, 1)
+			render_SuppressEngineLighting(false)
+			cam_IgnoreZ(false)
+			undo = false
+		end
+		return true
+	end
 
 	if pl.SpawnProtection and (not (pl.status_overridemodel and pl.status_overridemodel:IsValid()) or pl:GetZombieClassTable().NoHideMainModel) then
 		undo = true

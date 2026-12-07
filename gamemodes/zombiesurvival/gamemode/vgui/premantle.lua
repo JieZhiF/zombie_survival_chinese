@@ -512,8 +512,12 @@ function PANEL:Paint(w, h)
 	
 end
 
--- 接收服务器确认升级的网络消息
+-- 接收服务器确认升级的网络消息（统一转发到 hook，避免与 pinventory.lua 的 net.Receive 互相覆盖）
 net.Receive(NET_MSG.REMANTLECONF, function()
+	hook.Run("ZS_OnRemantleConfirmed")
+end)
+
+hook.Add("ZS_OnRemantleConfirmed", "Premantle_OnRemantleConfirmed", function()
 	if not (GAMEMODE.RemantlerInterface and GAMEMODE.RemantlerInterface:IsValid() and hovquality and hovbranch) then return end
 
 	local ri = GAMEMODE.RemantlerInterface

@@ -93,25 +93,20 @@ function ENT:Draw()
         local iconName = GAMEMODE.AmmoIcons[ammoType] or ""
 
         -- [[ 5. 绘制UI元素 ]]
-        -- 组合带有 alpha 的背景颜色
-        local finalBackgroundColor = Color(COLOR_BACKGROUND.r, COLOR_BACKGROUND.g, COLOR_BACKGROUND.b, COLOR_BACKGROUND.a * alpha)
+        -- 绘制背景（复用表避免每帧新建 Color）
+        local bgCol = self._BgColor
+        if not bgCol then
+            bgCol = Color(COLOR_BACKGROUND.r, COLOR_BACKGROUND.g, COLOR_BACKGROUND.b, COLOR_BACKGROUND.a)
+            self._BgColor = bgCol
+        end
+        bgCol.a = COLOR_BACKGROUND.a * alpha
 
-        -- 绘制背景 (直接将颜色作为参数传递)
-        draw.RoundedBox(CORNER_RADIUS, -HALF_PANEL_WIDTH, -HALF_PANEL_HEIGHT, PANEL_WIDTH, PANEL_HEIGHT, finalBackgroundColor)
+        draw.RoundedBox(CORNER_RADIUS, -HALF_PANEL_WIDTH, -HALF_PANEL_HEIGHT, PANEL_WIDTH, PANEL_HEIGHT, bgCol)
 
-        -- 绘制边框
+        -- 绘制边框与分割线
         surface.SetDrawColor(COLOR_BORDER.r, COLOR_BORDER.g, COLOR_BORDER.b, COLOR_BORDER.a * alpha)
         surface.DrawOutlinedRect(-HALF_PANEL_WIDTH, -HALF_PANEL_HEIGHT, PANEL_WIDTH, PANEL_HEIGHT)
 
-        -- 绘制分割线
-        surface.SetDrawColor(COLOR_SPLITTER.r, COLOR_SPLITTER.g, COLOR_SPLITTER.b, COLOR_SPLITTER.a * alpha)
-        surface.DrawLine(SPLITTER_X_POS, -HALF_PANEL_HEIGHT + 5, SPLITTER_X_POS, HALF_PANEL_HEIGHT - 5)
-
-        -- 绘制边框
-        surface.SetDrawColor(COLOR_BORDER.r, COLOR_BORDER.g, COLOR_BORDER.b, COLOR_BORDER.a * alpha)
-        surface.DrawOutlinedRect(-HALF_PANEL_WIDTH, -HALF_PANEL_HEIGHT, PANEL_WIDTH, PANEL_HEIGHT)
-
-        -- 绘制分割线
         surface.SetDrawColor(COLOR_SPLITTER.r, COLOR_SPLITTER.g, COLOR_SPLITTER.b, COLOR_SPLITTER.a * alpha)
         surface.DrawLine(SPLITTER_X_POS, -HALF_PANEL_HEIGHT + 5, SPLITTER_X_POS, HALF_PANEL_HEIGHT - 5)
 
@@ -121,21 +116,24 @@ function ENT:Draw()
             local matData = killicon.GetIcon(iconName)
             local materialPath = matData[1]
 
-            -- [[ 性能关键: 从缓存获取材质，如果不存在则创建并存入缓存 ]]
+            -- [[ 性能关键: 从缓存获取材质，仅在缺失或出错时重建 ]]
             local mat = materialCache[materialPath]
-            if not mat then
-                -- 1. 如果材质在缓存中不存在，则创建它
-                mat = Material(materialPath, "smooth")
-                materialCache[materialPath] = mat
-            elseif not mat:IsError() then
-                -- 2. 如果缓存中的对象已失效 (不是一个有效材质了)，也重新创建它
-                -- 这个检查只有在 mat 不是 nil 的情况下才会执行
+            if not mat or mat:IsError() then
                 mat = Material(materialPath, "smooth")
                 materialCache[materialPath] = mat
             end
 
-            -- 绘制图标
-            local iconColor = Color(matData[2].r, matData[2].g, matData[2].b, 255 * alpha)
+            -- 绘制图标（复用 Color 表）
+            local iconColor = self._IconColor
+            if not iconColor then
+                iconColor = Color(255, 255, 255, 255)
+                self._IconColor = iconColor
+            end
+            iconColor.r = matData[2].r
+            iconColor.g = matData[2].g
+            iconColor.b = matData[2].b
+            iconColor.a = 255 * alpha
+
             surface.SetMaterial(mat)
             surface.SetDrawColor(iconColor)
             surface.DrawTexturedRect(-HALF_PANEL_WIDTH + ICON_PADDING_X, -ICON_SIZE / 2, ICON_SIZE, ICON_SIZE)

@@ -450,9 +450,9 @@ function ENT:Think()
 	return true
 end
 
--- ==== SetupPlayerVisibility - 为拥有者扩展 PVS（含机炮瞄准点）====
+-- ==== SetupPlayerVisibility - 仅在拥有者遥控期间为其扩展 PVS（含机炮瞄准点）====
 function ENT:SetupPlayerVisibility(pl)
-	if pl ~= self:GetObjectOwner() then return end
+	if pl ~= self:GetObjectOwner() or not self:BeingControlled() then return end
 
 	AddOriginToPVS(self:GetPos())
 	AddOriginToPVS(self:GetPos() + pl:GetAimVector() * 1024)

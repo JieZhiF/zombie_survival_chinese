@@ -295,11 +295,17 @@ local function GetCachedSwept(classname)
     return tbl or nil
 end
 
--- 画废料图标（升级/拆解行的数量用图标替代字体⚙；取弹药图标表 scrap 项，缺材质兜底齿轮字）
+-- 画废料图标（缓存材质，避免每帧重复调用 Material()）
+local scrapMatCachePath = nil
+local scrapMatCache = nil
 local function DrawScrapIcon(x, y, size)
     local kitbl = killicon.Get(GAMEMODE.AmmoIcons and GAMEMODE.AmmoIcons["scrap"] or "ammo_scrap")
     if kitbl and kitbl[1] then
-        local mat = Material(kitbl[1])
+        if scrapMatCachePath ~= kitbl[1] then
+            scrapMatCachePath = kitbl[1]
+            scrapMatCache = Material(kitbl[1])
+        end
+        local mat = scrapMatCache
         if mat and not mat:IsError() then
             if kitbl[2] then
                 surface.SetDrawColor(kitbl[2].r, kitbl[2].g, kitbl[2].b, kitbl[2].a or 255)
@@ -1363,11 +1369,15 @@ function PANEL:RebuildActionRow(entry)
         local cy = h * 0.5
         draw.NoTexture()
         surface.SetDrawColor(colTextDim.r, colTextDim.g, colTextDim.b, 255)
-        surface.DrawPoly({
-            { x = cx - s, y = cy - s * 0.5 },
-            { x = cx + s, y = cy - s * 0.5 },
-            { x = cx, y = cy + s * 0.6 },
-        })
+        local poly = me._TriPoly
+        if not poly then
+            poly = { { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 } }
+            me._TriPoly = poly
+        end
+        poly[1].x, poly[1].y = cx - s, cy - s * 0.5
+        poly[2].x, poly[2].y = cx + s, cy - s * 0.5
+        poly[3].x, poly[3].y = cx, cy + s * 0.6
+        surface.DrawPoly(poly)
     end
     deco.DoClick = function()
         self:ToggleNearbyPlayersMenu(deco)
@@ -2020,9 +2030,11 @@ function GM:OpenInventoryPanel()
         chat.AddText(dbgColG, string.format("[DEBUG-PINV-PERF] panel open #%d (pinv_perf 1=探针开)", PerfState.opens))
     end
     local panel = self.InventoryPanel
+    local isFirstCreate = false
     if not (panel and panel:IsValid()) then
         panel = vgui.Create("ZSInventoryPanel")
         self.InventoryPanel = panel
+        isFirstCreate = true
     end
 
     panel:SetVisible(true)
@@ -2033,16 +2045,22 @@ function GM:OpenInventoryPanel()
 
     panel:RefreshAll()
 
-    -- 首帧布局完成后：鼠标居中 + 二次刷新（修正首次打开时按 0 宽度计算的变体/动作按钮尺寸）
+    -- 鼠标居中；仅首次创建面板时补一次延迟 RefreshAll 修正 0 宽度布局，后续打开不再双重全量重建
     timer.Simple(0, function()
         if not (panel and panel:IsValid() and panel:IsVisible()) then return end
         gui.SetMousePos(ScrW() * 0.5, ScrH() * 0.5)
-        panel:RefreshAll()
+        if isFirstCreate then
+            panel:RefreshAll()
+        end
     end)
 end
 
--- 重铸/升级回包：武器类名已变，回到手持武器刷新右栏并重建左栏
+-- 重铸/升级回包：经由共享 hook 分发，避免覆盖 premantle.lua 的监听
 net.Receive(NET_MSG.REMANTLECONF, function()
+    hook.Run("ZS_OnRemantleConfirmed")
+end)
+
+hook.Add("ZS_OnRemantleConfirmed", "PInventory_OnRemantleConfirmed", function()
     local panel = GAMEMODE.InventoryPanel
     if not (panel and panel:IsValid() and panel:IsVisible()) then return end
 

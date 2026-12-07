@@ -97,10 +97,21 @@ function PANEL:RefreshContents()
 	end
 end
 
+local function isPanelTreeVisible(pnl)
+	local cur = pnl
+	for _ = 1, 6 do
+		if not IsValid(cur) then return true end
+		if not cur:IsVisible() then return false end
+		cur = cur:GetParent()
+	end
+	return true
+end
+
 -- ============================================================================
--- Think - 定时刷新 Ping 显示
+-- Think - 仅在可见期间定时刷新 Ping 显示（计分板隐藏时零开销）
 -- ============================================================================
 function PANEL:Think()
+	if not isPanelTreeVisible(self) then return end
 	if RealTime() >= self.NextRefresh then
 		self.NextRefresh = RealTime() + self.RefreshTime
 		self:RefreshContents()

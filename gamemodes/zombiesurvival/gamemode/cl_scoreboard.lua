@@ -18,7 +18,7 @@ function GM:ScoreboardShow() --面板显示
 	gui.EnableScreenClicker(true) --启用光标移动
 	PlayMenuOpenSound()
 
-	if not ScoreBoard then
+	if not (ScoreBoard and ScoreBoard:IsValid()) then
 		ScoreBoard = vgui.Create("ZSScoreBoard")
 	end
 
@@ -32,11 +32,24 @@ function GM:ScoreboardShow() --面板显示
 	ScoreBoard:SetAlpha(0)
 	ScoreBoard:AlphaTo(255, 0.15, 0) --设置透明度（目前透明度，转化时间，延迟）
 	ScoreBoard:SetVisible(true)
+	-- 隐藏态已停更，打开时立刻刷新计分板与各玩家行
+	ScoreBoard.NextRefresh = 0
+	ScoreBoard:RefreshScoreboard()
+	if ScoreBoard.PlayerPanels then
+		for _, p in pairs(ScoreBoard.PlayerPanels) do
+			if p:IsValid() then
+				p.NextRefresh = 0
+			end
+		end
+	end
 end
 
--- 重建计分板：先隐藏然后销毁面板引用
+-- 重建计分板：先隐藏再真正销毁旧面板，避免分辨率变化时整树 VGUI 泄漏
 function GM:ScoreboardRebuild()
 	self:ScoreboardHide()
+	if ScoreBoard and ScoreBoard:IsValid() then
+		ScoreBoard:Remove()
+	end
 	ScoreBoard = nil
 end
 
@@ -266,8 +279,9 @@ function PANEL:PerformLayout()
 	self.ZombieList:AlignRight(8 * screenscale)
 end
 
--- 定时器：周期刷新计分板内容
+-- 定时器：仅在可见期间周期刷新计分板内容（隐藏态零开销）
 function PANEL:Think()
+	if not self:IsVisible() then return end
 	if RealTime() >= self.NextRefresh then
 		self.NextRefresh = RealTime() + self.RefreshTime
 		self:RefreshScoreboard()
@@ -308,13 +322,15 @@ function PANEL:Paint() --这个绘制的是背景
 	surface.DrawTexturedRect(wid * 0.5 - 16 * screenscale, hei - 64 * screenscale, 32 * screenscale, 64 * screenscale)
 end
 
--- 根据玩家实体查找其对应的玩家行面板
+-- 根据玩家实体 O(1) 查找其对应的玩家行面板
 function PANEL:GetPlayerPanel(pl)
-	for _, panel in pairs(self.PlayerPanels) do
-		if panel:IsValid() and panel:GetPlayer() == pl then
-			return panel
-		end
+	if not self.PlayerPanels then return nil end
+	local panel = self.PlayerPanels[pl]
+	if panel and panel:IsValid() then
+		return panel
 	end
+	self.PlayerPanels[pl] = nil
+	return nil
 end
 
 -- 为指定玩家创建一个新的玩家行面板，并添加到对应的队伍列表中
@@ -344,10 +360,13 @@ function PANEL:RefreshScoreboard()
 
 	if self.PlayerPanels == nil then self.PlayerPanels = {} end
 
-	-- 移除无效或已转为观察者的玩家
+	-- 移除无效、已断开或已转为观察者的玩家
 	for pl, panel in pairs(self.PlayerPanels) do
-		if not panel:IsValid() or pl:IsValid() and pl:IsSpectator() then
-			self:RemovePlayerPanel(panel)
+		if not panel:IsValid() or not pl:IsValid() or pl:IsSpectator() then
+			self.PlayerPanels[pl] = nil
+			if panel:IsValid() then
+				panel:Remove()
+			end
 		end
 	end
 
@@ -607,6 +626,9 @@ function PANEL:RefreshPlayer()
 		return
 	end
 
+	local layoutDirty = not self._LayoutInitialized
+	self._LayoutInitialized = true
+
 	-- 缓存名片材质（内部已处理屏蔽他人与未佩戴的情况）
 	self.m_NameCardMaterial = GAMEMODE:GetPlayerNameCardMaterial(pl)
 
@@ -615,44 +637,70 @@ function PANEL:RefreshPlayer()
 	if #name > 23 then
 		name = string.sub(name, 1, 21)..".."
 	end
-	self.m_PlayerLabel:SetText(name)
-	self.m_PlayerLabel:SetAlpha(240)
+	if name ~= self._LastName then
+		self._LastName = name
+		self.m_PlayerLabel:SetText(name)
+		self.m_PlayerLabel:SetAlpha(240)
+		layoutDirty = true
+	end
 
 	-- AFK 状态显示
-	if pl.ZSAFK then
-		self.m_AFK:SetText(translate.Get("afk_tab_label"))
-		self.m_AFK:SetVisible(true)
-	else
-		self.m_AFK:SetVisible(false)
+	local isAfk = pl.ZSAFK and true or false
+	if isAfk ~= self._LastAFK then
+		self._LastAFK = isAfk
+		if isAfk then
+			self.m_AFK:SetText(translate.Get("afk_tab_label"))
+			self.m_AFK:SetVisible(true)
+		else
+			self.m_AFK:SetVisible(false)
+		end
+		layoutDirty = true
 	end
 
 	-- 更新分数
-	self.m_ScoreLabel:SetText(pl:Frags())
-	self.m_ScoreLabel:SetAlpha(240)
+	local frags = pl:Frags()
+	if frags ~= self._LastFrags then
+		self._LastFrags = frags
+		self.m_ScoreLabel:SetText(frags)
+		self.m_ScoreLabel:SetAlpha(240)
+		self:SetZPos(-frags)
+		layoutDirty = true
+	end
 
 	-- 更新转生等级（0 时不显示）
 	local rlvl = pl:GetZSRemortLevel()
-	self.m_RemortLabel:SetText(rlvl > 0 and rlvl or "")
+	if rlvl ~= self._LastRemort then
+		self._LastRemort = rlvl
+		self.m_RemortLabel:SetText(rlvl > 0 and rlvl or "")
 
-	-- 根据转生等级计算颜色（每40级一个循环，每4级一种颜色）
-	local rlvlmod = math.floor((rlvl % 40) / 4)
-	local hcolor, hlvl = COLOR_GRAY, 0
-	for rlvlr, rcolor in pairs(GAMEMODE.RemortColors) do
-		if rlvlmod >= rlvlr and rlvlr >= hlvl then
-			hlvl = rlvlr
-			hcolor = rcolor
+		-- 根据转生等级计算颜色（每40级一个循环，每4级一种颜色）
+		local rlvlmod = math.floor((rlvl % 40) / 4)
+		local hcolor, hlvl = COLOR_GRAY, 0
+		for rlvlr, rcolor in pairs(GAMEMODE.RemortColors) do
+			if rlvlmod >= rlvlr and rlvlr >= hlvl then
+				hlvl = rlvlr
+				hcolor = rcolor
+			end
 		end
+		self.m_RemortLabel:SetColor(hcolor)
+		self.m_RemortLabel:SetAlpha(240)
+		layoutDirty = true
 	end
-	self.m_RemortLabel:SetColor(hcolor)
-	self.m_RemortLabel:SetAlpha(240)
 
 	-- 显示僵尸职业图标（仅僵尸队伍看僵尸）
-	if MySelf:Team() == TEAM_UNDEAD and pl:Team() == TEAM_UNDEAD and pl:GetZombieClassTable().Icon then
-		self.m_ClassImage:SetVisible(true)
-		self.m_ClassImage:SetImage(pl:GetZombieClassTable().Icon)
-		self.m_ClassImage:SetImageColor(pl:GetZombieClassTable().IconColor or color_white)
-	else
-		self.m_ClassImage:SetVisible(false)
+	local plTeam = pl:Team()
+	local myTeam = IsValid(MySelf) and MySelf:Team() or TEAM_SPECTATOR
+	local classIcon = (myTeam == TEAM_UNDEAD and plTeam == TEAM_UNDEAD) and pl:GetZombieClassTable().Icon or nil
+	if classIcon ~= self._LastClassIcon then
+		self._LastClassIcon = classIcon
+		if classIcon then
+			self.m_ClassImage:SetVisible(true)
+			self.m_ClassImage:SetImage(classIcon)
+			self.m_ClassImage:SetImageColor(pl:GetZombieClassTable().IconColor or color_white)
+		else
+			self.m_ClassImage:SetVisible(false)
+		end
+		layoutDirty = true
 	end
 
 	-- 更新静音和好友按钮状态（不显示自己的按钮）
@@ -660,30 +708,39 @@ function PANEL:RefreshPlayer()
 		self.m_Mute:SetVisible(false)
 		self.m_Friend:SetVisible(false)
 	else
-		if pl:IsMuted() then
-			self.m_Mute:SetImage("icon16/sound_mute.png")
-		else
-			self.m_Mute:SetImage("icon16/sound.png")
+		local muted = pl:IsMuted()
+		if muted ~= self._LastMuted then
+			self._LastMuted = muted
+			self.m_Mute:SetImage(muted and "icon16/sound_mute.png" or "icon16/sound.png")
 		end
 
-		self.m_Friend:SetColor(pl.ZSFriendAdded and COLOR_LIMEGREEN or COLOR_GRAY)
-		self.m_Friend:SetImage(GAMEMODE.ZSFriends[pl:SteamID()] and "icon16/heart_delete.png" or "icon16/heart.png")
+		local friendAdded = pl.ZSFriendAdded and true or false
+		local isFriend = GAMEMODE.ZSFriends[pl:SteamID()] and true or false
+		if friendAdded ~= self._LastFriendAdded or isFriend ~= self._LastIsFriend then
+			self._LastFriendAdded = friendAdded
+			self._LastIsFriend = isFriend
+			self.m_Friend:SetColor(friendAdded and COLOR_LIMEGREEN or COLOR_GRAY)
+			self.m_Friend:SetImage(isFriend and "icon16/heart_delete.png" or "icon16/heart.png")
+		end
 	end
-
-	-- 按分数排序（Z-Pos 越大越靠上）
-	self:SetZPos(-pl:Frags())
 
 	-- 如果玩家更换了队伍，移动到对应的列表
-	if pl:Team() ~= self._LastTeam then
-		self._LastTeam = pl:Team()
-		self:SetParent(self._LastTeam == TEAM_HUMAN and ScoreBoard.HumanList or ScoreBoard.ZombieList)
+	if plTeam ~= self._LastTeam then
+		self._LastTeam = plTeam
+		if ScoreBoard and ScoreBoard:IsValid() then
+			self:SetParent(self._LastTeam == TEAM_HUMAN and ScoreBoard.HumanList or ScoreBoard.ZombieList)
+		end
+		layoutDirty = true
 	end
 
-	self:InvalidateLayout()
+	if layoutDirty then
+		self:InvalidateLayout()
+	end
 end
 
--- 定时器：周期刷新玩家信息
+-- 定时器：仅在计分板可见期间周期刷新玩家信息
 function PANEL:Think()
+	if not (ScoreBoard and ScoreBoard:IsValid() and ScoreBoard:IsVisible()) then return end
 	if RealTime() >= self.NextRefresh then
 		self.NextRefresh = RealTime() + self.RefreshTime
 		self:RefreshPlayer()

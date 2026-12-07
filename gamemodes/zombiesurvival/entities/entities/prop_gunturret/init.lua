@@ -227,9 +227,9 @@ function ENT:Think()
 	return true
 end
 
--- 确保主人可以透过炮塔看到视野（用于 PVS 渲染）
+-- 确保主人手动操控炮塔时可以透过炮塔看到视野（非操控态不扩展 PVS）
 function ENT:SetupPlayerVisibility(pl)
-	if pl ~= self:GetObjectOwner() then return end
+	if pl ~= self:GetObjectOwner() or not self:GetManualControl() then return end
 	AddOriginToPVS(self:GetPos())
 	AddOriginToPVS(self:GetPos() + pl:GetAimVector() * 1024)
 end

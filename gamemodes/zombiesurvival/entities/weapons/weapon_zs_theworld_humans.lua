@@ -37,29 +37,35 @@ function SWEP:PrimaryAttack()
         net.WriteEntity(owner)
         net.Broadcast()
 
-        for _, ply in ipairs(player.GetAll()) do
-            if ply ~= owner and ply:Team() ~= TEAM_SURVIVORS then
-                ply.FrozenByTheWorld = true
-                ply.TheWorldDamageBuffer = {}
-                ply:Freeze(true)
+        local instanceId = "TheWorldHumans_" .. owner:EntIndex() .. "_" .. math.floor(CurTime() * 1000)
+        local frozenTargets = {}
 
-                -- 发送屏幕变灰指令
-                net.Start(NET_MSG.THEWORLD_SCREENFX)
-                net.Send(ply)
+        for _, ply in ipairs(player.GetAll()) do
+            if IsValid(ply) and ply ~= owner and ply:Team() ~= TEAM_SURVIVORS then
+                ply.FrozenByTheWorldHumans = true
+                ply.TheWorldHumansDamageBuffer = {}
+                ply:Freeze(true)
+                frozenTargets[#frozenTargets + 1] = ply
+
+                if not ply:IsBot() then
+                    -- 发送屏幕变灰指令
+                    net.Start(NET_MSG.THEWORLD_SCREENFX)
+                    net.Send(ply)
+                end
             end
         end
 
-        -- 拦截伤害：仅 TEAM_SURVIVORS 的攻击缓存，其他伤害无效
-        hook.Add("EntityTakeDamage", "TheWorldDamageIntercept", function(target, dmginfo)
+        -- 拦截伤害：独立钩子名与独立缓存字段，避免与 weapon_zs_t_theworld 冲突
+        hook.Add("EntityTakeDamage", instanceId, function(target, dmginfo)
             if not target:IsPlayer() then return end
 
             local attacker = dmginfo:GetAttacker()
             if not IsValid(attacker) or not attacker:IsPlayer() then return end
 
-            if target.FrozenByTheWorld then
+            if target.FrozenByTheWorldHumans then
                 if attacker:Team() == TEAM_SURVIVORS then
-                    target.TheWorldDamageBuffer = target.TheWorldDamageBuffer or {}
-                    table.insert(target.TheWorldDamageBuffer, {
+                    target.TheWorldHumansDamageBuffer = target.TheWorldHumansDamageBuffer or {}
+                    table.insert(target.TheWorldHumansDamageBuffer, {
                         amount = dmginfo:GetDamage(),
                         attacker = attacker,
                         inflictor = dmginfo:GetInflictor(),
@@ -72,35 +78,42 @@ function SWEP:PrimaryAttack()
         end)
 
         -- 解除冻结 & 伤害结算
-        local STOP_DURATION = 5 -- 设置你想要的时停持续时间（单位：秒）
         timer.Simple(STOP_DURATION, function()
-            for _, ply in ipairs(player.GetAll()) do
-                if ply.FrozenByTheWorld and ply:Team() ~= TEAM_SURVIVORS then
-                    ply:Freeze(false)
-                    ply.FrozenByTheWorld = nil
+            hook.Remove("EntityTakeDamage", instanceId)
 
-                    -- 结算缓存在其身上的伤害
-                    if ply.TheWorldDamageBuffer then
-                        for _, dmg in ipairs(ply.TheWorldDamageBuffer) do
-                            local dmginfo = DamageInfo()
-                            dmginfo:SetDamage(dmg.amount)
-                            dmginfo:SetAttacker(IsValid(dmg.attacker) and dmg.attacker or owner)
-                            dmginfo:SetInflictor(IsValid(dmg.inflictor) and dmg.inflictor or self)
-                            dmginfo:SetDamageType(dmg.dmgtype or DMG_GENERIC)
-                            ply:TakeDamageInfo(dmginfo)
+            local fallbackAttacker = IsValid(owner) and owner or game.GetWorld()
+            local fallbackInflictor = IsValid(self) and self or fallbackAttacker
+
+            for _, ply in ipairs(frozenTargets) do
+                if IsValid(ply) then
+                    if ply.FrozenByTheWorldHumans then
+                        ply.FrozenByTheWorldHumans = nil
+                        if not ply.FrozenByTheWorldT then
+                            ply:Freeze(false)
                         end
-                        ply.TheWorldDamageBuffer = nil
+
+                        -- 结算缓存在其身上的伤害
+                        local buf = ply.TheWorldHumansDamageBuffer
+                        ply.TheWorldHumansDamageBuffer = nil
+                        if buf then
+                            for _, dmg in ipairs(buf) do
+                                local dmginfo = DamageInfo()
+                                dmginfo:SetDamage(dmg.amount)
+                                dmginfo:SetAttacker(IsValid(dmg.attacker) and dmg.attacker or fallbackAttacker)
+                                dmginfo:SetInflictor(IsValid(dmg.inflictor) and dmg.inflictor or fallbackInflictor)
+                                dmginfo:SetDamageType(dmg.dmgtype or DMG_GENERIC)
+                                ply:TakeDamageInfo(dmginfo)
+                            end
+                        end
+                    end
+
+                    -- 通知客户端恢复屏幕颜色
+                    if not ply:IsBot() then
+                        net.Start(NET_MSG.THEWORLD_ENDFX)
+                        net.Send(ply)
                     end
                 end
-
-                -- 通知客户端恢复屏幕颜色（只发给非幸存者）
-                if ply:Team() ~= TEAM_SURVIVORS then
-                    net.Start(NET_MSG.THEWORLD_ENDFX)
-                    net.Send(ply)
-                end
             end
-
-            hook.Remove("EntityTakeDamage", "TheWorldDamageIntercept")
         end)
     end
 end
@@ -126,19 +139,21 @@ if CLIENT then
         grayEndTime = 0 -- 立即取消灰屏
     end)
 
+    local tTheWorldGrayMod = {
+        ["$pp_colour_addr"] = 0,
+        ["$pp_colour_addg"] = 0,
+        ["$pp_colour_addb"] = 0,
+        ["$pp_colour_brightness"] = -0.1,
+        ["$pp_colour_contrast"] = 0.6,
+        ["$pp_colour_colour"] = 0,
+        ["$pp_colour_mulr"] = 0,
+        ["$pp_colour_mulg"] = 0,
+        ["$pp_colour_mulb"] = 0
+    }
+
     hook.Add("RenderScreenspaceEffects", "TheWorldGrayEffect", function()
         if CurTime() < grayEndTime then
-            DrawColorModify({
-                ["$pp_colour_addr"] = 0,
-                ["$pp_colour_addg"] = 0,
-                ["$pp_colour_addb"] = 0,
-                ["$pp_colour_brightness"] = -0.1,
-                ["$pp_colour_contrast"] = 0.6,
-                ["$pp_colour_colour"] = 0,
-                ["$pp_colour_mulr"] = 0,
-                ["$pp_colour_mulg"] = 0,
-                ["$pp_colour_mulb"] = 0
-            })
+            DrawColorModify(tTheWorldGrayMod)
         end
     end)
 else

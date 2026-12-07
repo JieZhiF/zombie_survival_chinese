@@ -32,65 +32,89 @@ local function GuardField(wep, key, isok, maker)
 	return maker()
 end
 
+local CAM_IDLE_EPS = 1e-4
+local CAM_IDLE_EPS_SQR = 1e-6
+
+local function camAngActive(a)
+	return isangle(a) and (a.p * a.p + a.y * a.y + a.r * a.r) > CAM_IDLE_EPS_SQR
+end
+
 function SWEP:CalcView(ply, pos, ang, fov)
 	local ft = FrameTime()
 	if ft <= 0 or ft > 0.1 then return end
 
-	-- [FOV 弹簧] 半隐式欧拉积分：射击瞬间收缩，随后回弹稳定
-	self.CamFOVOffset = self.CamFOVOffset or 0
-	self.CamFOV_Vel = self.CamFOV_Vel or 0
-
-	local stiffness = self.CamRecoilFOVStiffness or 200
-	local damping = self.CamRecoilFOVDamping or 12
-
-	self.CamFOV_Vel = self.CamFOV_Vel + (-self.CamFOVOffset * stiffness - self.CamFOV_Vel * damping) * ft
-	self.CamFOVOffset = self.CamFOVOffset + self.CamFOV_Vel * ft
-
-	-- [MAGIC 限幅] 与枪模弹簧同源：帧率自适应收紧，极端卡顿钳到 0.1
-	local magic
-	if ft > 0.09 then magic = 0.1 else magic = math_min(210, 210 / (ft / 0.015)) end
-
-	-- [镜头角度弹跳] Verlet 积分（ARC9 ThinkVisualRecoil 同式）
-	local k = self.CamRecoilStiffness or 90
-	local m = self.CamRecoilSpringMagnitude or 1
-	local d = self.CamRecoilDamping or 8
-
-	local cam = GuardField(self, "CamRecoilCurrent", isangle, Angle)
-	local vel = GuardField(self, "CamRecoilAngVel", isangle, Angle)
-	local acc = GuardField(self, "CamRecoilAngAcc", isangle, Angle)
-
-	cam = cam + vel * ft + acc * ft * ft * 0.5
-	local drag = -(vel * AngLen(vel) * 0.5)
-	local clen = math.max(AngLen(cam), 0.0001)
-	local ret = (-cam * AngLen(cam) * k) + (-cam / clen * m) + (-vel * d)
-	local nacc = drag + ret
-	vel = vel + ((acc + nacc) * (ft * 0.5))
-	for i = 1, 3 do
-		cam[i] = math.Clamp(cam[i], -magic, magic)
-		vel[i] = math.Clamp(vel[i], -magic, magic)
-		nacc[i] = math.Clamp(nacc[i], -magic, magic)
-	end
-
-	self.CamRecoilCurrent = cam
-	self.CamRecoilAngVel = vel
-	self.CamRecoilAngAcc = nacc
-
-	-- [滚转] 单轴弹簧
+	local fovOff = self.CamFOVOffset or 0
+	local fovVel = self.CamFOV_Vel or 0
 	local roll = self.CamRecoilRollVal or 0
 	local rvel = self.CamRecoilRollVel or 0
 	local racc = self.CamRecoilRollAcc or 0
 
-	roll = roll + rvel * ft + racc * ft * ft * 0.5
-	local rdrag = -(rvel * math.abs(rvel) * 0.5)
-	local rlen = math.max(math.abs(roll), 0.0001)
-	local rret = (-roll * math.abs(roll) * k) + (-roll / rlen * m * 2) + (-rvel * d)
-	local rnacc = rdrag + rret
-	rvel = rvel + ((racc + rnacc) * (ft * 0.5))
-	roll = math.Clamp(roll, -magic, magic)
+	-- 静止态早退：镜头后坐力/FOV/滚转均已归零时跳过整套 Verlet 积分与 Angle 分配
+	if math.abs(fovOff) <= CAM_IDLE_EPS and math.abs(fovVel) <= CAM_IDLE_EPS
+		and math.abs(roll) <= CAM_IDLE_EPS and math.abs(rvel) <= CAM_IDLE_EPS and math.abs(racc) <= CAM_IDLE_EPS
+		and not camAngActive(self.CamRecoilCurrent) and not camAngActive(self.CamRecoilAngVel) and not camAngActive(self.CamRecoilAngAcc) then
+		return
+	end
 
-	self.CamRecoilRollVal = roll
-	self.CamRecoilRollVel = rvel
-	self.CamRecoilRollAcc = rnacc
+	-- 同帧多 pass 渲染仅积分一次，后续 pass 直接叠加本帧状态
+	local fn = FrameNumber()
+	local needIntegrate = self._LastCamRecoilFrame ~= fn
+	self._LastCamRecoilFrame = fn
+
+	local cam = GuardField(self, "CamRecoilCurrent", isangle, Angle)
+
+	if needIntegrate then
+		-- [FOV 弹簧] 半隐式欧拉积分：射击瞬间收缩，随后回弹稳定
+		self.CamFOVOffset = fovOff
+		self.CamFOV_Vel = fovVel
+
+		local stiffness = self.CamRecoilFOVStiffness or 200
+		local damping = self.CamRecoilFOVDamping or 12
+
+		self.CamFOV_Vel = self.CamFOV_Vel + (-self.CamFOVOffset * stiffness - self.CamFOV_Vel * damping) * ft
+		self.CamFOVOffset = self.CamFOVOffset + self.CamFOV_Vel * ft
+
+		-- [MAGIC 限幅] 与枪模弹簧同源：帧率自适应收紧，极端卡顿钳到 0.1
+		local magic
+		if ft > 0.09 then magic = 0.1 else magic = math_min(210, 210 / (ft / 0.015)) end
+
+		-- [镜头角度弹跳] Verlet 积分（ARC9 ThinkVisualRecoil 同式）
+		local k = self.CamRecoilStiffness or 90
+		local m = self.CamRecoilSpringMagnitude or 1
+		local d = self.CamRecoilDamping or 8
+
+		local vel = GuardField(self, "CamRecoilAngVel", isangle, Angle)
+		local acc = GuardField(self, "CamRecoilAngAcc", isangle, Angle)
+
+		cam = cam + vel * ft + acc * ft * ft * 0.5
+		local drag = -(vel * AngLen(vel) * 0.5)
+		local clen = math.max(AngLen(cam), 0.0001)
+		local ret = (-cam * AngLen(cam) * k) + (-cam / clen * m) + (-vel * d)
+		local nacc = drag + ret
+		vel = vel + ((acc + nacc) * (ft * 0.5))
+		for i = 1, 3 do
+			cam[i] = math.Clamp(cam[i], -magic, magic)
+			vel[i] = math.Clamp(vel[i], -magic, magic)
+			nacc[i] = math.Clamp(nacc[i], -magic, magic)
+		end
+
+		self.CamRecoilCurrent = cam
+		self.CamRecoilAngVel = vel
+		self.CamRecoilAngAcc = nacc
+
+		-- [滚转] 单轴弹簧
+		roll = roll + rvel * ft + racc * ft * ft * 0.5
+		local rdrag = -(rvel * math.abs(rvel) * 0.5)
+		local rlen = math.max(math.abs(roll), 0.0001)
+		local rret = (-roll * math.abs(roll) * k) + (-roll / rlen * m * 2) + (-rvel * d)
+		local rnacc = rdrag + rret
+		rvel = rvel + ((racc + rnacc) * (ft * 0.5))
+		roll = math.Clamp(roll, -magic, magic)
+
+		self.CamRecoilRollVal = roll
+		self.CamRecoilRollVel = rvel
+		self.CamRecoilRollAcc = rnacc
+	end
 
 	-- [应用] 角度弹跳 + 滚转叠加到本帧视角
 	local outang = Angle(ang.p, ang.y, ang.r)
@@ -98,5 +122,5 @@ function SWEP:CalcView(ply, pos, ang, fov)
 	outang.y = outang.y + cam.y
 	outang.roll = outang.roll + roll
 
-	return pos, outang, fov + self.CamFOVOffset
+	return pos, outang, fov + (self.CamFOVOffset or 0)
 end

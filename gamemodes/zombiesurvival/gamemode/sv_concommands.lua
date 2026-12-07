@@ -227,14 +227,16 @@ concommand.Add("zs_dismantle", function(sender, command, arguments)
 	-- 如果指定了库存物品但玩家未拥有，则忽略
 	if invitem and not sender:HasInventoryItem(invitem) then return end
 
-	-- 获取当前活跃武器及其数据表
-	local active = sender:GetActiveWeapon()
-	local contents, wtbl = active:GetClass()
 	-- 如果没有指定库存物品，则拆解当前活跃武器
+	local active, contents, wtbl
 	if not invitem then
+		active = sender:GetActiveWeapon()
+		if not IsValid(active) then return end
+
+		contents = active:GetClass()
 		wtbl = weapons.Get(contents)
-		-- 检查武器是否允许拆解
-		if wtbl.NoDismantle or not (wtbl.AllowQualityWeapons or wtbl.PermitDismantle) then
+		-- 检查武器是否允许拆解（原生 HL2 武器 weapons.Get 返回 nil）
+		if not wtbl or wtbl.NoDismantle or not (wtbl.AllowQualityWeapons or wtbl.PermitDismantle) then
 			GAMEMODE:ConCommandErrorMessage(sender, translate.ClientGet(sender, "cannot_dismantle"))
 			return
 		end
@@ -269,7 +271,9 @@ concommand.Add("zs_dismantle", function(sender, command, arguments)
 	if invitem then
 		sender:TakeInventoryItem(invitem)
 	else
-		sender:GetActiveWeapon():EmptyAll(true)
+		if IsValid(active) and active.EmptyAll then
+			active:EmptyAll(true)
+		end
 
 		if wtbl and wtbl.AmmoIfHas then
 			sender:RemoveAmmo(1, wtbl.Primary.Ammo)
@@ -305,8 +309,15 @@ concommand.Add("zs_upgrade", function(sender, command, arguments)
 
 	-- 获取当前武器信息、品级和分支
 	local nearest = sender:NearestRemantler()
-	local contents = sender:GetActiveWeapon():GetClass()
+	if not (nearest and nearest:IsValid()) then return end
+
+	local active = sender:GetActiveWeapon()
+	if not IsValid(active) then return end
+
+	local contents = active:GetClass()
 	local contentstbl = weapons.Get(contents)
+	if not contentstbl then return end
+
 	local contentsqua = contentstbl.QualityTier
 	local desiredqua = contentsqua and contentsqua + 1 or 1
 
@@ -315,11 +326,8 @@ concommand.Add("zs_upgrade", function(sender, command, arguments)
 		branch = tonumber(arguments[1])
 	end
 
-	-- 验证重构台和武器有效性
-	if not (nearest and nearest:IsValid() and contents) then return end
-
 	-- 获取武器数据表和升级所需的废料数量（收费策略单一来源：换枪事务 module）
-	local wtbl = weapons.Get(contents)
+	local wtbl = contentstbl
 	local scrapcost = ZSWeaponSwap.GetUpgradeCharge(wtbl, desiredqua)
 
 	-- AmmoIfHas 类型的武器在无弹药时无法升级
@@ -539,10 +547,11 @@ local GIVE_TARGET_RANGE_SQR = 600 * 600
 
 function GM:TryGetLockOnTrace(sender, arguments)
 	local ent
-	local dent = Entity(tonumbersafe(arguments[2] or 0) or 0)
-	-- 首先尝试参数指定的目标：存活人类 + 在范围内即可，不要求正对或视线可见
+	local idx = tonumbersafe(arguments[2])
+	local dent = (idx and idx > 0) and Entity(idx) or NULL
+	-- 首先尝试参数指定的目标：存活人类、非自身且在范围内即可，不要求正对或视线可见
 	-- （背包面板的「选择附近人类」列表按索引传参，选中谁就给谁）
-	if dent:IsValidLivingHuman() and sender:GetPos():DistToSqr(dent:GetPos()) <= GIVE_TARGET_RANGE_SQR then
+	if dent:IsValid() and dent ~= sender and dent:IsValidLivingHuman() and sender:GetPos():DistToSqr(dent:GetPos()) <= GIVE_TARGET_RANGE_SQR then
 		ent = dent
 	end
 
@@ -808,7 +817,10 @@ concommand.Add("zs_mutationshop_click", function(sender, command, arguments)
 
 	local cost
 	local hasalready = {}
-	local tokens = sender:GetTokens()
+	local usedSet = {}
+	for _, sig in ipairs(sender.UsedMutations) do
+		usedSet[sig] = true
+	end
 
 	-- 遍历所有请求购买的变异技能
 	for _, id in pairs(arguments) do
@@ -816,29 +828,35 @@ concommand.Add("zs_mutationshop_click", function(sender, command, arguments)
 		
 		if tab and not hasalready[id] then
 			if tab.Price and tab.Callback then
-				cost = tab.Price
-				hasalready[id] = true
-				
-				-- 每次购买前重新读取代币余额，防止一次命令内多次购买时透支
-				if sender:GetTokens() >= cost then
-
-					tab.Callback(sender)
-					sender:TakeTokens(cost)
-					sender:PrintTranslatedMessage(HUD_PRINTTALK, "purchased_x_for_y_btokens", tab.Name, cost)
-					sender:SendLua("surface.PlaySound(\"ambient/levels/labs/coinslot1.wav\")")
-					-- 可重复购买项（如迷你BOSS变身）不记入 UsedMutations，
-					-- 这样每次购买后界面不会显示"已拥有"，允许重复购买
-					if not tab.Repeatable then
-						sender.UsedMutations = sender.UsedMutations or {}
-						table.insert(sender.UsedMutations, tab.Signature)
-					end
-
+				-- 非重复购买项在服务端强制校验 UsedMutations，防止命令行重复购买
+				if not tab.Repeatable and usedSet[tab.Signature] then
+					hasalready[id] = true
 				else
-					-- 如果钱不够，可以给玩家一个提示
-					sender:CenterNotify(COLOR_RED, translate.ClientGet(sender, "you_dont_have_enough_btokens"))
-					sender:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
-					-- 钱不够时，直接跳出循环，不再尝试购买后续物品
-					break 
+					cost = tab.Price
+					hasalready[id] = true
+					
+					-- 每次购买前重新读取代币余额，防止一次命令内多次购买时透支
+					if sender:GetTokens() >= cost then
+
+						tab.Callback(sender)
+						sender:TakeTokens(cost)
+						sender:PrintTranslatedMessage(HUD_PRINTTALK, "purchased_x_for_y_btokens", tab.Name, cost)
+						sender:SendLua("surface.PlaySound(\"ambient/levels/labs/coinslot1.wav\")")
+						-- 可重复购买项（如迷你BOSS变身）不记入 UsedMutations，
+						-- 这样每次购买后界面不会显示"已拥有"，允许重复购买
+						if not tab.Repeatable then
+							sender.UsedMutations = sender.UsedMutations or {}
+							table.insert(sender.UsedMutations, tab.Signature)
+							usedSet[tab.Signature] = true
+						end
+
+					else
+						-- 如果钱不够，可以给玩家一个提示
+						sender:CenterNotify(COLOR_RED, translate.ClientGet(sender, "you_dont_have_enough_btokens"))
+						sender:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+						-- 钱不够时，直接跳出循环，不再尝试购买后续物品
+						break 
+					end
 				end
 			end
 		end

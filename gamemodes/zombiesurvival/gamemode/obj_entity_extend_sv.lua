@@ -794,7 +794,7 @@ function meta:TemporaryBarricadeObject()
 			self:CollisionRulesChanged()
 
 			local timername = "TemporaryBarricadeObject"..self:GetCreationID()
-			timer.Create(timername, 0, 0, function() barricadetimer(self, timername) end)
+			timer.Create(timername, 0.1, 0, function() barricadetimer(self, timername) end)
 
 			return
 		end

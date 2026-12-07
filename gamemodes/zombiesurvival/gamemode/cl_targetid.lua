@@ -174,6 +174,9 @@ end
 
 -- 核心HUD绘制函数：执行射线检测并绘制目标信息
 function GM:HUDDrawTargetID(teamid)
+	-- 旁观者状态需覆盖下方绘制循环作用域（否则 L215 读到全局 nil 导致旁观者看不到异阵营名字）
+	local isspectator = MySelf:IsSpectator()
+
 	-- 射线检测节流：每 0.1 秒一次（TraceTarget* 字段供钉子/目标辅助等外部读取，保持更新）
 	if CurTime() >= (self.NextTargetIDTrace or 0) then
 		self.NextTargetIDTrace = CurTime() + 0.1
@@ -186,9 +189,6 @@ function GM:HUDDrawTargetID(teamid)
 		filter[1] = MySelf.TargetIDFilter or MySelf
 		filter[2] = MySelf:GetObserverTarget()
 		trace.filter = filter
-
-		-- 判断玩家是否为旁观者模式
-		local isspectator = MySelf:IsSpectator()
 
 		-- 执行包围盒射线检测，获取射线命中的实体
 		local entity = util.TraceHull(trace).Entity

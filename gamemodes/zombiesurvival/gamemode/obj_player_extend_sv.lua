@@ -644,6 +644,7 @@ end
 
 -- 向客户端发送玩家当前生命周期的统计数据（伤害量等）
 function meta:SendLifeStats()
+	if self:IsBot() then return end
 	if self.LifeStatSend and self.LifeStatSend > CurTime() then return end
 	self.LifeStatSend = CurTime() + 0.33
 
@@ -659,7 +660,7 @@ function meta:AddLifeBarricadeDamage(amount)
 	self.LifeBarricadeDamage = self.LifeBarricadeDamage + amount
 	self.WaveBarricadeDamage = self.WaveBarricadeDamage + amount
 
-	if not self:Alive() and not self:GetZombieClassTable().NeverAlive then
+	if not self:IsBot() and not self:Alive() and not self:GetZombieClassTable().NeverAlive then
 		timer.Simple(0, function() if self:IsValid() then self:SendLifeStats() end end)
 	end
 end
@@ -669,7 +670,7 @@ function meta:AddLifeHumanDamage(amount)
 	self.LifeHumanDamage = self.LifeHumanDamage + amount
 	self.WaveHumanDamage = self.WaveHumanDamage + amount
 
-	if not self:Alive() then
+	if not self:IsBot() and not self:Alive() then
 		timer.Simple(0, function() if self:IsValid() then self:SendLifeStats() end end)
 	end
 end
@@ -930,6 +931,7 @@ end
 
 -- 将腿部伤害数据同步到客户端
 function meta:UpdateLegDamage()
+	if self:IsBot() then return end
 	net.Start(NET_MSG.LEGDAMAGE)
 		net.WriteFloat(self.LegDamage)
 	net.Send(self)
@@ -937,6 +939,7 @@ end
 
 -- 将手臂伤害数据同步到客户端
 function meta:UpdateArmDamage()
+	if self:IsBot() then return end
 	net.Start(NET_MSG.ARMDAMAGE)
 		net.WriteFloat(self.ArmDamage)
 	net.Send(self)
@@ -1883,8 +1886,9 @@ function meta:TemporaryNoCollide(force)
 		if e and e:IsValid() and e:IsPlayer() and e ~= self and GAMEMODE:ShouldCollide(self, e) then
 			self:SetCollisionGroup(COLLISION_GROUP_DEBRIS_TRIGGER)
 
-			local timername = "TemporaryNoCollide"..self:SteamID64()
-			timer.Create(timername, 0, 0, function() nocollidetimer(self, timername) end)
+			-- 使用 EntIndex 而非 SteamID64（GMod 中所有 Bot 共享 SteamID64），并将检测降至 10Hz
+			local timername = "TemporaryNoCollide_" .. self:EntIndex()
+			timer.Create(timername, 0.1, 0, function() nocollidetimer(self, timername) end)
 
 			return
 		end
@@ -1893,11 +1897,12 @@ function meta:TemporaryNoCollide(force)
 	self:SetCollisionGroup(COLLISION_GROUP_PLAYER)
 end
 
--- 向客户端发送播放眼部受伤音效的指令
+-- 向客户端发送播放眼部受伤音效的指令（瞬态语音走 Unreliable 通道）
 function meta:PlayEyePainSound()
 	local rf = RecipientFilter()
 	rf:AddPAS(self:GetPos())
-	net.Start(NET_MSG.VOICE_EYEPAIN)
+	if rf:GetCount() == 0 then return end
+	net.Start(NET_MSG.VOICE_EYEPAIN, true)
 	net.WriteEntity(self)
 	net.Send(rf)
 end
@@ -1906,7 +1911,8 @@ end
 function meta:PlayGiveAmmoSound()
 	local rf = RecipientFilter()
 	rf:AddPAS(self:GetPos())
-	net.Start(NET_MSG.VOICE_GIVEAMMO)
+	if rf:GetCount() == 0 then return end
+	net.Start(NET_MSG.VOICE_GIVEAMMO, true)
 	net.WriteEntity(self)
 	net.Send(rf)
 end
@@ -1915,7 +1921,8 @@ end
 function meta:PlayDeathSound()
 	local rf = RecipientFilter()
 	rf:AddPAS(self:GetPos())
-	net.Start(NET_MSG.VOICE_DEATH)
+	if rf:GetCount() == 0 then return end
+	net.Start(NET_MSG.VOICE_DEATH, true)
 	net.WriteEntity(self)
 	net.Send(rf)
 end
@@ -1924,7 +1931,8 @@ end
 function meta:PlayZombieDeathSound()
 	local rf = RecipientFilter()
 	rf:AddPAS(self:GetPos())
-	net.Start(NET_MSG.VOICE_ZOMBIEDEATH)
+	if rf:GetCount() == 0 then return end
+	net.Start(NET_MSG.VOICE_ZOMBIEDEATH, true)
 	net.WriteEntity(self)
 	net.Send(rf)
 end
@@ -1936,7 +1944,8 @@ function meta:PlayPainSound()
 
 	local rf = RecipientFilter()
 	rf:AddPAS(self:GetPos())
-	net.Start(NET_MSG.VOICE_PAIN)
+	if rf:GetCount() == 0 then return end
+	net.Start(NET_MSG.VOICE_PAIN, true)
 	net.WriteEntity(self)
 	net.WriteUInt(math.ceil(self:Health() / 25), 4)
 	net.Send(rf)
@@ -1949,7 +1958,8 @@ function meta:PlayZombiePainSound()
 
 	local rf = RecipientFilter()
 	rf:AddPAS(self:GetPos())
-	net.Start(NET_MSG.VOICE_ZOMBIEPAIN)
+	if rf:GetCount() == 0 then return end
+	net.Start(NET_MSG.VOICE_ZOMBIEPAIN, true)
 	net.WriteEntity(self)
 	net.Send(rf)
 end

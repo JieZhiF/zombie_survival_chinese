@@ -312,8 +312,17 @@ function SWEP:Reload()
     local totalDamageSurvivors = {}
     local totalDamageEntities = {}
 
+    -- 提前缓存 EntIndex 与钩子/定时器名：防止玩家技能期间断线后 NULL:EntIndex() 报错导致无敌钩子与定时器永久泄漏
+    local plyIdx = ply:EntIndex()
+    local invulHookName = "穿心剑无敌_" .. plyIdx
+    local loopTimerName = "穿心剑_" .. plyIdx
+
     -- 无敌期间忽略伤害
-    hook.Add("EntityTakeDamage", "穿心剑无敌_" .. ply:EntIndex(), function(target, dmginfo)
+    hook.Add("EntityTakeDamage", invulHookName, function(target, dmginfo)
+        if not IsValid(ply) then
+            hook.Remove("EntityTakeDamage", invulHookName)
+            return
+        end
         if target == ply and ply:GetNWBool("Skill_Invincible", false) then
             dmginfo:SetDamage(0)
             dmginfo:ScaleDamage(0)
@@ -321,9 +330,9 @@ function SWEP:Reload()
         end
     end)
 
-    -- 伤害循环
-    timer.Create("穿心剑_" .. ply:EntIndex(), 0, 0, function()
-        if not IsValid(ply) or CurTime() > startTime + SKILL_DURATION then
+    -- 伤害循环（0.1s 节流替代 0-tick 66Hz FindInSphere）
+    timer.Create(loopTimerName, 0.1, 0, function()
+        if not IsValid(ply) or not ply:Alive() or CurTime() > startTime + SKILL_DURATION then
             -- 技能结束
             if IsValid(ply) then
                 ply:SetNoDraw(false)
@@ -334,8 +343,8 @@ function SWEP:Reload()
                 ply:ChatPrint("🌀 [技能提示] 穿心剑结束。")
             end
 
-            hook.Remove("EntityTakeDamage", "穿心剑无敌_" .. ply:EntIndex())
-            timer.Remove("穿心剑_" .. ply:EntIndex())
+            hook.Remove("EntityTakeDamage", invulHookName)
+            timer.Remove(loopTimerName)
 
             -- 冷却结束提示
             timer.Simple(SKILL_COOLDOWN, function()
@@ -346,6 +355,7 @@ function SWEP:Reload()
             return
         end
 
+        local inflictor = IsValid(self) and self or ply
         local entities = ents.FindInSphere(ply:GetPos(), 300)
         for _, ent in ipairs(entities) do
             if ent ~= ply and IsValid(ent) then
@@ -356,8 +366,8 @@ function SWEP:Reload()
                             local dmg = DamageInfo()
                             dmg:SetDamage(2)
                             dmg:SetAttacker(ply)
-                            dmg:SetInflictor(self)
-                            dmg:SetDamageForce(Vector(0, 0, 0))
+                            dmg:SetInflictor(inflictor)
+                            dmg:SetDamageForce(vector_origin)
                             ent:TakeDamageInfo(dmg)
                             totalDamageSurvivors[ent] = totalDamageSurvivors[ent] + 2
                         end
@@ -367,8 +377,8 @@ function SWEP:Reload()
                             local dmg = DamageInfo()
                             dmg:SetDamage(2)
                             dmg:SetAttacker(ply)
-                            dmg:SetInflictor(self)
-                            dmg:SetDamageForce(Vector(0, 0, 0))
+                            dmg:SetInflictor(inflictor)
+                            dmg:SetDamageForce(vector_origin)
                             ent:TakeDamageInfo(dmg)
                             totalDamageEntities[ent] = totalDamageEntities[ent] + 2
                         end
@@ -379,8 +389,8 @@ function SWEP:Reload()
                         local dmg = DamageInfo()
                         dmg:SetDamage(2)
                         dmg:SetAttacker(ply)
-                        dmg:SetInflictor(self)
-                        dmg:SetDamageForce(Vector(0, 0, 0))
+                        dmg:SetInflictor(inflictor)
+                        dmg:SetDamageForce(vector_origin)
                         ent:TakeDamageInfo(dmg)
                         totalDamageEntities[ent] = totalDamageEntities[ent] + 2
                     end

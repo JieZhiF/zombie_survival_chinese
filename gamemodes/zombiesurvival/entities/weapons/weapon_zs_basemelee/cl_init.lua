@@ -223,20 +223,28 @@ function SWEP:DrawMeleeHud()
 	-- =======================================================
 	local ratiopri = math.max(self:GetNextPrimaryFire() - CurTime(), 0) / (self.Primary.Delay + (self.MeleeDelay or 0)) * 1.6
 	local cooldownHeightPri = height * ratiopri
-	local iconAttack = self.PrimaryIcon or Material("materials/stab.png")
+	if not self._DefaultPrimaryIcon then
+		self._DefaultPrimaryIcon = Material("materials/stab.png")
+	end
+	local iconAttack = self.PrimaryIcon or self._DefaultPrimaryIcon
 
 	surface.SetDrawColor(90, 0, 0, 150)
 	surface.DrawRect(current_x, y, width, height)
 	surface.SetDrawColor(255, 255, 255, 90)
 	surface.DrawRect(current_x, y + (height - cooldownHeightPri), width, cooldownHeightPri)
 	if ratiopri == 0 then
-		DrawThickOutline(current_x, y, width, height, 3, Color(255, 100, 100, glowAlpha))
+		local priGlow = self._PriGlowCol or Color(255, 100, 100, 255)
+		self._PriGlowCol = priGlow
+		priGlow.a = glowAlpha
+		DrawThickOutline(current_x, y, width, height, 3, priGlow)
 	end
 	surface.SetMaterial(iconAttack)
 	surface.SetDrawColor(255, 100, 100, 255)
 	surface.DrawTexturedRect(current_x + (width - 50) / 2, y + (height - 50) / 2, 50, 50)
 	local lmb_text = self.PrimaryTextKey or "meleehud_lmb"
-	draw.SimpleText(translate.Get(lmb_text), font, current_x + width / 2, y + height + 10, Color(255, 170, 170), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+	local priTextCol = self._PriTextCol or Color(255, 170, 170)
+	self._PriTextCol = priTextCol
+	draw.SimpleText(translate.Get(lmb_text), font, current_x + width / 2, y + height + 10, priTextCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 
 	current_x = current_x + width + spacing
 
@@ -245,20 +253,28 @@ function SWEP:DrawMeleeHud()
 	-- =======================================================
 	local ratioblock = math.max(self.NextBlock - CurTime(), 0) / (self.Primary.Delay + (self.MeleeDelay or 0) + (self.SwingTime or 0))
 	local cooldownHeightBlock = height * ratioblock
-	local iconBlock = self.BlockIcon or Material("materials/zombiesurvival/defense.png")
+	if not self._DefaultBlockIcon then
+		self._DefaultBlockIcon = Material("materials/zombiesurvival/defense.png")
+	end
+	local iconBlock = self.BlockIcon or self._DefaultBlockIcon
 
 	surface.SetDrawColor(0, 90, 0, 150)
 	surface.DrawRect(current_x, y, width, height)
 	surface.SetDrawColor(255, 255, 255, 90)
 	surface.DrawRect(current_x, y + (height - cooldownHeightBlock), width, cooldownHeightBlock)
 	if ratioblock == 0 then
-		DrawThickOutline(current_x, y, width, height, 3, Color(100, 255, 100, glowAlpha))
+		local blkGlow = self._BlkGlowCol or Color(100, 255, 100, 255)
+		self._BlkGlowCol = blkGlow
+		blkGlow.a = glowAlpha
+		DrawThickOutline(current_x, y, width, height, 3, blkGlow)
 	end
 	surface.SetMaterial(iconBlock)
 	surface.SetDrawColor(100, 255, 100, 255)
 	surface.DrawTexturedRect(current_x + (width - 50) / 2, y + (height - 50) / 2, 50, 50)
 	local reload_text = self.BlockTextKey or "meleehud_Reload"
-	draw.SimpleText(translate.Get(reload_text), font, current_x + width / 2, y + height + 10, Color(100, 255, 100), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+	local blkTextCol = self._BlkTextCol or Color(100, 255, 100)
+	self._BlkTextCol = blkTextCol
+	draw.SimpleText(translate.Get(reload_text), font, current_x + width / 2, y + height + 10, blkTextCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 
 	current_x = current_x + width + spacing
 

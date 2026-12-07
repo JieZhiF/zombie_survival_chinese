@@ -1333,8 +1333,13 @@ function PANEL:Paint(w, h)
 			if skillid <= -2 then
 				local properties = skillProperties[skillid]
 				if properties then
-					-- 2. 设置材质，并把配置中的颜色存入 nodeColor 变量
-					render.SetMaterial(Material("materials/skillweb/" .. properties.icon))
+					-- 2. 缓存根节点图标材质，避免每帧重复查找 Material()
+					local propMat = properties._mat
+					if not propMat then
+						propMat = Material("materials/skillweb/" .. properties.icon)
+						properties._mat = propMat
+					end
+					render.SetMaterial(propMat)
 					if properties.color then
 						nodeColor = properties.color
 					end

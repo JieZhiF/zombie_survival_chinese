@@ -105,9 +105,38 @@ local function ArcLerpAngle(a, target, mode)
 		a * target.y + (mode and ARC_ANG_ENTER_Y or ARC_ANG_EXIT_Y) * arc,
 		a * target.r + (mode and ARC_ANG_ENTER_R or ARC_ANG_EXIT_R) * arc)
 end
+local SUBTLE_UPP_CHOICES = { 0.1, 0.125, 0.15, 0.175, 0.2 }
+local SUBTLE_DIR_CHOICES = { -1.35, -1.25, -1.125, -1, -0.75, -0.75, 0.75, 0.75, 1, 1.125, 1.25, 1.35 }
+local VIS_RECOIL_IDLE_EPS_SQR = 1e-6
+
+local function vecActive(v)
+    return isvector(v) and v:LengthSqr() > VIS_RECOIL_IDLE_EPS_SQR
+end
+
+local function angActive(a)
+    return isangle(a) and (a.p * a.p + a.y * a.y + a.r * a.r) > VIS_RECOIL_IDLE_EPS_SQR
+end
+
 function SWEP:ThinkVisualRecoil()
+    -- 多 pass 渲染防同帧重复积分
+    local fn = FrameNumber()
+    if self._LastVisRecoilFrame == fn then return end
+    self._LastVisRecoilFrame = fn
+
     local ft = RealFrameTime()
     if ft == 0 or ft > 0.1 then return end
+
+    local subtleActive = self.SubtleVisualRecoil ~= false and (CurTime() - (self.last_shot_time or 0)) < 0.75
+    -- 静止态早退：所有弹簧状态均已归零且不在开火微抖窗口内时，跳过整套 Verlet 积分（省 40+ Vector/Angle 分配）
+    if not subtleActive
+        and not vecActive(self.VisRecoilPos) and not vecActive(self.VisRecoilVel) and not vecActive(self.VisRecoilAcc)
+        and not angActive(self.VisRecoilAng) and not angActive(self.VisRecoilAngVel) and not angActive(self.VisRecoilAngAcc)
+        and not vecActive(self.SubVisRecoilPos) and not vecActive(self.SubVisRecoilVel) and not vecActive(self.SubVisRecoilAcc)
+        and not vecActive(self.SubVisRecoilAng) and not vecActive(self.SubVisRecoilAngVel) and not vecActive(self.SubVisRecoilAngAcc) then
+        if isvector(self.VisRecoilPos) then self.VisRecoilPos:Zero() end
+        if isangle(self.VisRecoilAng) then self.VisRecoilAng:Zero() end
+        return
+    end
 
     -- [ARC9 移植 · ThinkVisualRecoil]
     -- 时间步限制在 5~20ms：大帧不按原步长积分，防止低帧率弹簧发散
@@ -165,7 +194,7 @@ function SWEP:ThinkVisualRecoil()
     local vav2 = GuardField(self, "SubVisRecoilAngVel", isvector, Vector)
     local vac2 = GuardField(self, "SubVisRecoilAngAcc", isvector, Vector)
 
-    if self.SubtleVisualRecoil ~= false and (CurTime() - (self.last_shot_time or 0)) < 0.75 then
+    if subtleActive then
         local k2 = 150 * (self.SubtleVisualRecoilSpeed or 1)
         local m2 = 0.3
         local d2 = 2.8
@@ -256,8 +285,8 @@ function SWEP:DoSubtleVisualRecoil()
 
     self.SubVisRecoilPos = (self.SubVisRecoilPos or Vector(0, 0, 0)) + Vector(math.Rand(-0.05, 0.03), -1.0, math.Rand(-0.06, 0.03)) * mult
 
-    local upp = ({0.1, 0.125, 0.15, 0.175, 0.2})[math.random(5)]
-    local dirs = ({-1.35, -1.25, -1.125, -1, -0.75, -0.75, 0.75, 0.75, 1, 1.125, 1.25, 1.35})[math.random(12)]
+    local upp = SUBTLE_UPP_CHOICES[math.random(5)]
+    local dirs = SUBTLE_DIR_CHOICES[math.random(12)]
 
     self.SubVisRecoilAng = (self.SubVisRecoilAng or Vector(0, 0, 0))
         + Vector(upp, 0, (self.SubtleVisualRecoilDirection or 0) * funnynumber + dirs) * mult
@@ -408,8 +437,9 @@ function SWEP:CalcViewModelView(vm, oldpos, oldang, pos, ang)
     -- 6. [核心] 应用视觉后坐力 (Visual Recoil)
     --    幅度即作者所写：开镜/腰射两套参数组在 sh_recoil 注入时已交叉插值，此处不再二次缩放
     -- ===========================================================
-    if self.UseVisualRecoil and self.VisRecoilPos and self.VisRecoilAng then
-        local center = self.VisualRecoilCenter or Vector(0, 0, 0)
+    if self.UseVisualRecoil and self.VisRecoilPos and self.VisRecoilAng
+        and (vecActive(self.VisRecoilPos) or angActive(self.VisRecoilAng)) then
+        local center = self.VisualRecoilCenter or vector_origin
         local vrPos = self.VisRecoilPos
         -- [ARC9 VisualRecoilEmergency] 总幅度倍率；默认 1（注入值已按 ZS 量纲调校）
         local emg = self.VisualRecoilEmergency or 1

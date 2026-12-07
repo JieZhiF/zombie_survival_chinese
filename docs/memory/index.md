@@ -6,6 +6,9 @@
 
 | 日期 | 主题 | 类别 |
 | --- | --- | --- |
+| 2026-12-07 | [部署物与电视 `SetupPlayerVisibility(pl)` 按观看者/操控态隔离契约](2026-12-07.md#deployable-pvs-isolation) | 重大改动 |
+| 2026-12-07 | [多 Bot 定时器严禁用 `SteamID64()` 命名，且异步回调须预缓存 `EntIndex()`](2026-12-07.md#bot-timer-id-and-entindex-cache) | AI 易错 |
+| 2026-12-07 | [多监听者 `net.Receive` 必须转发到共享 `hook.Run`](2026-12-07.md#shared-net-receive-hook) | AI 易错 |
 | 2026-12-07 | [DEbot 绕墙能力一致、卡门后路障优先与低矮台阶起跳契约](2026-12-07.md#debot-door-barricade-and-wall-routing) | 复杂问题的解法 |
 | 2026-12-07 | [掉落物 `prop_weapon` / `prop_invitem` 隐藏底模前须校验骨骼与子模型创建](2026-12-07.md#dropped-item-sck-bone-guard) | 复杂问题的解法 |
 | 2026-12-07 | [VGUI 毛玻璃 RT 必须在 `PreDrawHUD` 下采样，严禁放 `PostRender`](2026-12-07.md#pinv-blur-predrawhud) | AI 易错 |

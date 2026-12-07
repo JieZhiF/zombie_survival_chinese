@@ -181,6 +181,31 @@ function SLOT:PerformLayout()
 	self.GiveRect = { x = w * 0.5 + 2 * scale, y = by, w = btn, h = btn }
 end
 
+local matAmmoIconCache = {}
+local matAmmoDrop = Material("icon16/box.png")
+local matAmmoGive = Material("icon16/user_go.png")
+
+local function GetCachedAmmoMaterial(path)
+	if not path then return nil end
+	local mat = matAmmoIconCache[path]
+	if mat == nil then
+		mat = Material(path)
+		matAmmoIconCache[path] = mat or false
+	end
+	return mat or nil
+end
+
+local function DrawAmmoActionButton(r, mat, hmx, hmy)
+	if not r then return end
+	local hot = InRect(hmx, hmy, r)
+	draw.RoundedBox(2, r.x, r.y, r.w, r.h, hot and colBtnBGHover or colBtnBG)
+	if mat and not mat:IsError() then
+		surface.SetMaterial(mat)
+		surface.SetDrawColor(colBtnArrow.r, colBtnArrow.g, colBtnArrow.b, colBtnArrow.a)
+		surface.DrawTexturedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2)
+	end
+end
+
 function SLOT:Paint()
 	local scale = BetterScreenScale()
 	local w = self:GetWide()
@@ -216,7 +241,7 @@ function SLOT:Paint()
 	if iconname then
 		local ki = killicon.Get(iconname)
 		if ki and ki[1] then
-			local mat = Material(ki[1])
+			local mat = GetCachedAmmoMaterial(ki[1])
 			if mat and not mat:IsError() then
 				local mw, mh = mat:Width(), mat:Height()
 				if mw > 0 and mh > 0 then
@@ -261,22 +286,11 @@ function SLOT:Paint()
 		draw.SimpleText(text, FONT_COUNT, cx, cy, colEmptyDigit, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 	end
 
-	-- 数量 > 0：绘制两枚绿色调小按钮（原版 icon16 图标：box = 丢弃 / user_go = 给予）
+	-- 数量 > 0：绘制两枚绿色调小按钮（缓存材质 + 零表分配）
 	if hasammo then
 		local hmx, hmy = self:CursorPos()
-		for _, info in ipairs({ { self.DropRect, "icon16/box.png" }, { self.GiveRect, "icon16/user_go.png" } }) do
-			local r, matname = info[1], info[2]
-			if r then
-				local hot = InRect(hmx, hmy, r)
-				draw.RoundedBox(2, r.x, r.y, r.w, r.h, hot and colBtnBGHover or colBtnBG)
-				local mat = Material(matname)
-				if mat and not mat:IsError() then
-					surface.SetMaterial(mat)
-					surface.SetDrawColor(colBtnArrow.r, colBtnArrow.g, colBtnArrow.b, colBtnArrow.a)
-					surface.DrawTexturedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2)
-				end
-			end
-		end
+		DrawAmmoActionButton(self.DropRect, matAmmoDrop, hmx, hmy)
+		DrawAmmoActionButton(self.GiveRect, matAmmoGive, hmx, hmy)
 	end
 end
 
@@ -345,8 +359,13 @@ function PANEL:PerformLayout()
 	end
 end
 
--- 每 0.5s 轮询本地玩家各类弹药持有量
+-- 仅在可见期间每 0.5s 轮询本地玩家各类弹药持有量（隐藏时暂停）
 function PANEL:Think()
+	local parent = self:GetParent()
+	if not self:IsVisible() or (IsValid(parent) and not parent:IsVisible()) then
+		self.NextRefresh = 0
+		return
+	end
 	if RealTime() >= self.NextRefresh then
 		self.NextRefresh = RealTime() + self.RefreshTime
 		if IsValid(MySelf) then

@@ -135,30 +135,91 @@ return function(lib)
 	ensureNetworkString(lib.NetMsg.NAVMESH_DEBUG_OVERLAY)
 	ensureNetworkString(lib.NetMsg.NAVMESH_VALIDATE)
 
+	local navUploadSeq = 0
+
+	local function filterValidRecipients(list)
+		local out = {}
+		for i = 1, #list do
+			local p = list[i]
+			if IsValid(p) then
+				out[#out + 1] = p
+			end
+		end
+		return out
+	end
+
 	function lib.UploadMapNavMesh(plOrPls, navMesh)
+		local recipients
+		if istable(plOrPls) then
+			recipients = filterValidRecipients(plOrPls)
+			if #recipients == 0 then return end
+		elseif IsValid(plOrPls) then
+			recipients = { plOrPls }
+		else
+			return
+		end
+
 		navMesh = navMesh or lib.GetDraftMapNavMesh()
 		local serialized = navMesh and navMesh:Serialize() or ""
 		local rawData = (serialized ~= "" and util.Compress(serialized)) or ""
 		local dataLen = #rawData
-		local maxChunkSize = 2 ^ 16 - 10 -- Leave 10 bytes for framing.
+		-- 留足 16KB 帧头余量（远离 64KB 单包上限），多片时分帧下发防可靠缓冲溢出断线
+		local maxChunkSize = 48 * 1024
 
+		local chunks = {}
 		for i = 1, dataLen, maxChunkSize do
 			local dataLeft = dataLen + 1 - i
 			local chunkSize = math.min(maxChunkSize, dataLeft)
-			local subDataComp = string.sub(rawData, i, i + chunkSize - 1)
-
-			net.Start(lib.NetMsg.NAVMESH, false)
-			net.WriteBool(false)
-			net.WriteUInt(chunkSize, 16)
-			net.WriteData(subDataComp, chunkSize)
-			net.Send(plOrPls)
+			chunks[#chunks + 1] = string.sub(rawData, i, i + chunkSize - 1)
 		end
 
-		-- Finish the transfer.
-		net.Start(lib.NetMsg.NAVMESH, false)
-		net.WriteBool(true)
-		net.WriteUInt(0, 16)
-		net.Send(plOrPls)
+		local function sendFinish(targets)
+			net.Start(lib.NetMsg.NAVMESH, false)
+			net.WriteBool(true)
+			net.WriteUInt(0, 16)
+			net.Send(targets)
+		end
+
+		-- 单片或无 timer 环境直接同步发送
+		if #chunks <= 1 or not (timer and timer.Create) then
+			for idx = 1, #chunks do
+				local subDataComp = chunks[idx]
+				net.Start(lib.NetMsg.NAVMESH, false)
+				net.WriteBool(false)
+				net.WriteUInt(#subDataComp, 16)
+				net.WriteData(subDataComp, #subDataComp)
+				net.Send(recipients)
+			end
+			sendFinish(recipients)
+			return
+		end
+
+		navUploadSeq = navUploadSeq + 1
+		local timerId = "D3bot_UploadNavMesh_" .. tostring(navUploadSeq)
+		local nextIdx = 1
+
+		local function sendNextChunk()
+			local alive = filterValidRecipients(recipients)
+			if #alive == 0 then
+				timer.Remove(timerId)
+				return
+			end
+			if nextIdx <= #chunks then
+				local subDataComp = chunks[nextIdx]
+				nextIdx = nextIdx + 1
+				net.Start(lib.NetMsg.NAVMESH, false)
+				net.WriteBool(false)
+				net.WriteUInt(#subDataComp, 16)
+				net.WriteData(subDataComp, #subDataComp)
+				net.Send(alive)
+			else
+				sendFinish(alive)
+				timer.Remove(timerId)
+			end
+		end
+
+		sendNextChunk()
+		timer.Create(timerId, 0.05, #chunks + 1, sendNextChunk)
 	end
 
 	local function serializeSingleItem(item)

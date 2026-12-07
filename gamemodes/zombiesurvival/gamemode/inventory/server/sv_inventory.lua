@@ -57,8 +57,14 @@ end
 
 -- 接收客户端发送的合成请求网络消息
 net.Receive(NET_MSG.TRYCRAFT, function(len, pl)
-	local component = net:ReadString()
-	local weapon = net:ReadString()
+	if not IsValid(pl) or not pl:IsValidLivingHuman() or GAMEMODE.ZombieEscape then return end
+
+	local now = CurTime()
+	if (pl._NextTryCraft or 0) > now then return end
+	pl._NextTryCraft = now + 0.25
+
+	local component = net.ReadString()
+	local weapon = net.ReadString()
 
 	pl:TryAssembleItem(component, weapon)
 end)
@@ -67,6 +73,9 @@ end)
 
 -- 核心合成逻辑：验证组件和基础武器，执行合成操作
 function meta:TryAssembleItem(component, heldclass)
+	if not self:IsValidLivingHuman() or GAMEMODE.ZombieEscape then return end
+	if not isstring(component) or not isstring(heldclass) then return end
+
 	local heldwep, desiassembly = self:GetWeapon(heldclass)
 	-- 检查持有的武器是否属于库存物品类型
 	local heldwepiitype = GAMEMODE:GetInventoryItemType(heldclass) ~= -1
@@ -81,6 +90,12 @@ function meta:TryAssembleItem(component, heldclass)
 	else
 		-- 否则检查是否持有效武器
 		if not heldwep or not heldwep:IsValid() then
+			self:CenterNotify(COLOR_RED, "You don't have the weapon to craft this with.")
+			self:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+			return
+		end
+		-- AmmoIfHas 武器必须仍有弹药才允许作为合成材料
+		if heldwep.AmmoIfHas and self:GetAmmoCount(heldwep.Primary.Ammo) <= 0 and heldwep:Clip1() <= 0 then
 			self:CenterNotify(COLOR_RED, "You don't have the weapon to craft this with.")
 			self:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
 			return
@@ -110,6 +125,7 @@ function meta:TryAssembleItem(component, heldclass)
 	else
 		-- 否则是武器类结果，给予玩家武器
 		desitable = weapons.Get(desiassembly)
+		if not desitable then return end
 		-- 检查是否已拥有（对于AmmoIfHas类型武器）
 		if (not desitable.AmmoIfHas and self:HasWeapon(desiassembly)) or not self:TakeInventoryItem(component) then return end
 
@@ -163,15 +179,24 @@ end
 
 -- ========== 丢弃所有库存物品 ==========
 
--- 循环遍历玩家所有库存物品，逐个创建物理实体丢弃
+-- 循环遍历玩家所有库存物品，批量生成物理实体后统一清空（避免逐件触发 ApplyTrinkets 与网络发包）
 function meta:DropAllInventoryItems()
+	if GAMEMODE.ZombieEscape then return end
+	local items = self:GetInventoryItems()
+	if not items or not next(items) then return end
+
 	local vPos = self:GetPos()
 	local vVel = self:GetVelocity()
 	local zmax = self:OBBMaxs().z * 0.75
-	for invitem, count in pairs(self:GetInventoryItems()) do
+	local now = CurTime()
+
+	for invitem, count in pairs(items) do
 		for i = 1, count do
-			local ent = self:DropInventoryItemByType(invitem)
+			local ent = ents.Create("prop_invitem")
 			if ent and ent:IsValid() then
+				ent:SetInventoryItemType(invitem)
+				ent:Spawn()
+				ent.DroppedTime = now
 				ent:SetPos(vPos + Vector(math.Rand(-16, 16), math.Rand(-16, 16), math.Rand(2, zmax)))
 				ent:SetAngles(VectorRand():Angle())
 				local phys = ent:GetPhysicsObject()
@@ -182,6 +207,9 @@ function meta:DropAllInventoryItems()
 			end
 		end
 	end
+
+	self:WipePlayerInventory()
+	self:UpdateAltSelectedWeapon()
 end
 
 -- ========== 给予其他玩家库存物品 ==========

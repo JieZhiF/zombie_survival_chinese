@@ -24,6 +24,18 @@ local function CollideCallbackSmall(particle, hitpos, hitnormal)
     end
 end
 
+local BLOOD_GRAVITY = Vector(0, 0, -600)
+local sharedSmallEmitter = nil
+
+local function getSharedSmallEmitter(pos)
+    if not IsValid(sharedSmallEmitter) then
+        sharedSmallEmitter = ParticleEmitter(pos)
+    else
+        sharedSmallEmitter:SetPos(pos)
+    end
+    return sharedSmallEmitter
+end
+
 -- ==== CollideCallback - 主血滴碰撞回调：停止粒子、留血迹并二次溅射小血滴 ====
 local function CollideCallback(oldparticle, hitpos, hitnormal)
     -- 已停止的粒子直接忽略，避免重复处理
@@ -37,8 +49,8 @@ local function CollideCallback(oldparticle, hitpos, hitnormal)
     if math.random(3) == 3 then
         sound.Play("physics/flesh/flesh_squishy_impact_hard"..math.random(4)..".wav", hitpos, 50, math.Rand(95, 105))
     end
-    -- 在碰撞面留下血迹贴图
-    util.Decal("Blood", pos, hitpos - hitnormal, ents.GetAll())
+    -- 在碰撞面留下血迹贴图（严禁传 ents.GetAll() 造成每滴血全图实体表拷贝）
+    util.Decal("Blood", pos, hitpos - hitnormal)
 
     -- 二次溅射数量随机（-4 ~ 4），非正数则不产生小血滴
     local num = math.random(-4, 4)
@@ -47,26 +59,28 @@ local function CollideCallback(oldparticle, hitpos, hitnormal)
     -- 沿碰撞法线方向给每个小血滴一个基础弹开速度
     local nhitnormal = hitnormal * 90
 
-    local emitter = ParticleEmitter(pos)
+    local emitter = getSharedSmallEmitter(pos)
+    if not IsValid(emitter) then return end
     for i=1, num do
         -- 小血滴：平面血渍贴图，重力下落、碰撞后由 CollideCallbackSmall 收尾
         local particle = emitter:Add("decals/blood"..math.random(8), pos)
-        particle:SetLighting(true)
-        particle:SetVelocity(VectorRand():GetNormalized() * math.Rand(75, 150) + nhitnormal)
-        particle:SetDieTime(3)
-        particle:SetStartAlpha(255)
-        particle:SetEndAlpha(255)
-        particle:SetStartSize(math.Rand(1.5, 2.5))
-        particle:SetEndSize(1.5)
-        particle:SetRoll(math.Rand(-25, 25))
-        particle:SetRollDelta(math.Rand(-25, 25))
-        particle:SetAirResistance(5)
-        particle:SetGravity(Vector(0, 0, -600))
-        particle:SetCollide(true)
-        particle:SetColor(255, 0, 0)
-        particle:SetCollideCallback(CollideCallbackSmall)
+        if particle then
+            particle:SetLighting(true)
+            particle:SetVelocity(VectorRand():GetNormalized() * math.Rand(75, 150) + nhitnormal)
+            particle:SetDieTime(3)
+            particle:SetStartAlpha(255)
+            particle:SetEndAlpha(255)
+            particle:SetStartSize(math.Rand(1.5, 2.5))
+            particle:SetEndSize(1.5)
+            particle:SetRoll(math.Rand(-25, 25))
+            particle:SetRollDelta(math.Rand(-25, 25))
+            particle:SetAirResistance(5)
+            particle:SetGravity(BLOOD_GRAVITY)
+            particle:SetCollide(true)
+            particle:SetColor(255, 0, 0)
+            particle:SetCollideCallback(CollideCallbackSmall)
+        end
     end
-    emitter:Finish()
 end
 
 -- ==== Init - 特效初始化：按命中数据喷射主血滴 ====

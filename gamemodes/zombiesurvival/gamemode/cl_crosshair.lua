@@ -51,42 +51,76 @@ local function Num(name, default)
 end
 
 -- ============================================================================
--- 设置快照：一次绘制只取一次，像素值在这里统一取整
+-- 设置快照：缓存复用，仅在 ConVar 变化或分辨率改变时重算（零每帧分配与 C++ 查询）
 -- ============================================================================
+local XH_WATCHED_CVARS = {
+	"zs_xh_screenheight", "zs_xh_gap", "zs_xh_style", "zs_xh_length",
+	"zs_xh_thickness", "zs_xh_dot", "zs_xh_t", "zs_xh_outline",
+	"zs_xh_dynamic_spread_limit", "zs_xh_dynamic_splitdist",
+	"zs_xh_dynamic_splitalpha_innermod", "zs_xh_dynamic_splitalpha_outermod",
+	"zs_xh_dynamic_maxdist_splitratio",
+	"zs_xh_color_r", "zs_xh_color_g", "zs_xh_color_b", "zs_xh_color_a",
+	"zs_xh_outline_r", "zs_xh_outline_g", "zs_xh_outline_b", "zs_xh_outline_a",
+}
+local QUAD_SIGNS = { -1, 1 }
+local splitInnerCol = Color(255, 255, 255, 255)
+local splitOuterCol = Color(255, 255, 255, 255)
+local drawCol = Color(255, 255, 255, 255)
+local drawOCol = Color(0, 0, 0, 255)
+
+local settingsDirty = true
+local settingsLastScrH = -1
+local cachedSettings = {
+	col = Color(0, 255, 0, 255),
+	ocol = Color(0, 0, 0, 255),
+}
+
+local function MarkSettingsDirty()
+	settingsDirty = true
+end
+
+for i = 1, #XH_WATCHED_CVARS do
+	cvars.AddChangeCallback(XH_WATCHED_CVARS[i], MarkSettingsDirty, "ZSCrosshair_SettingsCache")
+end
+
 function XH.GetSettings()
+	local scrH = ScrH()
+	if not settingsDirty and scrH == settingsLastScrH then
+		return cachedSettings
+	end
+	settingsDirty = false
+	settingsLastScrH = scrH
+
 	-- 分辨率无关：所有像素值以 zs_xh_screen_height（默认 1080）为基准
 	local refheight = math.max(240, Num("zs_xh_screenheight", Def("screenheight", 1080)))
-	local scale = ScrH() / refheight
+	local scale = scrH / refheight
 
 	-- CS2：gap 0 和 1 都表示贴住中心，之后每加 1 才多一个像素
 	local gap = math.max(0, Num("zs_xh_gap", Def("gap", 4)) - 1)
 
-	local s = {
-		style = math.Clamp(math.Round(Num("zs_xh_style", Def("style", 4))), 0, 9),
-		length = math.max(0, math.Round(Num("zs_xh_length", Def("length", 8)) * scale)),
-		gap = math.max(0, math.Round(gap * scale)),
-		thickness = math.max(1, math.Round(Num("zs_xh_thickness", Def("thickness", 2)) * scale)),
-		dot = Num("zs_xh_dot", Def("dot", 0)) ~= 0,
-		tstyle = Num("zs_xh_t", Def("t", 0)) ~= 0,
-		outline = math.Clamp(math.Round(Num("zs_xh_outline", Def("outline", 1))), 0, 2),
-		spreadlimit = math.max(0, Num("zs_xh_dynamic_spread_limit", Def("dynamic_spread_limit", 255))),
-		splitdist = math.max(0, Num("zs_xh_dynamic_splitdist", Def("dynamic_splitdist", 3)) * scale),
-		inneralpha = math.Clamp(Num("zs_xh_dynamic_splitalpha_innermod", Def("dynamic_splitalpha_innermod", 0)), 0, 1),
-		outeralpha = math.Clamp(Num("zs_xh_dynamic_splitalpha_outermod", Def("dynamic_splitalpha_outermod", 1)), 0, 1),
-		splitratio = math.Clamp(Num("zs_xh_dynamic_maxdist_splitratio", Def("dynamic_maxdist_splitratio", 1)), 0, 1),
-		col = Color(
-			math.Clamp(math.Round(Num("zs_xh_color_r", 0)), 0, 255),
-			math.Clamp(math.Round(Num("zs_xh_color_g", 255)), 0, 255),
-			math.Clamp(math.Round(Num("zs_xh_color_b", 0)), 0, 255),
-			math.Clamp(math.Round(Num("zs_xh_color_a", 255)), 0, 255)
-		),
-		ocol = Color(
-			math.Clamp(math.Round(Num("zs_xh_outline_r", 0)), 0, 255),
-			math.Clamp(math.Round(Num("zs_xh_outline_g", 0)), 0, 255),
-			math.Clamp(math.Round(Num("zs_xh_outline_b", 0)), 0, 255),
-			math.Clamp(math.Round(Num("zs_xh_outline_a", 255)), 0, 255)
-		),
-	}
+	local s = cachedSettings
+	s.style = math.Clamp(math.Round(Num("zs_xh_style", Def("style", 4))), 0, 9)
+	s.length = math.max(0, math.Round(Num("zs_xh_length", Def("length", 8)) * scale))
+	s.gap = math.max(0, math.Round(gap * scale))
+	s.thickness = math.max(1, math.Round(Num("zs_xh_thickness", Def("thickness", 2)) * scale))
+	s.dot = Num("zs_xh_dot", Def("dot", 0)) ~= 0
+	s.tstyle = Num("zs_xh_t", Def("t", 0)) ~= 0
+	s.outline = math.Clamp(math.Round(Num("zs_xh_outline", Def("outline", 1))), 0, 2)
+	s.spreadlimit = math.max(0, Num("zs_xh_dynamic_spread_limit", Def("dynamic_spread_limit", 255)))
+	s.splitdist = math.max(0, Num("zs_xh_dynamic_splitdist", Def("dynamic_splitdist", 3)) * scale)
+	s.inneralpha = math.Clamp(Num("zs_xh_dynamic_splitalpha_innermod", Def("dynamic_splitalpha_innermod", 0)), 0, 1)
+	s.outeralpha = math.Clamp(Num("zs_xh_dynamic_splitalpha_outermod", Def("dynamic_splitalpha_outermod", 1)), 0, 1)
+	s.splitratio = math.Clamp(Num("zs_xh_dynamic_maxdist_splitratio", Def("dynamic_maxdist_splitratio", 1)), 0, 1)
+
+	s.col.r = math.Clamp(math.Round(Num("zs_xh_color_r", 0)), 0, 255)
+	s.col.g = math.Clamp(math.Round(Num("zs_xh_color_g", 255)), 0, 255)
+	s.col.b = math.Clamp(math.Round(Num("zs_xh_color_b", 0)), 0, 255)
+	s.col.a = math.Clamp(math.Round(Num("zs_xh_color_a", 255)), 0, 255)
+
+	s.ocol.r = math.Clamp(math.Round(Num("zs_xh_outline_r", 0)), 0, 255)
+	s.ocol.g = math.Clamp(math.Round(Num("zs_xh_outline_g", 0)), 0, 255)
+	s.ocol.b = math.Clamp(math.Round(Num("zs_xh_outline_b", 0)), 0, 255)
+	s.ocol.a = math.Clamp(math.Round(Num("zs_xh_outline_a", 255)), 0, 255)
 
 	return s
 end
@@ -181,8 +215,10 @@ local function DrawSplitCross(cx, cy, s, gap, extra, col, ocol)
 	local innerlen = math.min(L, sep)
 	local outerlen = L - innerlen
 
-	local inner = Color(col.r, col.g, col.b, col.a * s.inneralpha)
-	local outer = Color(col.r, col.g, col.b, col.a * s.outeralpha)
+	local inner = splitInnerCol
+	inner.r, inner.g, inner.b, inner.a = col.r, col.g, col.b, col.a * s.inneralpha
+	local outer = splitOuterCol
+	outer.r, outer.g, outer.b, outer.a = col.r, col.g, col.b, col.a * s.outeralpha
 
 	-- 内段：贴中心，透明度 inneralpha
 	if innerlen > 0 and s.inneralpha > 0 then
@@ -232,8 +268,10 @@ local function DrawQuadrant(cx, cy, s, gap, col, ocol)
 	local T = s.thickness
 	local half = math.floor(T * 0.5)
 
-	for _, sx in ipairs({ -1, 1 }) do
-		for _, sy in ipairs({ -1, 1 }) do
+	for i = 1, 2 do
+		local sx = QUAD_SIGNS[i]
+		for j = 1, 2 do
+			local sy = QUAD_SIGNS[j]
 			local ox = cx + sx * gap
 			local oy = cy + sy * gap
 			-- 横臂（从角落向外）
@@ -270,8 +308,10 @@ function XH.Draw(wep)
 	if amul <= 0.01 then return end
 
 	local s = XH.GetSettings()
-	local col = Color(s.col.r, s.col.g, s.col.b, s.col.a * amul)
-	local ocol = Color(s.ocol.r, s.ocol.g, s.ocol.b, s.ocol.a * amul)
+	local col = drawCol
+	col.r, col.g, col.b, col.a = s.col.r, s.col.g, s.col.b, s.col.a * amul
+	local ocol = drawOCol
+	ocol.r, ocol.g, ocol.b, ocol.a = s.ocol.r, s.ocol.g, s.ocol.b, s.ocol.a * amul
 
 	local cx, cy = math.floor(ScrW() * 0.5), math.floor(ScrH() * 0.5)
 
@@ -324,8 +364,10 @@ function XH.DrawDot(wep)
 	if amul <= 0.01 then return end
 
 	local s = XH.GetSettings()
-	local col = Color(s.col.r, s.col.g, s.col.b, s.col.a * amul)
-	local ocol = Color(s.ocol.r, s.ocol.g, s.ocol.b, s.ocol.a * amul)
+	local col = drawCol
+	col.r, col.g, col.b, col.a = s.col.r, s.col.g, s.col.b, s.col.a * amul
+	local ocol = drawOCol
+	ocol.r, ocol.g, ocol.b, ocol.a = s.ocol.r, s.ocol.g, s.ocol.b, s.ocol.a * amul
 
 	local cx, cy = math.floor(ScrW() * 0.5), math.floor(ScrH() * 0.5)
 	XH.DrawDotAt(cx, cy, s.thickness, col, ocol, s.outline)

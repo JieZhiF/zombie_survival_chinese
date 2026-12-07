@@ -3684,7 +3684,10 @@ end
 
 -- 向攻击者显示浮动伤害数字
 function GM:DamageFloater(attacker, victim, dmgpos, dmg, definiteply)
-	if attacker == victim then return end
+	if not IsValid(attacker) or not attacker:IsPlayer() or attacker:IsBot() or attacker == victim then
+		INFDAMAGEFLOATER = nil
+		return
+	end
 	if dmgpos == vector_origin then dmgpos = victim:NearestPoint(attacker:EyePos()) end
 
 	net.Start((definiteply or victim:IsPlayer()) and NET_MSG.DMG or NET_MSG.DMG_PROP)
@@ -4597,7 +4600,7 @@ function GM:DoPlayerDeath(pl, attacker, dmginfo)
 			end
 		end
 
-		if not revive and (pl.LifeBarricadeDamage ~= 0 or pl.LifeHumanDamage ~= 0 or pl.LifeBrainsEaten ~= 0) then
+		if not revive and not pl:IsBot() and (pl.LifeBarricadeDamage ~= 0 or pl.LifeHumanDamage ~= 0 or pl.LifeBrainsEaten ~= 0) then
 			timer.Simple(0, function() if pl:IsValid() then pl:SendLifeStats() end end)
 		end
 
@@ -5406,17 +5409,17 @@ end)
 	功能: 客户端请求旁观巢穴或作为Gore Child从巢穴重生
 --]]
 net.Receive(NET_MSG.NESTSPEC, function(len, sender)
-	if not sender:IsValidZombie() then return end
+	if not IsValid(sender) or not sender:IsValidZombie() then return end
 
-	local nest = net:ReadEntity()
-	if not nest:IsValid() then return end
+	local nest = net.ReadEntity()
+	if not IsValid(nest) then return end
+	if not (nest.MinionSpawn or nest.IsCreeperNest) then return end
 
 	local neveralive = sender:GetZombieClassTable().NeverAlive
 
 	-- 存活且非BOSS僵尸：选择巢穴后自杀，并在该巢穴重生
 	if sender:Alive() then
 		if sender:GetZombieClassTable().Boss then return end
-		if not (nest.MinionSpawn or nest.IsCreeperNest) then return end
 		if not GAMEMODE:GetWaveActive() then return end
 		if not (CurTime() < GAMEMODE:GetWaveEnd() - 4 or GAMEMODE:GetWaveEnd() < 0) then return end
 		if not gamemode.Call("CanPlayerSuicide", sender) then return end

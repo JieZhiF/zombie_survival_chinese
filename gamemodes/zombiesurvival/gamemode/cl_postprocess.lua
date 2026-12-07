@@ -227,15 +227,21 @@ function GM:_RenderScreenspaceEffects()
 				DrawColorModify(tColorModNightVision)
 			else
 				-- 人类默认视觉：根据生命值添加红色边缘效果，根据恐惧值调整亮度/对比度/饱和度
-				local curr = tColorModHuman["$pp_colour_addr"]
 				local health = MySelf:Health()
 				local maxhealth = MySelf:GetMaxHealth() / 3
 				-- 当生命值低于三分之一时，红色视效随生命值降低而增强
 				if health <= maxhealth then
 					redview = math_Approach(redview, 1 - health / maxhealth, FrameTime() * 0.2)
-				elseif 0 < curr then
+				elseif redview > 0 then
 					-- 生命值恢复后，红色视效逐渐减弱
 					redview = math_Approach(redview, 0, FrameTime() * 0.2)
+				end
+
+				-- 满血无恐惧的常规态为恒等矩阵，跳过全屏 DrawColorModify 拷贝与着色器
+				if redview <= 0.001 and fear <= 0.001 then
+					redview = 0
+					tColorModHuman["$pp_colour_addr"] = 0
+					return
 				end
 
 				-- 应用红色边缘效果（带心跳脉冲效果）

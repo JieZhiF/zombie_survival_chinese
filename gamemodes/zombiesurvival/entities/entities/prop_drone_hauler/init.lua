@@ -488,9 +488,9 @@ function ENT:Think()
 	return true
 end
 
--- ==== SetupPlayerVisibility - 让所有者视野强制加载无人机及其前方区域 ====
+-- ==== SetupPlayerVisibility - 仅在拥有者遥控期间强制加载无人机及其前方区域 ====
 function ENT:SetupPlayerVisibility(pl)
-	if pl ~= self:GetObjectOwner() then return end
+	if pl ~= self:GetObjectOwner() or not self:BeingControlled() then return end
 
 	AddOriginToPVS(self:GetPos())
 	AddOriginToPVS(self:GetPos() + pl:GetAimVector() * 1024)

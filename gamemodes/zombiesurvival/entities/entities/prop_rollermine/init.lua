@@ -412,9 +412,9 @@ function ENT:EmitHitSound()
 	self:EmitSound("npc/manhack/grind"..math.random(5)..".wav")
 end
 
--- ==== SetupPlayerVisibility - 可见性：将地雷位置加入拥有者的 PVS ====
+-- ==== SetupPlayerVisibility - 可见性：仅在遥控期间将地雷位置加入拥有者的 PVS ====
 function ENT:SetupPlayerVisibility(pl)
-	if pl ~= self:GetObjectOwner() then return end
+	if pl ~= self:GetObjectOwner() or not self:BeingControlled() then return end
 
 	AddOriginToPVS(self:GetPos())
 end

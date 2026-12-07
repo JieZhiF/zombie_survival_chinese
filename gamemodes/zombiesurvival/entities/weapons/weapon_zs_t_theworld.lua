@@ -37,51 +37,68 @@ function SWEP:PrimaryAttack()
         net.WriteEntity(owner)
         net.Broadcast()
 
-        for _, ply in ipairs(player.GetAll()) do
-            if ply ~= owner then
-                ply.FrozenByTheWorld = true
-                ply.TheWorldDamageBuffer = {}
-                ply:Freeze(true)
+        local instanceId = "TheWorldT_" .. owner:EntIndex() .. "_" .. math.floor(CurTime() * 1000)
+        local frozenTargets = {}
 
-                -- 发送屏幕变灰指令
-                net.Start(NET_MSG.THEWORLD_SCREENFX)
-                net.Send(ply)
+        for _, ply in ipairs(player.GetAll()) do
+            if IsValid(ply) and ply ~= owner then
+                ply.FrozenByTheWorldT = true
+                ply.TheWorldTDamageBuffer = {}
+                ply:Freeze(true)
+                frozenTargets[#frozenTargets + 1] = ply
+
+                if not ply:IsBot() then
+                    -- 发送屏幕变灰指令
+                    net.Start(NET_MSG.THEWORLD_SCREENFX)
+                    net.Send(ply)
+                end
             end
         end
 
-        -- 拦截伤害
-        hook.Add("EntityTakeDamage", "TheWorldDamageIntercept", function(target, dmginfo)
-            if target:IsPlayer() and target.FrozenByTheWorld then
-                table.insert(target.TheWorldDamageBuffer, dmginfo:GetDamage())
+        -- 拦截伤害：独立钩子名与独立缓存字段，避免与 weapon_zs_theworld_humans 冲突
+        hook.Add("EntityTakeDamage", instanceId, function(target, dmginfo)
+            if target:IsPlayer() and target.FrozenByTheWorldT then
+                target.TheWorldTDamageBuffer = target.TheWorldTDamageBuffer or {}
+                table.insert(target.TheWorldTDamageBuffer, dmginfo:GetDamage())
                 return true -- 阻止实际伤害
             end
         end)
 
         -- 解除冻结 & 伤害结算
         timer.Simple(STOP_DURATION, function()
-            for _, ply in ipairs(player.GetAll()) do
-                if ply.FrozenByTheWorld then
-                    ply:Freeze(false)
-                    ply.FrozenByTheWorld = nil
+            hook.Remove("EntityTakeDamage", instanceId)
 
-                    if ply.TheWorldDamageBuffer then
-                        for _, dmg in ipairs(ply.TheWorldDamageBuffer) do
-                            local dmginfo = DamageInfo()
-                            dmginfo:SetDamage(dmg)
-                            dmginfo:SetAttacker(owner)
-                            dmginfo:SetInflictor(self)
-                            ply:TakeDamageInfo(dmginfo)
+            local safeAttacker = IsValid(owner) and owner or game.GetWorld()
+            local safeInflictor = IsValid(self) and self or safeAttacker
+
+            for _, ply in ipairs(frozenTargets) do
+                if IsValid(ply) then
+                    if ply.FrozenByTheWorldT then
+                        ply.FrozenByTheWorldT = nil
+                        if not ply.FrozenByTheWorldHumans then
+                            ply:Freeze(false)
                         end
-                        ply.TheWorldDamageBuffer = nil
+
+                        local buf = ply.TheWorldTDamageBuffer
+                        ply.TheWorldTDamageBuffer = nil
+                        if buf then
+                            for _, dmg in ipairs(buf) do
+                                local dmginfo = DamageInfo()
+                                dmginfo:SetDamage(dmg)
+                                dmginfo:SetAttacker(safeAttacker)
+                                dmginfo:SetInflictor(safeInflictor)
+                                ply:TakeDamageInfo(dmginfo)
+                            end
+                        end
+                    end
+
+                    -- 通知客户端恢复屏幕颜色
+                    if not ply:IsBot() then
+                        net.Start(NET_MSG.THEWORLD_ENDFX)
+                        net.Send(ply)
                     end
                 end
-
-                -- 通知客户端恢复屏幕颜色
-                net.Start(NET_MSG.THEWORLD_ENDFX)
-                net.Send(ply)
             end
-
-            hook.Remove("EntityTakeDamage", "TheWorldDamageIntercept")
         end)
     end
 end
@@ -107,19 +124,21 @@ if CLIENT then
         grayEndTime = 0 -- 立即取消灰屏
     end)
 
+    local tTheWorldTGrayMod = {
+        ["$pp_colour_addr"] = 0,
+        ["$pp_colour_addg"] = 0,
+        ["$pp_colour_addb"] = 0,
+        ["$pp_colour_brightness"] = -0.1,
+        ["$pp_colour_contrast"] = 0.6,
+        ["$pp_colour_colour"] = 0,
+        ["$pp_colour_mulr"] = 0,
+        ["$pp_colour_mulg"] = 0,
+        ["$pp_colour_mulb"] = 0
+    }
+
     hook.Add("RenderScreenspaceEffects", "TheWorldGrayEffect", function()
         if CurTime() < grayEndTime then
-            DrawColorModify({
-                ["$pp_colour_addr"] = 0,
-                ["$pp_colour_addg"] = 0,
-                ["$pp_colour_addb"] = 0,
-                ["$pp_colour_brightness"] = -0.1,
-                ["$pp_colour_contrast"] = 0.6,
-                ["$pp_colour_colour"] = 0,
-                ["$pp_colour_mulr"] = 0,
-                ["$pp_colour_mulg"] = 0,
-                ["$pp_colour_mulb"] = 0
-            })
+            DrawColorModify(tTheWorldTGrayMod)
         end
     end)
 else

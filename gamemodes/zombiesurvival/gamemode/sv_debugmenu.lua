@@ -89,15 +89,23 @@ local function SendDebugSnapshot(pl, bOpen)
 end
 
 -- ============================================================================
--- 广播单项更新给所有已打开调试菜单的玩家
+-- 广播单项更新给所有有权限使用调试菜单的真人玩家（避免向全服/DEbot 广播）
 -- 参数：cvar — 变动的 ConVar 名；value — 新值字符串
 -- ============================================================================
 local function BroadcastDebugValue(cvar, value)
+	local recipients = {}
+	for _, ply in ipairs(player.GetHumans()) do
+		if IsValid(ply) and gamemode.Call("CanUseDebugMenu", ply) then
+			recipients[#recipients + 1] = ply
+		end
+	end
+	if #recipients == 0 then return end
+
 	net.Start(NET_MSG.DEBUGMENU_STATE)
 		net.WriteUInt(STATE_SET, 4)
 		net.WriteString(cvar)
 		net.WriteString(tostring(value))
-	net.Broadcast()
+	net.Send(recipients)
 end
 
 -- ============================================================================

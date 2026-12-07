@@ -1180,6 +1180,7 @@ return function(lib)
 	if timer and timer.Create then
 		timer.Create("D3bot_NavMeshUI_LiveOverlay", 1.0, 0, function()
 			if #subscribers == 0 then return end
+			local payloadCache = {}
 			for i = #subscribers, 1, -1 do
 				local pl = subscribers[i]
 				if not IsValid(pl) then
@@ -1189,7 +1190,12 @@ return function(lib)
 					local wantBl = pl:GetInfoNum("d3bot_navmeshing_showblacklist", 0) ~= 0
 					local wantHeat = pl:GetInfoNum("d3bot_navmeshing_showdeathheat", 0) ~= 0
 					if wantFlow or wantBl or wantHeat then
-						local payload = lib.BuildNavDebugOverlayPayload(wantFlow, wantBl, wantHeat, 256)
+						local mask = (wantFlow and 1 or 0) + (wantBl and 2 or 0) + (wantHeat and 4 or 0)
+						local payload = payloadCache[mask]
+						if not payload then
+							payload = lib.BuildNavDebugOverlayPayload(wantFlow, wantBl, wantHeat, 256)
+							payloadCache[mask] = payload
+						end
 						lib.SendNavDebugOverlay(pl, payload)
 						overlayActiveByPl[pl] = true
 					elseif overlayActiveByPl[pl] then
