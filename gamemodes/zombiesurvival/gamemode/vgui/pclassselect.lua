@@ -149,18 +149,26 @@ function GM:OpenClassSelect()
 end
 
 -- ============================================================================
--- ComputeClassStatMaxes - 统计所有职业的属性最大值（用于详情属性条比例）
+-- ComputeClassStatMaxes - 统计所有职业的属性最大值（只读缓存 + weapons.GetStored 避免深拷贝）
 -- ============================================================================
+local cachedClassStatMaxes = nil
+local cachedClassCount = -1
+
 local function ComputeClassStatMaxes()
+	local classes = GAMEMODE.ZombieClasses
+	if cachedClassStatMaxes and cachedClassCount == #classes then
+		return cachedClassStatMaxes
+	end
+
 	local maxes = {Health = 1, Speed = 1, Points = 1, MeleeDamage = 1, MeleeRange = 1, MeleeSize = 1}
 
-	for _, classtab in ipairs(GAMEMODE.ZombieClasses) do
+	for _, classtab in ipairs(classes) do
 		if classtab and not classtab.Disabled then
 			maxes.Health = math_max(maxes.Health, classtab.Health or 0)
 			maxes.Speed = math_max(maxes.Speed, classtab.Speed or 0)
 			maxes.Points = math_max(maxes.Points, classtab.Points or 0)
 
-			local weptab = classtab.SWEP and weapons.Get(classtab.SWEP)
+			local weptab = classtab.SWEP and (weapons.GetStored(classtab.SWEP) or weapons.Get(classtab.SWEP))
 			if weptab then
 				maxes.MeleeDamage = math_max(maxes.MeleeDamage, weptab.MeleeDamage or 0)
 				maxes.MeleeRange = math_max(maxes.MeleeRange, weptab.MeleeRange or 0)
@@ -169,6 +177,8 @@ local function ComputeClassStatMaxes()
 		end
 	end
 
+	cachedClassStatMaxes = maxes
+	cachedClassCount = #classes
 	return maxes
 end
 

@@ -163,24 +163,59 @@ local function WiredScanList(extra)
 	return list
 end
 
-local function BuildWiredCache(extra)
+local BASE_WIRED_CACHE = nil
+local BASE_WIRED_OK = false
+local BASE_SCANNED_SET = nil
+
+local function ScanSourceIncludes(root, entry, wired)
+	local src = file.Read(root..entry, "LUA") or file.Read("gamemodes/"..root..entry, "LUA")
+	if not src then return false end
+	for mention in string.gmatch(src, 'include%s*%(%s*"([^"]+)"') do
+		local path = NormalizePath(mention)
+		wired[path] = true
+		wired[string.gsub(path, "^.*/", "")] = true
+	end
+	for mention in string.gmatch(src, "include%s*%(%s*'([^']+)'") do
+		local path = NormalizePath(mention)
+		wired[path] = true
+		wired[string.gsub(path, "^.*/", "")] = true
+	end
+	return true
+end
+
+local function EnsureBaseWiredCache()
+	if BASE_WIRED_CACHE then return BASE_WIRED_CACHE, BASE_WIRED_OK end
 	local wired = {}
+	local scannedSet = {}
 	local ok = false
 	local root = GamemodeRoot()
-	for _, entry in ipairs(WiredScanList(extra)) do
-		-- 双前缀探测（与 harness 的 DetectPrefix 同思路）：读不到时保留失败标记
-		local src = file.Read(root..entry, "LUA") or file.Read("gamemodes/"..root..entry, "LUA")
-		if src then
+	for _, entry in ipairs(WiredScanList(nil)) do
+		scannedSet[entry] = true
+		if ScanSourceIncludes(root, entry, wired) then
 			ok = true
-			for mention in string.gmatch(src, 'include%s*%(%s*"([^"]+)"') do
-				local path = NormalizePath(mention)
-				wired[path] = true
-				wired[string.gsub(path, "^.*/", "")] = true
-			end
-			for mention in string.gmatch(src, "include%s*%(%s*'([^']+)'") do
-				local path = NormalizePath(mention)
-				wired[path] = true
-				wired[string.gsub(path, "^.*/", "")] = true
+		end
+	end
+	BASE_WIRED_CACHE = wired
+	BASE_WIRED_OK = ok
+	BASE_SCANNED_SET = scannedSet
+	return wired, ok
+end
+
+local function BuildWiredCache(extra)
+	local base, ok = EnsureBaseWiredCache()
+	if not extra or #extra == 0 then
+		return base, ok
+	end
+
+	local wired = {}
+	for k, v in pairs(base) do
+		wired[k] = v
+	end
+	local root = GamemodeRoot()
+	for _, entry in ipairs(extra) do
+		if not (BASE_SCANNED_SET and BASE_SCANNED_SET[entry]) then
+			if ScanSourceIncludes(root, entry, wired) then
+				ok = true
 			end
 		end
 	end
@@ -333,23 +368,29 @@ function loader.LoadDir(dir, opts)
 
 	local dispatched = {}
 
-	-- 本次扫描的接管判定缓存：入口 + 顶层 + 本目录文件的 include 提及面
-	local scanned = {}
-	for _, filename in ipairs(found) do
-		scanned[#scanned + 1] = prefix..filename
+	-- 仅在需要执行自动装载时才扫描旧清单接管缓存（register_only 跳过全盘读盘+正则）
+	local wired, scan_ok
+	if not register_only then
+		local scanned = {}
+		for _, filename in ipairs(found) do
+			scanned[#scanned + 1] = prefix..filename
+		end
+		wired, scan_ok = BuildWiredCache(scanned)
 	end
-	local wired, scan_ok = BuildWiredCache(scanned)
 
 	-- 派工一个文件：登记腿总是执行（显式例外除外；入口文件照常登记下发，init.lua 服务端专属不下发），
 	-- 装载腿额外受 register_only、入口文件（装载序固化）与 legacy-wired（旧清单接管）三重让位
 	local function Dispatch(filename)
 		local relpath = prefix..filename
-		local isentry = dir == "" and ENTRY_FILES[filename] ~= nil
-		local iswired = true
-		if scan_ok then
-			iswired = wired[relpath] == true or wired[string.gsub(relpath, "^.*/", "")] == true
+		local load_allowed = false
+		if not register_only then
+			local isentry = dir == "" and ENTRY_FILES[filename] ~= nil
+			local iswired = true
+			if scan_ok then
+				iswired = wired[relpath] == true or wired[string.gsub(relpath, "^.*/", "")] == true
+			end
+			load_allowed = not isentry and not iswired
 		end
-		local load_allowed = not register_only and not isentry and not iswired
 		DispatchFlat(relpath, filename, register_only, default_realm, load_allowed, true)
 		dispatched[#dispatched + 1] = relpath
 	end

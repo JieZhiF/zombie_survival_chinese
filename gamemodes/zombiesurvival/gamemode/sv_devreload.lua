@@ -5,7 +5,7 @@
 -- 开关：zs_devreload 1（默认关闭）
 -- ============================================================================
 if SERVER then
-	CreateConVar("zs_devreload", "0", FCVAR_ARCHIVE, "开发用：自动监听 vgui 文件修改并广播热重载")
+	local cvDevReload = CreateConVar("zs_devreload", "0", FCVAR_ARCHIVE, "开发用：自动监听 vgui 文件修改并广播热重载")
 
 	local vguiDir = "gamemodes/zombiesurvival/gamemode/vgui"
 	local ExtraFiles = {
@@ -36,10 +36,11 @@ if SERVER then
 		end
 	end
 
-	InitBaselines()
-
-	timer.Create("ZSDevReload", 2, 0, function()
-		if not GetConVar("zs_devreload"):GetBool() then return end
+	local function DevReloadTick()
+		if not cvDevReload:GetBool() then
+			timer.Remove("ZSDevReload")
+			return
+		end
 
 		-- 刷新列表：捕获新增文件、清理已删除文件
 		local watch = GetWatchList()
@@ -55,20 +56,41 @@ if SERVER then
 
 				local content = file.Read(path, "GAME")
 				if content then
-					for _, pl in ipairs(player.GetAll()) do
-						pl:SendLua("RunString(" .. string.format("%q", content) .. ")")
+					local compressed = util.Compress(content)
+					if compressed and #compressed <= 60000 then
+						local humans = player.GetHumans()
+						if #humans > 0 then
+							net.Start(NET_MSG.DEVRELOAD)
+								net.WriteString(path)
+								net.WriteUInt(#compressed, 16)
+								net.WriteData(compressed, #compressed)
+							net.Send(humans)
+						end
+						print("[ZSDevReload] 已热重载 " .. path .. " (" .. #compressed .. "B)")
+					else
+						print("[ZSDevReload] 跳过超大文件（压缩后超 60KB）: " .. path)
 					end
-
-					-- 购买/查看器菜单开着时重建以应用新样式
-					BroadcastLua("if pWorth and pWorth:IsValid() then MakepWorth() end")
-					-- 字体定义文件重载后需重新应用字体
-					if path:EndsWith("cl_font.lua") then
-						BroadcastLua("ZSFont.Initialize()")
-					end
-
-					print("[ZSDevReload] 已热重载 " .. path)
 				end
 			end
 		end
-	end)
+	end
+
+	local function SyncDevReloadState(enabled)
+		if enabled then
+			LastTimes = {}
+			InitBaselines()
+			timer.Create("ZSDevReload", 2, 0, DevReloadTick)
+		else
+			timer.Remove("ZSDevReload")
+			LastTimes = {}
+		end
+	end
+
+	-- 默认关闭时零扫描、零常驻定时器；仅在开关开启时启停
+	if cvDevReload:GetBool() then
+		SyncDevReloadState(true)
+	end
+	cvars.AddChangeCallback("zs_devreload", function(_, _, newval)
+		SyncDevReloadState(tonumber(newval) ~= 0 and newval ~= "false")
+	end, "ZSDevReload_Toggle")
 end

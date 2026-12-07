@@ -182,25 +182,25 @@ local RoundedBoxEx_Stock = WRAPPER_INNER[draw.RoundedBoxEx] or draw.RoundedBoxEx
 
 -- 垫底向角块内侧延伸的像素数
 local OV = 1
+local math_floor = math.floor
+local math_min = math.min
 
---- 画可独立开关四角的圆角矩形（GMod 原版行为 + 抗缝隙垫底）
+--- 画可独立开关四角的圆角矩形（GMod 原版行为 + 仅不透明时抗缝隙垫底，避免破坏半透明混合与冗余 Draw Call）
 -- draw.RoundedBox 由原版转调到这里，因此两者都会被覆盖。
 function draw.RoundedBoxEx(bordersize, x, y, w, h, color, tl, tr, bl, br)
-	-- 只有"至少一个角是圆角"时才需要垫底；纯直角矩形没有缝隙问题
+	-- 仅对不透明圆角矩形（a >= 255）垫底：半透明面板垫底会产生双倍 alpha 叠加色差且多出 3 次 Draw Call
 	local anyCorner = tl or tr or bl or br
 
-	if type(color) == "table" and anyCorner then
-		-- 与原版一致的取整与夹取，只为算出垫底范围；
-		-- 真正的绘制仍由原版完成，这里不改它的任何行为
-		local rx = math.floor(x + 0.5)
-		local ry = math.floor(y + 0.5)
-		local rw = math.floor(w + 0.5)
-		local rh = math.floor(h + 0.5)
-		local r = math.floor(bordersize + 0.5)
-		r = math.min(r, math.floor(rw / 2), math.floor(rh / 2))
+	if type(color) == "table" and anyCorner and (color.a or 255) >= 255 then
+		local rx = math_floor(x + 0.5)
+		local ry = math_floor(y + 0.5)
+		local rw = math_floor(w + 0.5)
+		local rh = math_floor(h + 0.5)
+		local r = math_floor(bordersize + 0.5)
+		r = math_min(r, math_floor(rw * 0.5), math_floor(rh * 0.5))
 
 		if r >= 2 and rw > 0 and rh > 0 then
-			surface_SetDrawColor(color.r or 255, color.g or 255, color.b or 255, color.a or 255)
+			surface_SetDrawColor(color.r or 255, color.g or 255, color.b or 255, 255)
 
 			-- 中间竖条：左右各向角块底下多伸 OV，纵向铺满整个高度
 			surface_DrawRect(rx + r - OV, ry, rw - (r - OV) * 2, rh)
@@ -243,6 +243,8 @@ function draw.WordBox( bordersize, x, y, text, font, color, fontcolor )
 	surface_DrawText( text )
 end
 
+local colTextShadow = Color(0, 0, 0, 200)
+
 -- ==== draw.TextShadow - 带投影的文字绘制 ====
 -- 先画偏移指定距离的黑色文字作投影，再在原位置画前景文字
 function draw.TextShadow( tab, distance, alpha )
@@ -251,7 +253,8 @@ function draw.TextShadow( tab, distance, alpha )
 	local origColor = tab.color
 	local origX, origY = tab.pos[1], tab.pos[2]
 
-	tab.color = Color( 0, 0, 0, alpha )
+	colTextShadow.a = alpha
+	tab.color = colTextShadow
 	tab.pos[1] = origX + distance
 	tab.pos[2] = origY + distance
 	draw.Text( tab )

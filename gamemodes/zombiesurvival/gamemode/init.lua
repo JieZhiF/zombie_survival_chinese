@@ -735,9 +735,6 @@ function GM:AddResources()
 
 	resource.AddFile("sound/weapons/zs_asmd/secondary2.wav")
 	resource.AddFile("sound/weapons/zs_asmd/main3.wav")
-	
-	resource.AddFile("sound/weapons/zs_asmd/secondary2.wav")
-	resource.AddFile("sound/weapons/zs_asmd/main3.wav")
 
 	resource.AddFile("sound/weapons/zs_power/power1.ogg")
 	resource.AddFile("sound/weapons/zs_power/power4.wav")

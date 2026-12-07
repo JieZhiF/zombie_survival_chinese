@@ -146,15 +146,15 @@ local function canUseInstinct()
 end
 
 local friendlyNPCClasses = {
-    "npc_citizen", "npc_breen", "npc_alyx", "npc_kleiner",
-    "npc_magnusson", "npc_monk", "npc_mossman", "npc_odessa",
-    "npc_vortigaunt", "npc_barney", "npc_dog", "npc_crow",
-    "npc_seagull", "npc_pigeon", "npc_eli", "npc_fisherman", "npc_gman",
+    npc_citizen = true, npc_breen = true, npc_alyx = true, npc_kleiner = true,
+    npc_magnusson = true, npc_monk = true, npc_mossman = true, npc_odessa = true,
+    npc_vortigaunt = true, npc_barney = true, npc_dog = true, npc_crow = true,
+    npc_seagull = true, npc_pigeon = true, npc_eli = true, npc_fisherman = true, npc_gman = true,
 }
 
 local function isHostileNPC(npc)
     if not IsValid(npc) then return false end
-    return not TableHasValue(friendlyNPCClasses, npc:GetClass())
+    return not friendlyNPCClasses[npc:GetClass()]
 end
 
 -- 依据实体类型返回标记颜色（玩家蓝 / 敌对NPC红 / 友军绿 / 僵尸橙 / 物品青 / 脚本紫 / 车辆深蓝）
@@ -201,6 +201,15 @@ local function EntityColor(ent)
     return baseColor
 end
 
+local function clearMarkedEntity(ent)
+    local md = markedEntities[ent]
+    if md and IsValid(md.modelPanel) then
+        md.modelPanel:Remove()
+        md.modelPanel = nil
+    end
+    markedEntities[ent] = nil
+end
+
 -- 用 stencil 对标记实体做穿墙剪影填充（遮蔽在墙后的目标高亮）
 local function MaskEntity(ent)
     local markData = markedEntities[ent]
@@ -217,7 +226,7 @@ local function MaskEntity(ent)
         alpha = MathMax(0, 255 * (1 - fadeProgress))
 
         if alpha == 0 then
-            markedEntities[ent] = nil
+            clearMarkedEntity(ent)
             return
         end
     end
@@ -242,8 +251,7 @@ local function MaskEntity(ent)
     Render.SetStencilReferenceValue(0x10)
     Render.SetStencilCompareFunction(STENCIL_EQUAL)
 
-    local markColor = Color(color.r, color.g, color.b, alpha)
-    Render.ClearBuffersObeyStencil(markColor.r, markColor.g, markColor.b, markColor.a, false)
+    Render.ClearBuffersObeyStencil(color.r, color.g, color.b, alpha, false)
 
     Render.SetStencilEnable(false)
 end
@@ -323,13 +331,18 @@ function ZSBorderSphereUnit(color, pos, radius, detail, thickness)
     Render.SetStencilEnable(false)
 end
 
--- 玩家放置物/建筑：路障、钉子固定物、炮塔、拆解器、补给箱、军械箱、障碍物等
-local PLACED_OBJECT_CLASSES = {
-    [1] = "prop_gunturret", [2] = "prop_gunturret_assault",
-    [3] = "prop_gunturret_buckshot", [4] = "prop_gunturret_pulse",
-    [5] = "prop_gunturret_rocket", [6] = "prop_remantler",
-    [7] = "prop_resupplybox", [8] = "prop_arsenalcrate",
-    [9] = "prop_blocker", [10] = "env_protrusionspike",
+-- 玩家放置物/建筑 O(1) 集合：路障、钉子固定物、炮塔、拆解器、补给箱、军械箱、障碍物等
+local PLACED_OBJECT_SET = {
+    prop_gunturret = true,
+    prop_gunturret_assault = true,
+    prop_gunturret_buckshot = true,
+    prop_gunturret_pulse = true,
+    prop_gunturret_rocket = true,
+    prop_remantler = true,
+    prop_resupplybox = true,
+    prop_arsenalcrate = true,
+    prop_blocker = true,
+    env_protrusionspike = true,
 }
 
 -- 判断实体是否为玩家放置物/建筑（人类阻挡僵尸的路障、炮塔、补给箱等）
@@ -346,14 +359,7 @@ function ZSInstinctIsPlacedObject(ent)
         return true
     end
 
-    local class = ent:GetClass()
-    for _, placedClass in IPairs(PLACED_OBJECT_CLASSES) do
-        if class == placedClass then
-            return true
-        end
-    end
-
-    return false
+    return PLACED_OBJECT_SET[ent:GetClass()] == true
 end
 
 -- ---------------------------------------------------------------------------
@@ -386,15 +392,29 @@ concommand.Add("zs_instinct_scan", function()
     end
 end)
 
+local MAX_STENCIL_MARKS = 48
+local nextInstinctDiscover = 0
+local colSphereReusable = Color(255, 0, 0, 255)
+
 hook.Add("PostDrawTranslucentRenderables", "ZSInstinct", function()
+    if not SCAN_CONFIG.IS_SCANNING and not next(markedEntities) then return end
+
     local currentTime = CurTime()
 
+    local drawnCount = 0
     for ent, markData in Pairs(markedEntities) do
         if IsValid(ent) then
-            markData.color = EntityColor(ent)
-            MaskEntity(ent)
+            if drawnCount < MAX_STENCIL_MARKS then
+                if ent:IsPlayer() or not markData.color then
+                    markData.color = EntityColor(ent)
+                end
+                MaskEntity(ent)
+                drawnCount = drawnCount + 1
+            elseif currentTime - markData.time > SCAN_CONFIG.MARK_DURATION + SCAN_CONFIG.MARK_FADE_TIME then
+                clearMarkedEntity(ent)
+            end
         else
-            markedEntities[ent] = nil
+            clearMarkedEntity(ent)
         end
     end
 
@@ -418,30 +438,32 @@ hook.Add("PostDrawTranslucentRenderables", "ZSInstinct", function()
 
     local spherePos = ply:WorldSpaceCenter()
 
-    for _, ent in Pairs(EntsGetAll()) do
-        local isHuman = IsValid(ent) and ent:IsPlayer() and ent:Team() == TEAM_HUMAN
-        local isPlaced = IsValid(ent) and ZSInstinctIsPlacedObject(ent)
-
-        if (isHuman or isPlaced) and ent ~= ply
-            and isInSphere(ent, spherePos, SCAN_CONFIG.CURRENT_RADIUS) and not markedEntities[ent] then
-            markedEntities[ent] = {
-                time = currentTime,
-                color = EntityColor(ent)
-            }
+    -- 实体发现节流至 0.12s，避免扫描 5s 内每帧全图遍历 ents.GetAll()
+    if currentTime >= nextInstinctDiscover then
+        nextInstinctDiscover = currentTime + 0.12
+        for _, ent in IPairs(EntsGetAll()) do
+            if IsValid(ent) and ent ~= ply and not markedEntities[ent] then
+                local isHuman = ent:IsPlayer() and ent:Team() == TEAM_HUMAN
+                if (isHuman or ZSInstinctIsPlacedObject(ent))
+                    and isInSphere(ent, spherePos, SCAN_CONFIG.CURRENT_RADIUS) then
+                    markedEntities[ent] = {
+                        time = currentTime,
+                        color = EntityColor(ent)
+                    }
+                end
+            end
         end
     end
 
     if SCAN_CONFIG.CURRENT_RADIUS < MaxRadius:GetInt() then
         local alpha = calculateAlpha()
-        local sphereColor = Color(
-            SPHERE_CONFIG.COLOR.r,
-            SPHERE_CONFIG.COLOR.g,
-            SPHERE_CONFIG.COLOR.b,
-            alpha
-        )
+        colSphereReusable.r = SPHERE_CONFIG.COLOR.r
+        colSphereReusable.g = SPHERE_CONFIG.COLOR.g
+        colSphereReusable.b = SPHERE_CONFIG.COLOR.b
+        colSphereReusable.a = alpha
 
         ZSBorderSphereUnit(
-            sphereColor,
+            colSphereReusable,
             spherePos,
             SCAN_CONFIG.CURRENT_RADIUS,
             SPHERE_CONFIG.DETAIL,
@@ -1003,8 +1025,15 @@ local function calculateAimPriority(ent)
     return ply:GetAimVector():Dot(directionToEnt)
 end
 
--- 绘制所有被标记的玩家与准星指向实体的 HUD 标记
+local reusableEntitiesToDraw = {}
+local function sortByAimPriority(a, b)
+    return a.priority < b.priority
+end
+
+-- 绘制所有被标记的玩家与准星指向实体的 HUD 标记（无任何标记时直接早退，人类零开销）
 hook.Add("HUDPaint", "ZSInstinctMarkers", function()
+    if not next(markedEntities) and not next(aimedEntities) then return end
+
     for ent, markData in Pairs(markedEntities) do
         if IsValid(ent) and ent:IsPlayer() and UIMarkersPlayers:GetBool() then
             DrawPlayerMarker(ent, markData)
@@ -1038,27 +1067,35 @@ hook.Add("HUDPaint", "ZSInstinctMarkers", function()
 
     for ent, aimData in Pairs(aimedEntities) do
         if not IsValid(ent) or not markedEntities[ent] or
-            (aimData.reversing and CurTime() - aimData.reverseStartTime >= AIM_CONFIG.REVERSE_ANIMATION_TIME) then
+            (aimData.reversing and currentTime - aimData.reverseStartTime >= AIM_CONFIG.REVERSE_ANIMATION_TIME) then
             aimedEntities[ent] = nil
         end
     end
 
-    local entitiesToDraw = {}
+    local drawCount = 0
     for ent, aimData in Pairs(aimedEntities) do
         if IsValid(ent) and markedEntities[ent] then
-            entitiesToDraw[#entitiesToDraw + 1] = {
-                entity = ent,
-                markData = aimData,
-                priority = calculateAimPriority(ent)
-            }
+            drawCount = drawCount + 1
+            local slot = reusableEntitiesToDraw[drawCount]
+            if not slot then
+                slot = {}
+                reusableEntitiesToDraw[drawCount] = slot
+            end
+            slot.entity = ent
+            slot.markData = aimData
+            slot.priority = calculateAimPriority(ent)
         end
     end
+    for i = drawCount + 1, #reusableEntitiesToDraw do
+        reusableEntitiesToDraw[i] = nil
+    end
 
-    table.sort(entitiesToDraw, function(a, b)
-        return a.priority < b.priority
-    end)
+    if drawCount > 1 then
+        table.sort(reusableEntitiesToDraw, sortByAimPriority)
+    end
 
-    for _, data in IPairs(entitiesToDraw) do
+    for i = 1, drawCount do
+        local data = reusableEntitiesToDraw[i]
         DrawEntityMarker(data.entity, data.markData)
     end
 end)

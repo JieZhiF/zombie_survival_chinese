@@ -82,18 +82,11 @@ end
 
 
 hook.Add("PlayerBindPress", "ZSHoldDisableWheelSwitch", function(ply, bind, pressed)
+    -- 仅拦截滚轮切枪绑定，避免任意按键触发扫描
+    if bind ~= "invnext" and bind ~= "invprev" then return end
     if ply ~= LocalPlayer() then return end
- 
-    -- 检查是否持有物品
-    local holding = false
-    for _, ent in pairs(ents.FindByClass("status_human_holding")) do
-        if ent:IsValid() and ent:GetOwner() == ply then
-            holding = true
-            break
-        end
-    end
 
-    if holding and (bind == "invnext" or bind == "invprev") then
-        return true  -- 阻止滚轮切换武器
+    if ply.GetStatus and IsValid(ply:GetStatus("human_holding")) then
+        return true -- 阻止滚轮切换武器
     end
 end)

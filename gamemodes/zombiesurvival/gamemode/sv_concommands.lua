@@ -22,10 +22,18 @@
 -- zs_shitmap_tomover 超级管理员指令，用于传送到地图上指定的门或移动平台实体。
 -- zs_mutationshop_click 处理僵尸玩家使用代币购买变异技能的逻辑。
 
+-- 发送轻量客户端 UI 提示音（1=错误 button10, 2=金币 coinslot1, 3=操纵杆 lever1~5；替代 SendLua）
+function GM:SendUISound(pl, soundId)
+	if not IsValid(pl) or not pl:IsPlayer() or pl:IsBot() then return end
+	net.Start(NET_MSG.UI_SOUND, true)
+		net.WriteUInt(soundId, 8)
+	net.Send(pl)
+end
+
 -- 向玩家发送错误消息并播放提示音的辅助函数
 function GM:ConCommandErrorMessage(pl, message)
 	pl:CenterNotify(COLOR_RED, message)
-	pl:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+	self:SendUISound(pl, 1)
 end
 
 -- 处理玩家从点数商店或废料商店购买物品的指令
@@ -171,10 +179,10 @@ concommand.Add("zs_pointsshopbuy", function(sender, command, arguments)
 	-- 扣除货币并播放对应音效
 	if usescrap then
 		sender:RemoveAmmo(cost, "scrap")
-		sender:SendLua("surface.PlaySound(\"buttons/lever"..math.random(5)..".wav\")")
+		GAMEMODE:SendUISound(sender, 3)
 	else
 		sender:TakePoints(cost)
-		sender:SendLua("surface.PlaySound(\"ambient/levels/labs/coinslot1.wav\")")
+		GAMEMODE:SendUISound(sender, 2)
 	end
 	sender:PrintTranslatedMessage(HUD_PRINTTALK, usescrap and "created_x_for_y_scrap" or "purchased_x_for_y_points", itemtab.Name, cost)
 
@@ -243,7 +251,7 @@ concommand.Add("zs_dismantle", function(sender, command, arguments)
 
 		-- AmmoIfHas 类型的武器在无弹药时无法拆解
 		if wtbl.AmmoIfHas and sender:GetAmmoCount(wtbl.Primary.Ammo) == 0 and active:Clip1() == 0 then
-			sender:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+			GAMEMODE:SendUISound(sender, 1)
 			return
 		end
 
@@ -332,7 +340,7 @@ concommand.Add("zs_upgrade", function(sender, command, arguments)
 
 	-- AmmoIfHas 类型的武器在无弹药时无法升级
 	if wtbl.AmmoIfHas and sender:GetAmmoCount(wtbl.Primary.Ammo) == 0 then
-		sender:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+		GAMEMODE:SendUISound(sender, 1)
 		return
 	end
 
@@ -379,7 +387,7 @@ concommand.Add("zs_upgrade", function(sender, command, arguments)
 	-- 执行升级：换枪事务 + 废料结算（收进换枪事务 module，与 zs_quickremantle 共用一次实现）
 	local upgname = classtbl.PrintName
 	sender:CenterNotify(COLOR_CYAN, translate.ClientGet(sender, "remantle_success"), color_white, " "..upgname)
-	sender:SendLua("surface.PlaySound(\"buttons/lever"..math.random(5)..".wav\")")
+	GAMEMODE:SendUISound(sender, 3)
 
 	local wep = ZSWeaponSwap.Swap(sender, contents, upgclass, wtbl)
 	if wep then
@@ -811,7 +819,7 @@ concommand.Add("zs_mutationshop_click", function(sender, command, arguments)
 	-- 检查僵尸当前是否可以购买变异技能
 	if not gamemode.Call("ZombieCanPurchase", sender) then
 		sender:CenterNotify(COLOR_RED, translate.ClientGet(sender, "cant_buy_mutations"))
-		sender:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+		GAMEMODE:SendUISound(sender, 1)
 		return
 	end
 
@@ -841,7 +849,7 @@ concommand.Add("zs_mutationshop_click", function(sender, command, arguments)
 						tab.Callback(sender)
 						sender:TakeTokens(cost)
 						sender:PrintTranslatedMessage(HUD_PRINTTALK, "purchased_x_for_y_btokens", tab.Name, cost)
-						sender:SendLua("surface.PlaySound(\"ambient/levels/labs/coinslot1.wav\")")
+						GAMEMODE:SendUISound(sender, 2)
 						-- 可重复购买项（如迷你BOSS变身）不记入 UsedMutations，
 						-- 这样每次购买后界面不会显示"已拥有"，允许重复购买
 						if not tab.Repeatable then
@@ -853,7 +861,7 @@ concommand.Add("zs_mutationshop_click", function(sender, command, arguments)
 					else
 						-- 如果钱不够，可以给玩家一个提示
 						sender:CenterNotify(COLOR_RED, translate.ClientGet(sender, "you_dont_have_enough_btokens"))
-						sender:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+						GAMEMODE:SendUISound(sender, 1)
 						-- 钱不够时，直接跳出循环，不再尝试购买后续物品
 						break 
 					end

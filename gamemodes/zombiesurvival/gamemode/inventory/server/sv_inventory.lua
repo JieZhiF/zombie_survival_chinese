@@ -84,20 +84,20 @@ function meta:TryAssembleItem(component, heldclass)
 	if heldwepiitype then
 		if not self:HasInventoryItem(heldclass) then
 			self:CenterNotify(COLOR_RED, "You don't have the item to craft this with.")
-			self:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+			GAMEMODE:SendUISound(self, 1)
 			return
 		end
 	else
 		-- 否则检查是否持有效武器
 		if not heldwep or not heldwep:IsValid() then
 			self:CenterNotify(COLOR_RED, "You don't have the weapon to craft this with.")
-			self:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+			GAMEMODE:SendUISound(self, 1)
 			return
 		end
 		-- AmmoIfHas 武器必须仍有弹药才允许作为合成材料
 		if heldwep.AmmoIfHas and self:GetAmmoCount(heldwep.Primary.Ammo) <= 0 and heldwep:Clip1() <= 0 then
 			self:CenterNotify(COLOR_RED, "You don't have the weapon to craft this with.")
-			self:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+			GAMEMODE:SendUISound(self, 1)
 			return
 		end
 	end
@@ -108,7 +108,7 @@ function meta:TryAssembleItem(component, heldclass)
 	-- 未找到匹配的合成配方
 	if not desiassembly then
 		self:CenterNotify(COLOR_RED, "You can't make anything with this component and your currently held weapon.")
-		self:SendLua("surface.PlaySound(\"buttons/button10.wav\")")
+		GAMEMODE:SendUISound(self, 1)
 		return
 	end
 
@@ -151,7 +151,7 @@ function meta:TryAssembleItem(component, heldclass)
 		self:StripWeapon(heldclass)
 	end
 	-- 播放合成成功音效
-	self:SendLua("surface.PlaySound(\"buttons/lever"..math.random(5)..".wav\")")
+	GAMEMODE:SendUISound(self, 3)
 
 	-- 统计追踪：记录该武器的合成次数
 	GAMEMODE.StatTracking:IncreaseElementKV(STATTRACK_TYPE_WEAPON, desiassembly, "Crafts", 1)

@@ -273,19 +273,23 @@ end
 local think_entities = {}
 local think_index = 1
 local think_batch = 30 -- 每帧处理数量
+local next_rescan = 0
 
 hook.Add("Think", "WeaponHUDOptimization", function()
     local player = LocalPlayer()
     if not IsValid(player) then return end
 
-    -- 当索引超出范围时，重新查找所有相关实体
+    local now = RealTime()
+
+    -- 当索引超出范围时按 0.5s 冷却重新查找（避免 0~30 件时每帧全图 FindByClass）
     if think_index > #think_entities then
+        if now < next_rescan then return end
+        next_rescan = now + 0.5
         think_entities = ents.FindByClass("prop_invitem")
         think_index = 1
         if #think_entities == 0 then return end -- 如果没有实体，则返回
     end
-    
-    local now = RealTime()
+
     local player_pos = player:GetPos()
 
     for i = 1, think_batch do

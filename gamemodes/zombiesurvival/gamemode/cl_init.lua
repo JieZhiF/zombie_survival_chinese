@@ -949,7 +949,41 @@ net.Receive(NET_MSG.STOWAGECACHES, function()
 end)
 -- 接收下次补给箱使用时间
 net.Receive(NET_MSG.NEXTRESUPPLYUSE, function(length)
-	MySelf.NextUse = net.ReadFloat()
+	if MySelf and MySelf:IsValid() then
+		MySelf.NextUse = net.ReadFloat()
+	end
+end)
+
+-- 轻量 UI 提示音效（替代服务端高频 SendLua("surface.PlaySound(...)")）
+local UI_SOUNDS = {
+	[1] = "buttons/button10.wav",
+	[2] = "ambient/levels/labs/coinslot1.wav",
+}
+net.Receive(NET_MSG.UI_SOUND, function()
+	local id = net.ReadUInt(8)
+	if id == 3 then
+		surface.PlaySound("buttons/lever" .. math.random(5) .. ".wav")
+	elseif UI_SOUNDS[id] then
+		surface.PlaySound(UI_SOUNDS[id])
+	end
+end)
+
+-- 开发者热重载客户端接收（util.Compress 传输，突破 SendLua 254 字节硬截断）
+net.Receive(NET_MSG.DEVRELOAD, function()
+	local path = net.ReadString()
+	local len = net.ReadUInt(16)
+	if len <= 0 then return end
+	local compressed = net.ReadData(len)
+	local content = util.Decompress(compressed)
+	if not content or content == "" then return end
+
+	RunString(content, "[ZSDevReload] " .. path)
+	if pWorth and pWorth:IsValid() then
+		MakepWorth()
+	end
+	if string.EndsWith(path, "cl_font.lua") and ZSFont and ZSFont.Initialize then
+		ZSFont.Initialize()
+	end
 end)
 
 -- 接收 PvE 救援开始消息：状态应用归 downed module（ZSDowned.ClientApplyRescue），此处只做 net 输入 adapter

@@ -14,14 +14,9 @@ ENT.Base = "status__base"
 AccessorFuncDT(ENT, "Duration", "Float", 0)
 AccessorFuncDT(ENT, "StartTime", "Float", 4)
 
--- ==== Initialize - 初始化：调用基类并在客户端注册绘制钩子 ====
+-- ==== Initialize - 初始化：调用基类 ====
 function ENT:Initialize()
 	self.BaseClass.Initialize(self)
-
-	-- 客户端注册 Draw 钩子（混乱视觉特效的实现位于 cl_init.lua）
-	if CLIENT then
-		hook.Add("Draw", self, self.Draw)
-	end
 end
 
 -- ==== PlayerSet - 状态附加到玩家身上时记录起始时间 ====

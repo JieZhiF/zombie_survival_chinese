@@ -107,13 +107,4 @@ function ENT:Draw()
 
 	cam.End3D2D()
 end
-
--- 同步下次可使用时间（服务器 -> 客户端）
-net.Receive(NET_MSG.NEXTRESUPPLYUSE, function(length)
-	MySelf.NextUse = net.ReadFloat()
-end)
-
--- 同步剩余弹药缓存次数
-net.Receive(NET_MSG.STOWAGECACHES, function(length)
-	MySelf.StowageCaches = net.ReadInt(8)
-end)
+-- NEXTRESUPPLYUSE / STOWAGECACHES 统一由 gamemode/cl_init.lua 接收，不在此重复注册

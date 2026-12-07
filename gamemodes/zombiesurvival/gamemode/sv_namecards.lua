@@ -46,8 +46,13 @@ local function ApplyNameCard(pl, raw)
 	end
 end
 
--- 客户端上报名片选择
+-- 客户端上报名片选择（增加 0.5s 限频防刷 NWString 全服广播）
 net.Receive(NET_MSG.NAMECARD, function(len, sender)
 	if not IsValid(sender) or not sender:IsPlayer() then return end
-	ApplyNameCard(sender, net:ReadString())
+
+	local now = CurTime()
+	if (sender._NextNameCardTime or 0) > now then return end
+	sender._NextNameCardTime = now + 0.5
+
+	ApplyNameCard(sender, net.ReadString())
 end)

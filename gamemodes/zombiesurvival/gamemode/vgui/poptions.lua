@@ -925,20 +925,25 @@ function PANEL:AddCheckbox(parent, data)
         local padding = 3
         local knobSize = h - padding * 2
 
-local COLOR_TRACK_OFF = Color(80, 85, 95, 255)
-	local COLOR_KNOB_OFF = Color(180, 185, 195, 255)
-	local COLOR_KNOB_ON = Color(255, 255, 255, 255)
+        local trackColor = self._TrackColor
+        if not trackColor then
+            trackColor = Color(80, 85, 95, 255)
+            self._TrackColor = trackColor
+        end
+        trackColor.r = Lerp(self.animProgress, 80, COLOR_ACCENT.r)
+        trackColor.g = Lerp(self.animProgress, 85, COLOR_ACCENT.g)
+        trackColor.b = Lerp(self.animProgress, 95, COLOR_ACCENT.b)
+        trackColor.a = 255
 
-        local trackColor = Color(
-            Lerp(self.animProgress, COLOR_TRACK_OFF.r, COLOR_ACCENT.r),
-            Lerp(self.animProgress, COLOR_TRACK_OFF.g, COLOR_ACCENT.g),
-            Lerp(self.animProgress, COLOR_TRACK_OFF.b, COLOR_ACCENT.b)
-        )
-        local knobColor = Color(
-            Lerp(self.animProgress, COLOR_KNOB_OFF.r, COLOR_KNOB_ON.r),
-            Lerp(self.animProgress, COLOR_KNOB_OFF.g, COLOR_KNOB_ON.g),
-            Lerp(self.animProgress, COLOR_KNOB_OFF.b, COLOR_KNOB_ON.b)
-        )
+        local knobColor = self._KnobColor
+        if not knobColor then
+            knobColor = Color(180, 185, 195, 255)
+            self._KnobColor = knobColor
+        end
+        knobColor.r = Lerp(self.animProgress, 180, 255)
+        knobColor.g = Lerp(self.animProgress, 185, 255)
+        knobColor.b = Lerp(self.animProgress, 195, 255)
+        knobColor.a = 255
 
         if self:IsHovered() then
             trackColor.r = math.min(255, trackColor.r + 20)
@@ -1109,8 +1114,9 @@ function PANEL:OpenRealtimeFontEditor(fontID, friendlyName, defaultData)
 
     local entryFont, sliderSize, sliderWeight, checkAA, checkOutline, checkShadow, entryPreviewText
 
-    -- 实时刷新函数
+    -- 实时刷新函数（滑块拖动走 0.15s 防抖，避免每像素重建 CJK 字体图集）
     local function UpdateRealtimePreview()
+        if not IsValid(frame) or not IsValid(previewLabel) then return end
         local fontName = entryFont:GetValue()
         if fontName == "" then fontName = "Arial" end
 
@@ -1130,22 +1136,26 @@ function PANEL:OpenRealtimeFontEditor(fontID, friendlyName, defaultData)
         leftPnl:InvalidateLayout()
     end
 
+    local function ScheduleRealtimePreview()
+        timer.Create("ZSOptions_FontPreviewDebounce", 0.15, 1, UpdateRealtimePreview)
+    end
+
     -- 创建控件 (输入框、滑块等)
     local function AddLabel(txt) local l = vgui.Create("DLabel", rightPnl); l:SetText(txt); l:Dock(TOP); return l end
     
     AddLabel("自定义预览文字:")
     entryPreviewText = vgui.Create("DTextEntry", rightPnl); entryPreviewText:Dock(TOP); entryPreviewText:SetTall(30 * scale); entryPreviewText:SetText("预览 Text\nWeapon Name")
-    entryPreviewText.OnTextChanged = UpdateRealtimePreview
+    entryPreviewText.OnTextChanged = ScheduleRealtimePreview
 
     AddLabel("字体名称 (如: Microsoft YaHei):")
     entryFont = vgui.Create("DTextEntry", rightPnl); entryFont:Dock(TOP); entryFont:SetTall(30 * scale); entryFont:SetText(currentConfig.font)
-    entryFont.OnValueChange = UpdateRealtimePreview
+    entryFont.OnValueChange = ScheduleRealtimePreview
 
     sliderSize = vgui.Create("DNumSlider", rightPnl); sliderSize:Dock(TOP); sliderSize:SetText("大小"); sliderSize:SetMinMax(10,150); sliderSize:SetValue(currentConfig.size)
-    sliderSize.OnValueChanged = UpdateRealtimePreview
+    sliderSize.OnValueChanged = ScheduleRealtimePreview
 
     sliderWeight = vgui.Create("DNumSlider", rightPnl); sliderWeight:Dock(TOP); sliderWeight:SetText("粗细"); sliderWeight:SetMinMax(100,1000); sliderWeight:SetValue(currentConfig.weight)
-    sliderWeight.OnValueChanged = UpdateRealtimePreview
+    sliderWeight.OnValueChanged = ScheduleRealtimePreview
 
     checkAA = vgui.Create("DCheckBoxLabel", rightPnl); checkAA:Dock(TOP); checkAA:SetText("抗锯齿"); checkAA:SetValue(currentConfig.antialias); checkAA.OnChange = UpdateRealtimePreview
     checkShadow = vgui.Create("DCheckBoxLabel", rightPnl); checkShadow:Dock(TOP); checkShadow:SetText("阴影"); checkShadow:SetValue(currentConfig.shadow or false); checkShadow.OnChange = UpdateRealtimePreview
