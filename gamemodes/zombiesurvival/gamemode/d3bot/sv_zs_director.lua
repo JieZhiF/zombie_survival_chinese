@@ -309,13 +309,46 @@ function DIR.SelectSmartSpawn(zombieClass, isBoss, targetBehavior)
 		return a.dist < b.dist
 	end)
 
-	-- Validate headroom ONCE on top candidates (at most 5 traces total)
-	local maxChecks = math.min(#candidates, 5)
+	-- Collect up to Top-3 headroom-clear candidates within reasonable distance of the closest spawn
+	-- and weighted-random pick among them so zombie waves naturally flank from multiple angles!
+	local maxChecks = math.min(#candidates, 8)
+	local validTop = {}
+	local bestValidDist = nil
 	for i = 1, maxChecks do
 		local cand = candidates[i]
 		if cand.dist < math.huge and hasSpawnHeadroom(cand.pos, cand.entity) then
-			return cand.entity, cand.pos, cand.type, cand.dist
+			if not bestValidDist then
+				bestValidDist = cand.dist
+				validTop[1] = cand
+			elseif cand.dist <= bestValidDist * 1.45 + 350 then
+				validTop[#validTop + 1] = cand
+				if #validTop >= 3 then break end
+			end
 		end
+	end
+
+	if #validTop == 1 then
+		local c = validTop[1]
+		return c.entity, c.pos, c.type, c.dist
+	elseif #validTop > 1 then
+		local totalW = 0
+		local weights = {}
+		for i = 1, #validTop do
+			local w = 1 / (1 + math.max(0, validTop[i].dist) / 450)
+			weights[i] = w
+			totalW = totalW + w
+		end
+		local roll = math.random() * totalW
+		local acc = 0
+		for i = 1, #validTop do
+			acc = acc + weights[i]
+			if roll <= acc then
+				local c = validTop[i]
+				return c.entity, c.pos, c.type, c.dist
+			end
+		end
+		local c = validTop[1]
+		return c.entity, c.pos, c.type, c.dist
 	end
 
 	-- Final fallback: return closest candidate even if tight

@@ -76,82 +76,188 @@ local function buildClassInfo(idx, cls)
 	local effectiveWidth = hullWidth * modelScale
 
 	if effectiveHeight > 78 or effectiveWidth > 42
-		or containsAny(lname, { "ass kicker", "doom crab", "extinction crab", "tank", "titan", "iron armor", "puke pus", "bonemesh", "roshan" }) then
+		or containsAny(lname, { "ass kicker", "shit slapper", "doom crab", "extinction crab", "titan", "puke pus", "bonemesh", "tickle monster" }) then
 		traits.large_hull_duck = true
 	end
 	if containsAny(lname, { "doom crab", "extinction crab" }) or (isBoss and effectiveWidth > 44) then
 		traits.door_opener = true
 	end
 
-	-- Specific modular ability traits (supports all 81 ZS + extrazombie classes)
-	-- 1. Ghoul / Poison / Frigid Ghoul ranged spit / secondary throw
-	if containsAny(lname, { "ghoul", "frigid ghoul", "chilled ghoul", "noxious", "elder ghoul" })
-		or containsAny(lswep, { "ghoul", "chilledghoul" }) then
-		traits.ghoul_poison = true
+	-- Specific modular ability traits (tailored to zombie_survival_change's 75 classes)
+	local rangedProfile = nil
+
+	-- 0a. 3D flying Wisps (Wil O' Wisp / Cool Wisp)
+	if lname == "wil o' wisp" or lname == "cool wisp"
+		or containsAny(lswep, { "weapon_zs_special_wow", "weapon_zs_coolwisp" }) then
+		traits.wisp_fly = true
+	end
+
+	-- 0b. Chem Burster (irreversible 2.1s suicide charge on IN_ATTACK)
+	if containsAny(lname, { "chem burster" }) or containsAny(lswep, { "weapon_zs_burster" }) then
+		traits.chem_burster = true
+	end
+
+	-- 0c. Charger (IN_ATTACK2 critical charge: 2.5x speed, 1.75s knockdown, 2x prop damage)
+	if lname == "charger" or containsAny(lswep, { "lacerator_charging" }) then
+		traits.charger_charge = true
+		traits.pounce = nil
+		traits.climb = nil
+	end
+
+	-- 0d. Poison Headcrab / Barbed Headcrab (IN_ATTACK2 ranged spit / bristle)
+	if containsAny(lname, { "poison headcrab", "barbed headcrab" })
+		or containsAny(lswep, { "poisonheadcrab", "barbedheadcrab" }) then
+		traits.poison_spit_crab = true
 		traits.ranged = true
 	end
 
-	-- 2. Shade / Frost Shade rock projectile control (Death uses scythe, not env_shadecontrol)
+	-- 1. Ranged flesh / poison / frost / bone throwers (with real projectile velocities & ranges)
+	if lname == "elder ghoul" or containsAny(lswep, { "weapon_zs_elderghoul" }) then
+		traits.ghoul_poison = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 350, minRange = 110, maxRange = 430, cd = 3.2, antiCade = true }
+	elseif lname == "noxious ghoul" or containsAny(lswep, { "weapon_zs_noxiousghoul" }) then
+		traits.ghoul_poison = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 400, minRange = 110, maxRange = 480, cd = 3.2, antiCade = true }
+	elseif lname == "frigid ghoul" or lname == "chilled ghoul" or lname == "frigid revenant"
+		or containsAny(lswep, { "chilledghoul", "frigidrevenant" }) then
+		traits.ghoul_poison = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 750, minRange = 140, maxRange = 760, cd = 3.2, antiCade = true }
+	elseif lname == "ghoul" or containsAny(lswep, { "weapon_zs_ghoul" }) then
+		traits.ghoul_poison = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 660, minRange = 140, maxRange = 680, cd = 3.2, antiCade = true }
+	elseif lname == "vile bloated zombie" or containsAny(lswep, { "vilebloatedzombie" }) then
+		traits.ghoul_poison = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 400, minRange = 110, maxRange = 480, cd = 3.8, antiCade = true }
+	elseif lname == "wild poison zombie" or containsAny(lswep, { "wildpoisonzombie" }) then
+		traits.ghoul_poison = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 420, minRange = 130, maxRange = 520, cd = 4.3, antiCade = true }
+	elseif lname == "poison zombie" or containsAny(lswep, { "weapon_zs_poisonzombie" }) then
+		traits.ghoul_poison = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 380, minRange = 130, maxRange = 470, cd = 4.3, antiCade = true }
+	elseif lname == "bonemesh" or containsAny(lswep, { "weapon_zs_bonemesh" }) then
+		traits.bonemesh_throw = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 600, minRange = 160, maxRange = 700, cd = 1.4, antiCade = true }
+	elseif lname == "doom crab" or lname == "extinction crab"
+		or containsAny(lswep, { "doomcrab", "extinctioncrab" }) then
+		traits.crab_bone_throw = true
+		traits.ranged_flesh = true
+		traits.ranged = true
+		rangedProfile = { speed = 600, minRange = 250, maxRange = 720, cd = 3.6, antiCade = true }
+	end
+
+	-- 2. Shade / Frost Shade rock/ice control + Shift shield (Death uses scythe, NOT shade_throw)
 	if lname == "shade" or lname == "frost shade"
 		or containsAny(lswep, { "weapon_zs_shade", "weapon_zs_frostshade" }) then
 		traits.shade_throw = true
+		traits.shade_shield = true
 		traits.ranged = true
 	end
 	if lname == "death" or containsAny(lswep, { "weapon_zs_deathscythe" }) then
+		traits.death_boss = true
 		traits.boss_special = true
 	end
 
-	-- 3. Devourer grapple hook
-	if containsAny(lname, { "devourer" }) or containsAny(lswep, { "devourer" }) then
+	-- 3. Devourer & 噩梦屠夫 grapple hook (2150 u/s) + 噩梦屠夫 fast Shade Shield
+	if containsAny(lname, { "devourer" }) or containsAny(lswep, { "devourer", "weapon_zs_butt_a" })
+		or string.find(name, "噩梦屠夫", 1, true) then
 		traits.devourer_grapple = true
 		traits.ranged = true
+		if containsAny(lswep, { "weapon_zs_butt_a" }) or string.find(name, "噩梦屠夫", 1, true) then
+			traits.shade_shield = true
+		end
 	end
 
-	-- 4. Giga Gore Child / Giga Shadow Child baby throwing
+	-- 4. Giga Gore Child / Giga Shadow Child baby throwing + 150u knockdown cry
 	if containsAny(lname, { "giga gore child", "giga shadow child" })
 		or containsAny(lswep, { "gigagorechild", "gigashadowchild" }) then
 		traits.giga_baby_throw = true
 		traits.boss_special = true
 	end
 
-	-- 5. Tank rock throw (extrazombie Tank)
+	-- 5. Puke Pus ranged 35-projectile vomit barrage (on IN_ATTACK, no melee!)
+	if containsAny(lname, { "puke pus" }) or containsAny(lswep, { "weapon_zs_pukepus" }) then
+		traits.pukepus_vomit = true
+		traits.ranged = true
+		traits.boss_special = true
+	end
+
+	-- 6. Howler (240u AoE fear/freeze + 50% DR + 80u ally battlecry on IN_ATTACK2)
+	if lname == "howler" or containsAny(lswep, { "weapon_zs_howler" }) then
+		traits.howler_howl = true
+		traits.boss_special = true
+	end
+
+	-- 7. The Butcher (30s 4x attack speed bloodlust on IN_RELOAD)
+	if lname == "the butcher" or containsAny(lswep, { "weapon_zs_butcherknifez" }) then
+		traits.butcher_bloodlust = true
+		traits.boss_special = true
+	end
+
+	-- 8. humantraitor (IN_RELOAD 6s invuln + 300u AOE ultimate, 120s CD — NOT disguise!)
+	if containsAny(lname, { "humantraitor" }) or containsAny(lswep, { "weapon_zs_boss_longsword" }) then
+		traits.humantraitor = true
+	end
+
+	-- 9. Wraith / Tormented Wraith (IN_SPEED slow-stealth; Tormented Wraith fast IN_ATTACK2 claw)
+	if containsAny(lname, { "wraith" }) or containsAny(lswep, { "wraith" }) then
+		traits.wraith_stealth = true
+		if containsAny(lname, { "tormented" }) or containsAny(lswep, { "tormented" }) then
+			traits.tormented_wraith = true
+		end
+	end
+
+	-- 10. Iron Armor (server-triggered zs_ironarmor_skill honeycomb bullet shield)
+	if containsAny(lname, { "iron armor" }) or containsAny(lswep, { "weapon_zs_ironarmor" }) then
+		traits.iron_armor_shield = true
+	end
+
+	-- 11. Legacy/optional addon traits (kept harmlessly for external class packs)
 	if lname == "tank" or containsAny(lswep, { "weapon_zs_tank" }) then
 		traits.tank_rock = true
 		traits.ranged = true
 		traits.large_hull_duck = true
 	end
-
-	-- 6. Undertaker / The Grave Digger dart / shovel special
-	if containsAny(lname, { "undertaker", "grave digger" })
-		or containsAny(lswep, { "undertaker", "graveshovel" }) then
+	if containsAny(lname, { "undertaker" }) or containsAny(lswep, { "undertaker" }) then
 		traits.undertaker_dart = true
 		traits.ranged = true
 	end
-
-	-- 7. Zombine grenade pull
 	if containsAny(lname, { "zombine" }) or containsAny(lswep, { "zombine" }) then
 		traits.zombine_grenade = true
 	end
-
-	-- 8. Disguise Zombie / Human Traitor
-	if containsAny(lname, { "disguisezombie", "disguise", "humantraitor" })
-		or containsAny(lswep, { "disguise" }) then
+	if containsAny(lname, { "disguisezombie", "disguise" }) or containsAny(lswep, { "disguise" }) then
 		traits.disguise = true
 	end
 
-	-- 9. Special non-Boss flagged heavy/boss classes in zombie_survival_change
-	-- (e.g., 噩梦屠夫, humantraitor, Giga Gore Child, Cool Wisp, Titan3, Iron Armor, Painful Skeletons)
-	if containsAny(lname, { "butcher", "nightmare", "howler", "tickle", "puke pus", "bonemesh", "cool wisp", "titan", "iron armor" })
-		or string.find(name, "屠夫", 1, true) then
+	-- 12. General heavy/boss flag for remaining non-Boss flagged heavy classes
+	if containsAny(lname, { "nightmare", "tickle", "titan", "ass kicker", "shit slapper" }) then
 		traits.boss_special = true
 	end
 
-	-- Compute dynamic barricade & chase weights from real class/SWEP stats
+	-- Compute dynamic barricade & chase weights from real CLASS.Attack or SWEP stats
 	local speed = tonumber(cls.Speed) or 180
 	local health = tonumber(cls.Health) or 100
 	local meleeDmg = 25
 	local propDmgBonus = 0
-	if swepTab then
+	if cls.Attack then
+		meleeDmg = tonumber(cls.Attack.damage) or meleeDmg
+		propDmgBonus = tonumber(cls.Attack.damage_vs_props) or propDmgBonus
+	elseif swepTab then
 		meleeDmg = tonumber(swepTab.MeleeDamage) or tonumber(swepTab.Primary and swepTab.Primary.Damage) or meleeDmg
 		propDmgBonus = tonumber(swepTab.MeleeDamageVsProps) or 0
 	end
@@ -192,6 +298,7 @@ local function buildClassInfo(idx, cls)
 		HullWidth = effectiveWidth,
 		WeaponClass = swepName,
 		Traits = traits,
+		RangedProfile = rangedProfile,
 		BarricadeWeight = barricadeWeight,
 		ChaseWeight = chaseWeight,
 		BalancedWeight = balancedWeight,

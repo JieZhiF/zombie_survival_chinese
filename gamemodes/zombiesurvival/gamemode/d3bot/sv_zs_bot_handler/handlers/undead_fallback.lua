@@ -83,67 +83,220 @@ local function findVisibleHumanInRange(bot, minDist, maxDist)
 	local botPos = bot:GetPos()
 	local minSqr = minDist * minDist
 	local maxSqr = maxDist * maxDist
+	local bestHuman = nil
+	local bestDistSqr = math.huge
 	for i = 1, #humans do
 		local pl = humans[i]
 		if IsValid(pl) then
 			local d2 = botPos:DistToSqr(pl:GetPos())
-			if d2 >= minSqr and d2 <= maxSqr and bot:D3bot_CanSeeTarget(nil, pl) then
-				return pl, d2
+			if d2 >= minSqr and d2 <= maxSqr and d2 < bestDistSqr and bot:D3bot_CanSeeTarget(nil, pl) then
+				bestDistSqr = d2
+				bestHuman = pl
 			end
 		end
 	end
-	return nil, math.huge
+	return bestHuman, bestDistSqr
+end
+
+---Compute gravity-compensated ballistic aim angle for projectile throwers using D3bot.GetTrajectories.
+local function computeBallisticAim(origin, targetPos, projSpeed)
+	if not origin or not targetPos then return nil end
+	if D3bot.GetTrajectories and projSpeed and projSpeed > 50 then
+		local trajs = D3bot.GetTrajectories(projSpeed, origin, targetPos, 2)
+		if trajs and trajs[1] then
+			local t = trajs[1]
+			return Angle(-math.deg(t.pitch), math.deg(t.yaw), 0)
+		end
+	end
+	local diff = targetPos - origin
+	if diff:LengthSqr() < 1 then return nil end
+	local ang = diff:Angle()
+	-- Fallback gentle gravity lift when target is at extreme range beyond ballistic apex
+	local dist = diff:Length()
+	if projSpeed and projSpeed > 50 then
+		local liftDeg = math.Clamp((dist / projSpeed) * 14, 0, 32)
+		ang.p = math.Clamp(ang.p - liftDeg, -65, 65)
+	end
+	return ang
 end
 
 ---Execute modular class-specific abilities driven by D3bot.ClassTraits.
-local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStuck, majorStuck)
+---Returns updated (aimAngle, forwardSpeed, sideSpeed).
+local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStuck, majorStuck, aimAngle, forwardSpeed, sideSpeed)
 	local ct = D3bot.ClassTraits
-	if not ct then return end
+	if not ct then return aimAngle, forwardSpeed, sideSpeed end
 	local info = ct.GetBotClassInfo(bot)
-	if not info or not info.Traits then return end
+	if not info or not info.Traits then return aimAngle, forwardSpeed, sideSpeed end
 
 	local traits = info.Traits
 	local vol = mem.Volatile
 	local now = CurTime()
+	local botPos = bot:GetPos()
+	local shootPos = bot:GetShootPos()
+	local wep = bot:GetActiveWeapon()
 
-	-- 1. Ghoul / Frigid Ghoul / Poison spit secondary attack
-	if traits.ghoul_poison then
-		if (vol.NextPoisonThrow or 0) <= now then
-			vol.NextPoisonThrow = now + 4.5 + math.random() * 2.5
-			if IsValid(mem.TgtOrNil) and bot:GetPos():DistToSqr(mem.TgtOrNil:GetPos()) <= 650 * 650 then
-				actions.Attack2 = true
+	-- 0. Chem Burster: NEVER detonate on wall hindrance; only trigger irreversible 2.1s charge near humans/barricade!
+	if traits.chem_burster then
+		local charging = IsValid(wep) and wep.GetChargeStart and (wep:GetChargeStart() > 0)
+		actions.Attack = false
+		if charging then
+			actions.Duck = false
+		else
+			local closeHuman = findVisibleHumanInRange(bot, 0, 260)
+			if closeHuman then
+				actions.Attack = true
+			elseif IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos
+				and botPos:DistToSqr(mem.BarricadeAttackPos) <= 115 * 115 then
+				local _, nearestHumanDist = D3bot.ZS.GetClosestHuman(botPos)
+				if nearestHumanDist <= 380 then
+					actions.Attack = true
+				end
 			end
 		end
+		return aimAngle, forwardSpeed, sideSpeed
 	end
 
-	-- 2. Giga Gore / Shadow Child: prioritize throwing babies (max 5 active)
-	if traits.giga_baby_throw then
-		bot.D3bot_BabyCount = bot.D3bot_BabyCount or 0
-		local canThrowBaby = bot.D3bot_BabyCount < 5
-		if facesHindrance and canThrowBaby then
+	-- 1. Death Boss: 1500u single-target teleport (NEVER double-tap Reload while teleporting!) + 20s skeleton summon
+	if traits.death_boss then
+		local isTeleporting = IsValid(wep) and wep.IsTeleporting and wep:IsTeleporting()
+		actions.Reload = false
+		if isTeleporting then
+			-- Stay locked until 15s teleport completes; do NOT press Reload (cancels teleport!)
+			forwardSpeed = 0
+			sideSpeed = 0
 			actions.Attack = false
-			if (vol.NextBabyThrow or 0) <= now then
-				vol.NextBabyThrow = now + 2.0
+			actions.Attack2 = false
+			return aimAngle, forwardSpeed, sideSpeed
+		end
+
+		local nextTele = (IsValid(wep) and wep.NextTeleport) or 0
+		if nextTele <= now and (vol.NextDeathTeleTry or 0) <= now then
+			local teleTgt = findVisibleHumanInRange(bot, 260, 1450)
+			if IsValid(teleTgt) then
+				local tPos = teleTgt:WorldSpaceCenter()
+				local desiredAng = (tPos - shootPos):Angle()
+				bot:D3bot_AngsRotateTo(desiredAng, 0.55)
+				aimAngle = mem.Angs
+				if bot:D3bot_IsLookingAt(tPos, 0.96) then
+					actions.Reload = true
+					vol.NextDeathTeleTry = now + 2.0
+				end
+			end
+		end
+
+		-- Summon 2 Reinforced Skeletons (Attack2, 20s CD) at medium/long range or against barricades
+		if (vol.NextDeathSummon or 0) <= now then
+			local visHuman = findVisibleHumanInRange(bot, 150, 900)
+			if visHuman or IsValid(mem.BarricadeAttackEntity) then
+				vol.NextDeathSummon = now + 2.0
 				actions.Attack2 = true
 			end
-		elseif canThrowBaby then
-			if (vol.NextBabyCheck or 0) <= now then
-				vol.NextBabyCheck = now + 0.5
-				local visHuman = findVisibleHumanInRange(bot, 0, 700)
-				vol.ShouldThrowBaby = (visHuman ~= nil) and (math.random(100) <= 50)
+		end
+		return aimAngle, forwardSpeed, sideSpeed
+	end
+
+	-- 2. humantraitor: IN_RELOAD "穿心剑" (6s invuln + 300u AOE, 120s CD) ONLY within 280u of visible humans!
+	if traits.humantraitor then
+		actions.Reload = false
+		if (vol.NextTraitorUltCheck or 0) <= now then
+			vol.NextTraitorUltCheck = now + 0.35
+			local closeHuman, d2 = findVisibleHumanInRange(bot, 0, 280)
+			local lowHp = bot:Health() < (bot:GetMaxHealth() * 0.80)
+			if closeHuman and (lowHp or d2 <= 220 * 220) then
+				actions.Reload = true
+				vol.NextTraitorUltCheck = now + 5.0
 			end
-			if vol.ShouldThrowBaby then
+		end
+		return aimAngle, forwardSpeed, sideSpeed
+	end
+
+	-- 3. Ranged flesh / poison / frost / bone throwers (Ghoul, Elder/Noxious/Frigid, Frigid Revenant,
+	--    Vile Bloated, Poison/Wild Poison Zombie, Bonemesh, Doom/Extinction Crab)
+	--    Enforces LOS + parabolic gravity elevation; NEVER fires Doom/Extinction Crab self-root at point-blank!
+	if traits.ranged_flesh and info.RangedProfile then
+		local prof = info.RangedProfile
+		if (vol.NextRangedThrow or 0) <= now then
+			local throwTargetPos = nil
+			local visHuman = findVisibleHumanInRange(bot, prof.minRange, prof.maxRange)
+			if IsValid(visHuman) then
+				throwTargetPos = visHuman:WorldSpaceCenter() + visHuman:GetVelocity() * 0.35
+			elseif prof.antiCade and IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos then
+				local bDistSqr = botPos:DistToSqr(mem.BarricadeAttackPos)
+				if bDistSqr >= (prof.minRange * 0.5) ^ 2 and bDistSqr <= prof.maxRange * prof.maxRange then
+					throwTargetPos = mem.BarricadeAttackPos
+				end
+			end
+
+			if throwTargetPos then
+				local bAng = computeBallisticAim(shootPos, throwTargetPos, prof.speed)
+				if bAng then
+					bot:D3bot_AngsRotateTo(bAng, 0.65)
+					aimAngle = mem.Angs
+				end
 				actions.Attack2 = true
+				vol.NextRangedThrow = now + (prof.cd or 3.5) + math.random() * 0.8
 			end
 		end
 	end
 
-	-- 3. Shade / Frost Shade / Death: summon & throw rock/object at barricades or humans
+	-- 4. Giga Gore / Shadow Child: NEVER disable melee on barricades; throw babies at mid-range; use Reload 150u AoE cry!
+	if traits.giga_baby_throw then
+		if (vol.NextGigaCry or 0) <= now then
+			local cryHuman = findVisibleHumanInRange(bot, 0, 150)
+			if cryHuman then
+				actions.Reload = true
+				vol.NextGigaCry = now + 8.5
+			end
+		end
+
+		if (vol.NextBabyThrow or 0) <= now then
+			local visHuman = findVisibleHumanInRange(bot, 180, 750)
+			if IsValid(visHuman) and not facesHindrance then
+				local tPos = visHuman:WorldSpaceCenter()
+				local bAng = computeBallisticAim(shootPos, tPos, 650)
+				if bAng then
+					bot:D3bot_AngsRotateTo(bAng, 0.55)
+					aimAngle = mem.Angs
+				end
+				actions.Attack2 = true
+				vol.NextBabyThrow = now + 3.0 + math.random() * 1.0
+			end
+		end
+	end
+
+	-- 5. Puke Pus: 35-projectile vomit barrage on IN_ATTACK (no melee!); requires visible human or active barricade
+	if traits.pukepus_vomit then
+		actions.Attack = false
+		local vomitTargetPos = nil
+		local visHuman, d2 = findVisibleHumanInRange(bot, 0, 520)
+		if IsValid(visHuman) then
+			vomitTargetPos = visHuman:WorldSpaceCenter() + visHuman:GetVelocity() * 0.25
+			-- Hold comfortable mid-range standoff while vomiting instead of walking into shotgun barrels
+			if d2 <= 320 * 320 and d2 >= 140 * 140 then
+				forwardSpeed = 0
+				sideSpeed = 0
+			end
+		elseif IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos
+			and botPos:DistToSqr(mem.BarricadeAttackPos) <= 450 * 450 then
+			vomitTargetPos = mem.BarricadeAttackPos
+		end
+
+		if vomitTargetPos then
+			local bAng = computeBallisticAim(shootPos, vomitTargetPos, 680)
+			if bAng then
+				bot:D3bot_AngsRotateTo(bAng, 0.5)
+				aimAngle = mem.Angs
+			end
+			actions.Attack = true
+		end
+	end
+
+	-- 6. Shade / Frost Shade: LOS-gated rock/ice summon, aim-before-throw, standoff distance & prop grab
 	if traits.shade_throw then
 		local controlClass = (info.Name == "Frost Shade") and "env_frostshadecontrol" or "env_shadecontrol"
 		local hasRock = false
 		if (vol.NextShadeScan or 0) <= now then
-			vol.NextShadeScan = now + 0.25
+			vol.NextShadeScan = now + 0.2
 			for _, ent in ipairs(ents.FindByClass(controlClass)) do
 				if IsValid(ent) and ent:GetOwner() == bot and IsValid(ent:GetParent()) then
 					hasRock = true
@@ -155,36 +308,155 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			hasRock = vol.ShadeHasRock == true
 		end
 
-		local wantsThrow = facesHindrance or IsValid(mem.BarricadeAttackEntity)
-			or (IsValid(mem.TgtOrNil) and bot:GetPos():DistToSqr(mem.TgtOrNil:GetPos()) <= 600 * 600)
-		if wantsThrow then
+		local shieldActive = bot.ShadeShield and IsValid(bot.ShadeShield)
+		local throwTargetPos = nil
+		local visHuman, d2 = findVisibleHumanInRange(bot, 0, 680)
+		if IsValid(visHuman) then
+			throwTargetPos = visHuman:WorldSpaceCenter() + visHuman:GetVelocity() * 0.25
+			-- Hold mid-range standoff when target is visible and clear
+			if d2 >= 200 * 200 and d2 <= 440 * 440 then
+				forwardSpeed = 0
+			end
+		elseif IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos
+			and botPos:DistToSqr(mem.BarricadeAttackPos) <= 520 * 520 then
+			throwTargetPos = mem.BarricadeAttackPos
+		end
+
+		actions.Attack = false
+		if throwTargetPos and not shieldActive then
+			local bAng = computeBallisticAim(shootPos, throwTargetPos, 1000)
+			if bAng then
+				bot:D3bot_AngsRotateTo(bAng, 0.55)
+				aimAngle = mem.Angs
+			end
 			if hasRock then
-				if (vol.NextShadeThrow or 0) <= now then
-					vol.NextShadeThrow = now + 0.7
+				if (vol.NextShadeThrow or 0) <= now and bot:D3bot_IsLookingAt(throwTargetPos, 0.90) then
+					vol.NextShadeThrow = now + 0.75
 					actions.Attack = true
 				end
 			else
 				if (vol.NextShadeReload or 0) <= now then
-					vol.NextShadeReload = now + 1.2
+					vol.NextShadeReload = now + 1.1
 					actions.Reload = true
 				end
 			end
 		end
 	end
 
-	-- 4. Devourer: grapple hook visible human at 200-800 range
-	if traits.devourer_grapple then
-		if (vol.NextGrappleCheck or 0) <= now then
-			vol.NextGrappleCheck = now + 0.5
-			local target = findVisibleHumanInRange(bot, 200, 800)
-			vol.GrappleTarget = target
-		end
-		if IsValid(vol.GrappleTarget) then
-			actions.Attack2 = true
+	-- 7. Shade / Frost Shade / 噩梦屠夫 Shift Shield (IN_SPEED toggle — pulse 1 tick, NEVER hold continuously!)
+	if traits.shade_shield and bot:IsOnGround() then
+		local shieldActive = bot.ShadeShield and IsValid(bot.ShadeShield)
+		local recentlyHit = vol.LastDamagedAt and (now - vol.LastDamagedAt < 1.5)
+		local shieldReady = (not bot.NextShield or bot.NextShield <= now) and (vol.NextShieldPulse or 0) <= now
+		if shieldReady then
+			local visHuman, d2 = findVisibleHumanInRange(bot, 0, 750)
+			if not shieldActive and recentlyHit and IsValid(visHuman) and d2 >= 160 * 160 and not vol.ShadeHasRock then
+				actions.AltUse = true
+				vol.NextShieldPulse = now + 0.9
+			elseif shieldActive and ((not recentlyHit and (not vol.LastDamagedAt or now - vol.LastDamagedAt > 3.5))
+				or (IsValid(visHuman) and d2 < 120 * 120)) then
+				actions.AltUse = true
+				vol.NextShieldPulse = now + 0.9
+			end
 		end
 	end
 
-	-- 5. Tank: rock throw at medium/long range or barricades
+	-- 8. Charger: IN_ATTACK2 critical charge along clear line at visible human or barricade (160-650u)
+	if traits.charger_charge and bot:IsOnGround() then
+		local isCharging = IsValid(wep) and ((wep.IsCharging and wep:IsCharging()) or (wep.GetChargeStart and wep:GetChargeStart() > 0))
+		if not isCharging and (vol.NextChargeCheck or 0) <= now then
+			vol.NextChargeCheck = now + 0.35
+			local chargeTargetPos = nil
+			local visHuman = findVisibleHumanInRange(bot, 160, 650)
+			if IsValid(visHuman) then
+				chargeTargetPos = visHuman:WorldSpaceCenter()
+			elseif IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos then
+				local bd2 = botPos:DistToSqr(mem.BarricadeAttackPos)
+				if bd2 >= 140 * 140 and bd2 <= 520 * 520 then
+					chargeTargetPos = mem.BarricadeAttackPos
+				end
+			end
+			if chargeTargetPos then
+				local cAng = (chargeTargetPos - shootPos):Angle()
+				bot:D3bot_AngsRotateTo(cAng, 0.55)
+				aimAngle = mem.Angs
+				if bot:D3bot_IsLookingAt(chargeTargetPos, 0.90) then
+					actions.Attack2 = true
+					vol.NextChargeCheck = now + 2.5
+				end
+			end
+		end
+	end
+
+	-- 9. Devourer & 噩梦屠夫: grapple hook visible human at 200-850 range WITH explicit aim-on-target!
+	if traits.devourer_grapple then
+		if (vol.NextGrappleCheck or 0) <= now then
+			vol.NextGrappleCheck = now + 0.35
+			local target = findVisibleHumanInRange(bot, 200, 850)
+			vol.GrappleTarget = target
+		end
+		if IsValid(vol.GrappleTarget) and bot:D3bot_CanSeeTarget(nil, vol.GrappleTarget) then
+			local tPos = vol.GrappleTarget:WorldSpaceCenter() + vol.GrappleTarget:GetVelocity() * 0.2
+			local gAng = (tPos - shootPos):Angle()
+			bot:D3bot_AngsRotateTo(gAng, 0.65)
+			aimAngle = mem.Angs
+			if bot:D3bot_IsLookingAt(tPos, 0.94) then
+				actions.Attack2 = true
+			end
+		else
+			vol.GrappleTarget = nil
+		end
+	end
+
+	-- 10. Wraith / Tormented Wraith: hold IN_SPEED to stealth-approach at 180-600u; Tormented Wraith fast Attack2 claw!
+	if traits.wraith_stealth then
+		local visHuman, d2 = findVisibleHumanInRange(bot, 0, 620)
+		if IsValid(visHuman) and d2 >= 180 * 180 and not actions.Attack then
+			actions.Speed = true
+		end
+		if traits.tormented_wraith and IsValid(visHuman) and d2 <= 95 * 95 then
+			-- Prefer fast 0.4s right-click claw against moving humans
+			if visHuman:GetVelocity():Length2DSqr() > 80 * 80 then
+				actions.Attack = false
+				actions.Attack2 = true
+			end
+		end
+	end
+
+	-- 11. Iron Armor: trigger server-side zs_ironarmor_skill honeycomb shield when taking gunfire
+	if traits.iron_armor_shield then
+		local recentlyHit = vol.LastDamagedAt and (now - vol.LastDamagedAt < 1.0)
+		local readyAt = bot.NextIronArmorSkill or 0
+		if recentlyHit and readyAt <= now and concommand and concommand.Run then
+			concommand.Run(bot, "zs_ironarmor_skill", {}, "")
+		end
+	end
+
+	-- 12. Howler: 240u AoE warcry (50% DR + 80u ally buff + 240u human freeze/disarm)
+	if traits.howler_howl then
+		if (vol.NextHowlCheck or 0) <= now then
+			vol.NextHowlCheck = now + 0.35
+			local closeHuman = findVisibleHumanInRange(bot, 0, 240)
+			if closeHuman then
+				actions.Attack2 = true
+				vol.NextHowlCheck = now + 1.5
+			end
+		end
+	end
+
+	-- 13. The Butcher: IN_RELOAD 30s 4x attack speed bloodlust when closing in on living humans
+	if traits.butcher_bloodlust then
+		if (vol.NextBloodlustCheck or 0) <= now then
+			vol.NextBloodlustCheck = now + 0.5
+			local closeHuman = findVisibleHumanInRange(bot, 0, 280)
+			if closeHuman then
+				actions.Reload = true
+				vol.NextBloodlustCheck = now + 4.0
+			end
+		end
+	end
+
+	-- 14. Legacy optional addon traits (Tank / Undertaker / Zombine / Disguise Zombie)
 	if traits.tank_rock then
 		if (vol.NextTankRock or 0) <= now then
 			vol.NextTankRock = now + 3.0 + math.random() * 1.5
@@ -194,8 +466,6 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			end
 		end
 	end
-
-	-- 6. Undertaker / The Grave Digger: ranged dart / special throw
 	if traits.undertaker_dart then
 		if (vol.NextDartCheck or 0) <= now then
 			vol.NextDartCheck = now + 1.5
@@ -205,8 +475,6 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			end
 		end
 	end
-
-	-- 7. Zombine: pull grenade when closing in on a human or low HP near enemies
 	if traits.zombine_grenade then
 		if (vol.NextGrenadeCheck or 0) <= now then
 			vol.NextGrenadeCheck = now + 1.0
@@ -217,25 +485,23 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			end
 		end
 	end
-
-	-- 8. Disguise Zombie: toggle disguise when approaching at medium range
 	if traits.disguise then
 		if (vol.NextDisguiseCheck or 0) <= now then
 			vol.NextDisguiseCheck = now + 4.0
-			if IsValid(mem.TgtOrNil) and bot:GetPos():DistToSqr(mem.TgtOrNil:GetPos()) > 220 * 220 then
+			if IsValid(mem.TgtOrNil) and botPos:DistToSqr(mem.TgtOrNil:GetPos()) > 220 * 220 then
 				actions.Reload = true
 			end
 		end
 	end
 
-	-- 9. Large hull bosses: duck when stuck or facing doorways/hindrances
+	-- 15. Large hull bosses: duck when stuck or facing doorways/hindrances
 	if traits.large_hull_duck then
 		if facesHindrance or minorStuck or majorStuck then
 			actions.Duck = true
 		end
 	end
 
-	-- 10. Door opener bosses (Doom Crab, Extinction Crab, huge bosses): USE doors instead of punching them
+	-- 16. Door opener bosses (Doom Crab, Extinction Crab, huge bosses): USE doors instead of punching them
 	if traits.door_opener and facesHindrance and (vol.NextDoorOpenerTrace or 0) <= now then
 		vol.NextDoorOpenerTrace = now + 0.25
 		local eyePos = bot:EyePos()
@@ -254,20 +520,31 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 		end
 	end
 
-	-- 11. General Boss smart specials (no zs* map prefix restriction!)
-	if traits.boss_special and not traits.giga_baby_throw and not traits.shade_throw then
+	-- 17. Fallback Boss specials ONLY for bosses without dedicated ability handlers above
+	if traits.boss_special
+		and not traits.giga_baby_throw
+		and not traits.shade_throw
+		and not traits.death_boss
+		and not traits.humantraitor
+		and not traits.pukepus_vomit
+		and not traits.bonemesh_throw
+		and not traits.crab_bone_throw
+		and not traits.devourer_grapple
+		and not traits.howler_howl
+		and not traits.butcher_bloodlust
+		and not traits.wisp_fly
+		and not traits.iron_armor_shield then
 		if (vol.NextBossSpecialCheck or 0) <= now then
-			vol.NextBossSpecialCheck = now + 0.35
-			local closeHuman = findVisibleHumanInRange(bot, 0, 200)
+			vol.NextBossSpecialCheck = now + 0.45
+			local closeHuman = findVisibleHumanInRange(bot, 0, 180)
 			vol.BossShouldSpecial = (closeHuman ~= nil)
 		end
 		if vol.BossShouldSpecial then
 			actions.Attack2 = true
-			if math.random(1, 3) == 1 then
-				actions.Reload = true
-			end
 		end
 	end
+
+	return aimAngle, forwardSpeed, sideSpeed
 end
 
 --------------------------------------------------------------------------------
@@ -321,30 +598,105 @@ function HANDLER.EvaluateStuckRecovery(state)
 	return "none"
 end
 
----Find a clear nearby nav node position to gently unstick a Boss bot without suiciding.
+---Find a clear neighbor nav node 120-400u away (satisfying Boss hull width/height) to gently unstick a Boss bot without suiciding.
+---Falls back to nearest node only when no neighbor candidate in 120-400u is clear.
 local function tryWarpBossToNavNode(bot)
 	local nav = D3bot.NavGraph
 	if not nav or not nav.GetNearestNode or not nav.GetNodePos then return false end
-	local node = nav.GetNearestNode(bot:GetPos())
-	if not node then return false end
-	local nodePos = nav.GetNodePos(node)
-	if not nodePos then return false end
+	local botPos = bot:GetPos()
+	local startNode = nav.GetNearestNode(botPos)
+	if not startNode then return false end
 
-	local dest = nodePos + Vector(0, 0, 8)
+	local mem = bot.D3bot_Mem
+	local hullWidth = (mem and mem.HullWidth) or 32
+	local crouchHeight = (mem and mem.CrouchHeight) or 36
 	local mins, maxs = bot:GetHull()
-	local tr = util.TraceHull({
-		start = dest,
-		endpos = dest + Vector(0, 0, 4),
-		mins = mins or Vector(-16, -16, 0),
-		maxs = maxs or Vector(16, 16, 72),
-		filter = bot,
-		mask = MASK_PLAYERSOLID,
-	})
-	if tr.Hit then return false end
+	mins = mins or Vector(-16, -16, 0)
+	maxs = maxs or Vector(16, 16, 72)
 
-	bot:SetPos(dest)
+	local function isNodeClearForBoss(node)
+		local pos = nav.GetNodePos(node)
+		if not pos then return nil end
+		local params = nav.GetNodeParams and nav.GetNodeParams(node) or nil
+		if params then
+			local maxH = tonumber(params.MaxHeight)
+			if maxH and maxH < crouchHeight then return nil end
+			local maxW = tonumber(params.MaxWidth)
+			if maxW and maxW < hullWidth then return nil end
+		end
+		if hullWidth > 36 and node.GetSizeX and node.GetSizeY then
+			local sx, sy = node:GetSizeX(), node:GetSizeY()
+			if sx and sy and math.max(sx, sy) < hullWidth * 0.85 then
+				return nil
+			end
+		end
+		local dest = pos + Vector(0, 0, 8)
+		local tr = util.TraceHull({
+			start = dest,
+			endpos = dest + Vector(0, 0, 4),
+			mins = mins,
+			maxs = maxs,
+			filter = bot,
+			mask = MASK_PLAYERSOLID,
+		})
+		if tr.Hit then return nil end
+		return dest
+	end
+
+	-- 2-hop BFS over nav neighbors to pick a clear node 120-400u away (biased toward target if valid)
+	local tgtPos = (mem and IsValid(mem.TgtOrNil) and mem.TgtOrNil:GetPos()) or (mem and mem.PosTgtOrNil) or nil
+	local bestDest, bestScore = nil, math.huge
+	if nav.ForEachNeighbor then
+		local visited = {}
+		local keyFn = nav.GetNodeKey or function(n) return n end
+		visited[keyFn(startNode)] = true
+		local hop1 = {}
+		nav.ForEachNeighbor(startNode, function(nbr)
+			local k = keyFn(nbr)
+			if not visited[k] then
+				visited[k] = true
+				hop1[#hop1 + 1] = nbr
+			end
+		end)
+		local candidates = {}
+		for i = 1, #hop1 do
+			candidates[#candidates + 1] = hop1[i]
+			nav.ForEachNeighbor(hop1[i], function(nbr2)
+				local k2 = keyFn(nbr2)
+				if not visited[k2] then
+					visited[k2] = true
+					candidates[#candidates + 1] = nbr2
+				end
+			end)
+		end
+		for i = 1, #candidates do
+			local cand = candidates[i]
+			local cPos = nav.GetNodePos(cand)
+			if cPos then
+				local d2 = botPos:DistToSqr(cPos)
+				if d2 >= 120 * 120 and d2 <= 400 * 400 then
+					local dest = isNodeClearForBoss(cand)
+					if dest then
+						local score = tgtPos and dest:DistToSqr(tgtPos) or d2
+						if score < bestScore then
+							bestScore = score
+							bestDest = dest
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if not bestDest then
+		bestDest = isNodeClearForBoss(startNode)
+	end
+	if not bestDest then return false end
+
+	bot:SetPos(bestDest)
 	return true
 end
+HANDLER.TryWarpBossToNavNode = tryWarpBossToNavNode
 
 --------------------------------------------------------------------------------
 -- Handler Interface
@@ -385,43 +737,28 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 
 	actions = actions or {}
 
-	-- Search for barricade entity on hindrance (throttled to 5Hz); flag nest blocking into unified obstacle avoidance
-	local scanNow = CurTime()
-	if facesHindrance and (scanNow - (bot.D3bot_LastDamage or 0) > 1.5) and (vol.NextBarricadeScan or 0) <= scanNow then
-		vol.NextBarricadeScan = scanNow + 0.2
-		local entity, entityPos = bot:D3bot_FindBarricadeEntity(1)
-		if IsValid(entity) and entityPos then
-			if entity:GetClass() == "prop_creepernest" then
-				vol.NestBlockingStart = vol.NestBlockingStart or scanNow
-			else
-				mem.BarricadeAttackEntity = entity
-				mem.BarricadeAttackPos = entityPos
-				mem.BarricadeLockUntil = scanNow + 3.0
-			end
-		end
+	-- Active barricade scan on hindrance (no 1.5s D3bot_LastDamage blind gap; probes along moveDir + EyeAngles)
+	local scanMoveDir = nil
+	if mem.NextNodeOrNil then
+		local np = D3bot.Basics.GetNodePos(mem.NextNodeOrNil)
+		if np then scanMoveDir = np - bot:GetPos() end
+	elseif mem.PosTgtOrNil then
+		scanMoveDir = mem.PosTgtOrNil - bot:GetPos()
+	elseif IsValid(mem.TgtOrNil) then
+		scanMoveDir = mem.TgtOrNil:GetPos() - bot:GetPos()
+	end
+	if D3bot.Basics.ScanBarricadeOnHindrance then
+		D3bot.Basics.ScanBarricadeOnHindrance(bot, mem, facesHindrance == true, scanMoveDir)
 	end
 
-	-- Ambush behavior movement (coordinated by D3bot.Director)
+	-- Ambush behavior (DEC-04): travel via NavMesh (PosTgtOrNil set in ThinkFunction); only crouch & watch once arrived!
+	local inAmbushStationary = false
 	if isStandardZSMap() and vol.BehaviorState == "ambush" and vol.AmbushPosition then
 		local botPos = bot:GetPos()
-		local dir = vol.AmbushPosition - botPos
-		dir.z = 0
-		local dist = dir:Length()
-
-		if dist > 50 then
-			dir:Normalize()
-			bot:D3bot_AngsRotateTo(dir:Angle(), D3bot.BotAngLerpFactor)
-			local fwdVec = mem.Angs:Forward()
-			fwdVec.z = 0
-			fwdVec:Normalize()
-			local rightVec = mem.Angs:Right()
-			rightVec.z = 0
-			rightVec:Normalize()
-			forwardSpeed = dir:Dot(fwdVec) * (bot:GetMaxSpeed() or 250)
-			sideSpeed = dir:Dot(rightVec) * (bot:GetMaxSpeed() or 250)
-			aimAngle = mem.Angs
-			actions.Attack = false
-		else
+		local dx = vol.AmbushPosition.x - botPos.x
+		local dy = vol.AmbushPosition.y - botPos.y
+		if (dx * dx + dy * dy) <= 55 * 55 then
+			inAmbushStationary = true
 			forwardSpeed = 0
 			sideSpeed = 0
 			actions.Duck = true
@@ -451,66 +788,30 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 					aimAngle = mem.Angs
 				end
 			end
+		else
+			-- Walking to ambush spot via NavMesh: do not blindly swing along the way unless clearing a locked barricade
+			if not IsValid(mem.BarricadeAttackEntity) then
+				actions.Attack = false
+			end
 		end
 	end
 
-	-- Execute modular class traits (all 81 classes)
-	executeClassAbilities(bot, mem, actions, facesHindrance, minorStuck, majorStuck)
+	-- Execute modular class traits (all 75 zombie_survival_change classes)
+	aimAngle, forwardSpeed, sideSpeed = executeClassAbilities(
+		bot, mem, actions, facesHindrance, minorStuck, majorStuck, aimAngle, forwardSpeed, sideSpeed
+	)
 
-	-- Staged stuck recovery (stage 1: retarget & repath; stage 2: suicide for regular/baby, nav-node warp for Boss)
-	local now = CurTime()
+	-- Unified net-displacement staged stuck recovery (stage 1: retarget & repath; stage 2: suicide / Boss clear-neighbor warp)
 	local isBaby = bot.D3bot_IsBabyBot and bot:D3bot_IsBabyBot() or false
 	local isBoss = D3bot.ClassTraits and D3bot.ClassTraits.IsBoss(bot:GetZombieClass()) or false
-	local attackingBarricade = IsValid(mem.BarricadeAttackEntity) and (mem.BarricadeLockUntil or 0) > now
-
-	if majorStuck or (facesHindrance and (not bot.D3bot_LastDamage or now - bot.D3bot_LastDamage > 4)) then
-		vol.StuckSince = vol.StuckSince or now
-	elseif not facesHindrance and bot:GetVelocity():Length2DSqr() > 40 * 40 then
-		vol.StuckSince = nil
-		vol.StuckStage = nil
-	end
-
-	if vol.StuckSince then
-		local stuckState = vol._StuckState
-		if not stuckState then
-			stuckState = {}
-			vol._StuckState = stuckState
-		end
-		stuckState.now = now
-		stuckState.stuckSince = vol.StuckSince
-		stuckState.lastDamage = bot.D3bot_LastDamage or 0
-		stuckState.isBoss = isBoss
-		stuckState.isBaby = isBaby
-		stuckState.suicideEnabled = D3bot.StuckSuicideEnabled ~= false
-		stuckState.suicideSec = D3bot.StuckSuicideSec or 15
-		stuckState.attackingBarricade = attackingBarricade
-		stuckState.lastWarpAt = vol.LastBossWarpAt or -999
-		stuckState.stuckStage = vol.StuckStage or 0
-
-		local action = HANDLER.EvaluateStuckRecovery(stuckState)
-
-		if action == "retarget" then
-			vol.StuckStage = 1
-			mem.BarricadeAttackEntity = nil
-			mem.BarricadeAttackPos = nil
-			mem.BarricadeLockUntil = nil
-			mem.ForceRecomputePath = true
-			actions.Jump = true
-			actions.Duck = true
-			HANDLER.RerollTarget(bot)
-		elseif action == "warp" then
-			vol.LastBossWarpAt = now
-			vol.StuckSince = now
-			vol.StuckStage = 1
-			if tryWarpBossToNavNode(bot) then
-				mem.ForceRecomputePath = true
-				HANDLER.RerollTarget(bot)
-			end
-		elseif action == "suicide" then
-			vol.StuckSince = nil
-			vol.StuckStage = nil
-			bot:Kill()
-		end
+	if D3bot.Basics.UpdateStuckRecovery then
+		D3bot.Basics.UpdateStuckRecovery(bot, mem, actions, facesHindrance == true, majorStuck == true, {
+			skipStuck = inAmbushStationary == true,
+			isBoss = isBoss,
+			isBaby = isBaby,
+			onRetarget = HANDLER.RerollTarget,
+			onWarp = tryWarpBossToNavNode,
+		})
 	end
 
 	local buttons = D3bot.Basics.ActionsToButtons(actions)
@@ -621,40 +922,65 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
-	-- 2. Staggered Barricade Ambush (delegated to Director + Scheduler; zero ents.GetAll)
+	-- 2. Staggered Barricade Ambush (DEC-04: NavMesh routing, combat guard, 0.1s reactive exit)
 	local isBoss = D3bot.ClassTraits and D3bot.ClassTraits.IsBoss(bot:GetZombieClass())
 	if isStandardZSMap() and not isBoss and dir then
+		local state = vol.BehaviorState or "normal"
+		local checkInterval = (state == "ambush") and 0.1 or 0.4
 		if (vol.NextBehaviorCheck or 0) <= now then
-			vol.NextBehaviorCheck = now + 0.5
-			local state = vol.BehaviorState or "normal"
+			vol.NextBehaviorCheck = now + checkInterval
 			local currentWave = (GAMEMODE and GAMEMODE.GetWave and GAMEMODE:GetWave()) or 0
 
 			if state == "normal" and not vol.AmbushTriggered and dir.ShouldStartAmbush(bot) then
 				local _, nearestDist = D3bot.ZS.GetClosestHuman(botPos)
-				vol.AmbushTriggered = true
-				vol.AmbushWave = currentWave
-				if nearestDist > HANDLER.BarricadeSkipRange then
+				local recentlyHurt = vol.LastDamagedAt and (now - vol.LastDamagedAt < 4.0)
+				local breakingCade = IsValid(mem.BarricadeAttackEntity) and (mem.BarricadeLockUntil or 0) > now
+				-- Block entering ambush while actively in combat (<350u human, recent damage, or breaching barricade)
+				if nearestDist > 350 and not recentlyHurt and not breakingCade then
+					vol.AmbushTriggered = true
+					vol.AmbushWave = currentWave
 					vol.BehaviorState = "ambush"
 					vol.AmbushStartTime = now
 					vol.AmbushPosition = nil
+					vol.NextBehaviorCheck = now + 0.1
 					dir.RequestAmbushSpot(bot)
+					local spot = dir.GetAmbushSpot and dir.GetAmbushSpot(bot) or nil
+					if spot then
+						vol.AmbushPosition = spot
+						bot:D3bot_SetPosTgtOrNil(spot, 45)
+						mem.ForceRecomputePath = true
+					end
 				end
 			elseif state == "ambush" then
 				if not vol.AmbushPosition then
 					local spot = dir.GetAmbushSpot(bot)
 					if spot then
 						vol.AmbushPosition = spot
+						-- Route to ambush spot via NavMesh instead of straight-line wall slamming!
+						bot:D3bot_SetPosTgtOrNil(spot, 45)
+						mem.ForceRecomputePath = true
 					else
 						dir.RequestAmbushSpot(bot)
 					end
+				elseif mem.PosTgtOrNil ~= vol.AmbushPosition then
+					bot:D3bot_SetPosTgtOrNil(vol.AmbushPosition, 45)
+					mem.ForceRecomputePath = true
 				end
 
 				local shouldEnd = false
 				local allowRetry = false
-				if vol.AmbushPosition then
+				local recentlyHurt = vol.LastDamagedAt and vol.AmbushStartTime and (vol.LastDamagedAt >= vol.AmbushStartTime)
+				if recentlyHurt then
+					shouldEnd = true
+				else
 					local visHuman = findVisibleHumanInRange(bot, 0, 450)
 					if visHuman then
 						shouldEnd = true
+					else
+						local _, nearDist = D3bot.ZS.GetClosestHuman(botPos)
+						if nearDist and nearDist <= 220 then
+							shouldEnd = true
+						end
 					end
 				end
 				if not shouldEnd and vol.AmbushStartTime and (now - vol.AmbushStartTime > HANDLER.BarricadeAmbushTimeout) then
@@ -667,6 +993,12 @@ function HANDLER.ThinkFunction(bot)
 					vol.AmbushPosition = nil
 					vol.AmbushStartTime = nil
 					dir.ClearAmbush(bot)
+					if mem.PosTgtOrNil then
+						mem.PosTgtOrNil = nil
+						mem.PosTgtProximity = nil
+					end
+					HANDLER.RerollTarget(bot)
+					mem.ForceRecomputePath = true
 					if allowRetry then
 						vol.AmbushTriggered = nil
 					end
@@ -680,58 +1012,63 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
-	-- 3. Nearby target acquisition + ZSDowned awareness (prioritize rescuers or downed humans)
-	if not hasLockedNestTarget then
-		if not mem.nextUpdateSurroundingPlayers or mem.nextUpdateSurroundingPlayers < now then
-			local tgtIsPlayer = IsValid(mem.TgtOrNil) and mem.TgtOrNil:IsPlayer()
-			local fixDistSqr = HANDLER.BotTgtFixationDistMin * HANDLER.BotTgtFixationDistMin
-			if not IsValid(mem.TgtOrNil) or (not tgtIsPlayer and vol.StuckSince) or mem.TgtOrNil:GetPos():DistToSqr(botPos) > fixDistSqr then
-				mem.nextUpdateSurroundingPlayers = now + 0.9 + math.random() * 0.2
-
-				-- Check nearby living humans first (rescuers get priority!)
-				local humans = wc and wc.GetHumans() or {}
-				local bestTarget = nil
-				local bestScore = math.huge
-				for i = 1, #humans do
-					local pl = humans[i]
-					if IsValid(pl) and HANDLER.CanBeTgt(bot, pl) then
-						local d2 = botPos:DistToSqr(pl:GetPos())
-						if d2 < 500 * 500 then
-							-- Prioritize humans currently reviving a downed teammate!
-							local isRescuing = dir and dir.IsRescuing and dir.IsRescuing(pl)
-							local score = isRescuing and (d2 * 0.25) or d2
-							if score < bestScore and bot:D3bot_CanSeeTarget(nil, pl) then
-								bestScore = score
-								bestTarget = pl
-							end
-						end
-					end
-				end
-
-				-- If no standing human nearby, check downed humans to finish/camp them
-				if not bestTarget and dir then
-					local downed = dir.GetDownedHumans()
-					for i = 1, #downed do
-						local dPl = downed[i]
-						local dPos = dir.GetDownedPos(dPl)
-						if IsValid(dPl) and dPos and botPos:DistToSqr(dPos) < 450 * 450 then
-							bestTarget = dPl
-							break
-						end
-					end
-				end
-
-				if bestTarget then
-					bot:D3bot_SetTgtOrNil(bestTarget, false, nil)
-					mem.nextUpdateSurroundingPlayers = now + 4.5
-				end
-			end
+	-- 3. Zero-delay target validity check & 0.25s hysteresis nearby human scan (DEC-02)
+	local inAmbush = vol.BehaviorState == "ambush"
+	if not hasLockedNestTarget and not inAmbush then
+		-- Zero-delay per-tick target alive/legal check (no 1s corpse-slashing lag!)
+		if mem.TgtOrNil and not HANDLER.CanBeTgt(bot, mem.TgtOrNil) then
+			HANDLER.RerollTarget(bot)
 		end
 
-		if not mem.nextCheckTarget or mem.nextCheckTarget < now then
-			mem.nextCheckTarget = now + 0.9 + math.random() * 0.2
-			if not HANDLER.CanBeTgt(bot, mem.TgtOrNil) then
-				HANDLER.RerollTarget(bot)
+		if not mem.nextUpdateSurroundingPlayers or mem.nextUpdateSurroundingPlayers <= now then
+			mem.nextUpdateSurroundingPlayers = now + 0.25
+
+			local curTgt = mem.TgtOrNil
+			local curIsPlayer = IsValid(curTgt) and curTgt:IsPlayer() and HANDLER.CanBeTgt(bot, curTgt)
+			local curVisible = curIsPlayer and bot:D3bot_CanSeeTargetCached()
+			local curWalkable = curIsPlayer and (bot.D3bot_CanWalkDirectlyToCached and bot:D3bot_CanWalkDirectlyToCached() or curVisible)
+			local blockedByCade = IsValid(mem.BarricadeAttackEntity) and (mem.BarricadeLockUntil or 0) > now
+			local curScore = math.huge
+			if curIsPlayer then
+				local curDist = botPos:Distance(curTgt:GetPos())
+				local curRescuing = dir and dir.IsRescuing and dir.IsRescuing(curTgt)
+				local base = curRescuing and (curDist * 0.35) or curDist
+				-- Hysteresis bonus (0.75x) only when current target is genuinely reachable;
+				-- if behind a wall or barricade, penalize +400 so closer open humans immediately break tunnel fixation!
+				if curWalkable and not blockedByCade then
+					curScore = base * 0.75
+				elseif curVisible and not blockedByCade then
+					curScore = base * 0.9
+				else
+					curScore = base + 400
+				end
+			end
+
+			local humans = wc and wc.GetHumans() or {}
+			local bestTarget = nil
+			local bestScore = curScore
+			for i = 1, #humans do
+				local pl = humans[i]
+				if IsValid(pl) and HANDLER.CanBeTgt(bot, pl) then
+					local d2 = botPos:DistToSqr(pl:GetPos())
+					if d2 < 650 * 650 and bot:D3bot_CanSeeTarget(nil, pl) then
+						local isRescuing = dir and dir.IsRescuing and dir.IsRescuing(pl)
+						local dist = math.sqrt(d2)
+						local score = isRescuing and (dist * 0.35) or dist
+						if pl == curTgt then
+							score = curScore
+						end
+						if score < bestScore then
+							bestScore = score
+							bestTarget = pl
+						end
+					end
+				end
+			end
+
+			if bestTarget and bestTarget ~= curTgt then
+				bot:D3bot_SetTgtOrNil(bestTarget, false, nil)
+				mem.ForceRecomputePath = true
 			end
 		end
 	end
@@ -766,18 +1103,50 @@ function HANDLER.ThinkFunction(bot)
 end
 
 function HANDLER.OnTakeDamageFunction(bot, dmg)
-	local attacker = dmg:GetAttacker()
-	if not HANDLER.CanBeTgt(bot, attacker) then return end
 	local mem = bot.D3bot_Mem
 	if not mem then return end
+	local now = CurTime()
+	local vol = mem.Volatile
+	vol.LastDamagedAt = now
 
-	if mem.Volatile.NestSpawnTargetLockTime and mem.Volatile.NestSpawnTargetLockTime > CurTime() then
+	-- Immediately cancel ambush on any damage (DEC-04)
+	if vol.BehaviorState == "ambush" then
+		vol.BehaviorState = "normal"
+		vol.AmbushPosition = nil
+		vol.AmbushStartTime = nil
+		if D3bot.Director and D3bot.Director.ClearAmbush then
+			D3bot.Director.ClearAmbush(bot)
+		end
+		if mem.PosTgtOrNil then
+			mem.PosTgtOrNil = nil
+			mem.PosTgtProximity = nil
+		end
+		mem.ForceRecomputePath = true
+	end
+
+	local attacker = dmg:GetAttacker()
+	if not HANDLER.CanBeTgt(bot, attacker) then return end
+
+	if vol.NestSpawnTargetLockTime and vol.NestSpawnTargetLockTime > now then
 		return
 	end
-	if IsValid(mem.TgtOrNil) and mem.TgtOrNil:GetPos():DistToSqr(bot:GetPos()) <= (HANDLER.BotTgtFixationDistMin * HANDLER.BotTgtFixationDistMin) then
-		return
+	local curTgt = mem.TgtOrNil
+	if IsValid(curTgt) and curTgt ~= attacker then
+		local botPos = bot:GetPos()
+		local curDistSqr = curTgt:GetPos():DistToSqr(botPos)
+		local fixDistSqr = HANDLER.BotTgtFixationDistMin * HANDLER.BotTgtFixationDistMin
+		local curVisible = bot:D3bot_CanSeeTargetCached()
+		local blockedByCade = IsValid(mem.BarricadeAttackEntity) and (mem.BarricadeLockUntil or 0) > now
+		-- Only keep current target fixation if it is genuinely within 250u AND visible AND not blocked by a barricade
+		if curDistSqr <= fixDistSqr and curVisible and not blockedByCade then
+			local attackerDistSqr = attacker:GetPos():DistToSqr(botPos)
+			if attackerDistSqr >= curDistSqr * 0.64 then
+				return
+			end
+		end
 	end
-	mem.TgtOrNil = attacker
+	bot:D3bot_SetTgtOrNil(attacker, false, nil)
+	mem.ForceRecomputePath = true
 end
 
 function HANDLER.OnDoDamageFunction(bot, ent, dmg)
@@ -797,7 +1166,7 @@ function HANDLER.OnDeathFunction(bot)
 	if D3bot.Director and D3bot.Director.ClearAmbush then
 		D3bot.Director.ClearAmbush(bot)
 	end
-	bot:D3bot_RerollClass("balanced")
+	bot:D3bot_RerollClass("auto")
 	HANDLER.RerollTarget(bot)
 end
 
@@ -811,11 +1180,8 @@ function HANDLER.CanBeTgt(bot, target)
 	if target:IsPlayer() then
 		if target == bot or target:Team() == TEAM_UNDEAD then return false end
 		if target:IsFlagSet(FL_NOTARGET) then return false end
-		-- Allow living non-spectator humans OR downed humans (ZSDowned)
+		-- Only living, non-spectator humans are valid combat targets (ZSDowned ragdolls are dead/unhittable!)
 		if target:Alive() and target:GetObserverMode() == OBS_MODE_NONE then
-			return true
-		end
-		if D3bot.Director and D3bot.Director.IsDowned(target) then
 			return true
 		end
 		return false
@@ -999,15 +1365,8 @@ function HANDLER.RerollTarget(bot)
 		end
 	end
 
+	-- Downed humans are unhittable ragdolls in ZSDowned; do not route zombies to slash air over them.
 	local downed = {}
-	if dir and dir.GetDownedHumans then
-		local rawDowned = dir.GetDownedHumans()
-		for i = 1, #rawDowned do
-			if IsValid(rawDowned[i]) then
-				downed[#downed + 1] = rawDowned[i]
-			end
-		end
-	end
 
 	local sigils = {}
 	local deployables = {}

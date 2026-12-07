@@ -13,6 +13,7 @@ local PROP_CLASSES = {
 	"prop_physics",
 	"prop_physics_multiplayer",
 	"prop_obj_board",
+	"prop_aegisboard",
 	"prop_deployablebarricade",
 }
 
@@ -113,7 +114,7 @@ function WC.IsBarricadeEntity(ent)
 		return true
 	end
 	local cls = ent:GetClass()
-	if cls == "prop_obj_board" or cls == "prop_deployablebarricade" or string.find(cls, "barricade", 1, true) then
+	if cls == "prop_obj_board" or cls == "prop_aegisboard" or cls == "prop_deployablebarricade" or string.find(cls, "barricade", 1, true) then
 		return true
 	end
 	return false
@@ -676,7 +677,7 @@ if hook and hook.Add then
 		elseif cls == "prop_obj_sigil" then
 			WC._Dirty.sigils = true
 		elseif cls == "prop_nail" or cls == "prop_physics" or cls == "prop_physics_multiplayer"
-			or cls == "prop_obj_board" or cls == "prop_deployablebarricade" then
+			or cls == "prop_obj_board" or cls == "prop_aegisboard" or cls == "prop_deployablebarricade" then
 			WC._Dirty.barricades = true
 		elseif isDeployableClass(cls) then
 			WC._Dirty.deployables = true
@@ -695,6 +696,7 @@ if hook and hook.Add then
 		prop_physics = true,
 		prop_physics_multiplayer = true,
 		prop_obj_board = true,
+		prop_aegisboard = true,
 		prop_deployablebarricade = true,
 	}
 	for _, gcls in ipairs(GAS_CLASSES) do TRACKED_EXACT_CLASSES[gcls] = true end

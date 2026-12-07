@@ -134,6 +134,21 @@ function NavGraph.GetNodeKey(node)
 	return node
 end
 
+---Returns a stable directed edge key string for `(nodeA, nodeB)` across both D3botNav and SourceNav.
+---@param nodeA any
+---@param nodeB any
+---@return string|nil
+function NavGraph.GetEdgeKey(nodeA, nodeB)
+	if not nodeA or not nodeB then return nil end
+	local kA = (isSourceNavNode(nodeA) and nodeA.GetID and nodeA:GetID())
+		or (istable(nodeA) and (nodeA.Id or nodeA.ID))
+		or tostring(nodeA)
+	local kB = (isSourceNavNode(nodeB) and nodeB.GetID and nodeB:GetID())
+		or (istable(nodeB) and (nodeB.Id or nodeB.ID))
+		or tostring(nodeB)
+	return tostring(kA) .. ">" .. tostring(kB)
+end
+
 ---Iterates outgoing neighbors of `node` without allocating intermediate arrays.
 ---@param node any
 ---@param fn function function(neighborNode, linkOrNil)
@@ -198,16 +213,48 @@ function NavGraph.GetNeighbors(node)
 	return neighbors
 end
 
----Returns the nearest node/area to `pos` in the active navmesh.
+---Returns the nearest node/area to `pos` in the active navmesh (with thin-wall brush verification on both D3botNav and SourceNav).
 ---@param pos GVector
 ---@return any|nil
 function NavGraph.GetNearestNode(pos)
 	if not pos then return nil end
 	if NavGraph.IsSourceNav() then
-		if navmesh and navmesh.GetNearestNavArea then
-			return navmesh.GetNearestNavArea(pos)
+		if not (navmesh and navmesh.GetNearestNavArea) then return nil end
+		local area = navmesh.GetNearestNavArea(pos)
+		if not area or not D3bot.IsBrushWallBetween then
+			return area
 		end
-		return nil
+		local pt = (area.GetClosestPointOnArea and area:GetClosestPointOnArea(pos)) or (area.GetCenter and area:GetCenter())
+		if not pt then return area end
+		local blocked, startSolid = D3bot.IsBrushWallBetween(pos.x, pos.y, pos.z, pt.x, pt.y, pt.z)
+		if not blocked or startSolid then
+			return area
+		end
+		if navmesh.Find then
+			local nearby = navmesh.Find(pos, 768, 128, 128) or {}
+			local bestArea = nil
+			local bestDistSqr = math.huge
+			for i = 1, #nearby do
+				local cand = nearby[i]
+				if cand and cand ~= area then
+					local cpt = (cand.GetClosestPointOnArea and cand:GetClosestPointOnArea(pos)) or (cand.GetCenter and cand:GetCenter())
+					if cpt then
+						local d2 = pos:DistToSqr(cpt)
+						if d2 < bestDistSqr then
+							local cBlocked = D3bot.IsBrushWallBetween(pos.x, pos.y, pos.z, cpt.x, cpt.y, cpt.z)
+							if not cBlocked then
+								bestDistSqr = d2
+								bestArea = cand
+							end
+						end
+					end
+				end
+			end
+			if bestArea then
+				return bestArea
+			end
+		end
+		return area
 	end
 	local liveMesh = D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh()
 	if not liveMesh or not liveMesh.GetNearestNodeOrNil then return nil end

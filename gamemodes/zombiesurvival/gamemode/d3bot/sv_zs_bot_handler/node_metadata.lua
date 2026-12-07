@@ -73,39 +73,60 @@ end)
 local nextNodeMetadataReduce = 0
 local nextNodeMetadataIncrease = 0
 
-hook.Add("Think", (D3bot.BotHooksId or "D3bot") .. "NodeMetadataThink", function()
-	if not D3bot.SurvivorsEnabled then return end
-	local now = CurTime()
+local DEFAULT_LINK_DEATH_COST_CAP = 1200
 
-	-- Decay metadata values over time
-	if nextNodeMetadataReduce < now then
-		nextNodeMetadataReduce = now + 5
-
-		for nodeKey, v in pairs(nodeMetadata) do
-			if v.ZombieDeathFactor then
-				v.ZombieDeathFactor = v.ZombieDeathFactor * 0.85
-				if v.ZombieDeathFactor <= 0.1 then
-					v.ZombieDeathFactor = nil
-				end
-			end
-			if v.PlayerFactorByTeam then
-				for teamId, factor in pairs(v.PlayerFactorByTeam) do
-					local nextFactor = factor * 0.85
-					if nextFactor <= 0.1 then
-						v.PlayerFactorByTeam[teamId] = nil
-					else
-						v.PlayerFactorByTeam[teamId] = nextFactor
-					end
-				end
-				-- Hash table keyed by team IDs: must use next(), never #table
-				if next(v.PlayerFactorByTeam) == nil then
-					v.PlayerFactorByTeam = nil
-				end
-			end
-			if next(v) == nil then
-				nodeMetadata[nodeKey] = nil
+---Apply one exponential decay step (x0.85) to both node heatmaps and link ZombieDeathCost.
+function D3bot.DecayMetadataOnce()
+	for nodeKey, v in pairs(nodeMetadata) do
+		if v.ZombieDeathFactor then
+			v.ZombieDeathFactor = v.ZombieDeathFactor * 0.85
+			if v.ZombieDeathFactor <= 0.1 then
+				v.ZombieDeathFactor = nil
 			end
 		end
+		if v.PlayerFactorByTeam then
+			for teamId, factor in pairs(v.PlayerFactorByTeam) do
+				local nextFactor = factor * 0.85
+				if nextFactor <= 0.1 then
+					v.PlayerFactorByTeam[teamId] = nil
+				else
+					v.PlayerFactorByTeam[teamId] = nextFactor
+				end
+			end
+			-- Hash table keyed by team IDs: must use next(), never #table
+			if next(v.PlayerFactorByTeam) == nil then
+				v.PlayerFactorByTeam = nil
+			end
+		end
+		if next(v) == nil then
+			nodeMetadata[nodeKey] = nil
+		end
+	end
+
+	for linkKey, v in pairs(linkMetadata) do
+		if v.ZombieDeathCost then
+			local decayed = v.ZombieDeathCost * 0.85
+			if decayed < 15 then
+				v.ZombieDeathCost = nil
+			else
+				v.ZombieDeathCost = decayed
+			end
+		end
+		if next(v) == nil then
+			linkMetadata[linkKey] = nil
+		end
+	end
+end
+
+hook.Add("Think", (D3bot.BotHooksId or "D3bot") .. "NodeMetadataThink", function()
+	-- Active regardless of D3bot.SurvivorsEnabled so zombie death heatmaps decay & refresh cleanly!
+	if D3bot.IsEnabledCached == false then return end
+	local now = CurTime()
+
+	-- Decay metadata values over time (every 5s)
+	if nextNodeMetadataReduce < now then
+		nextNodeMetadataReduce = now + 5
+		D3bot.DecayMetadataOnce()
 	end
 
 	-- Sample player presence into node metadata every 1s via unified D3bot.NavGraph
@@ -143,7 +164,10 @@ end)
 function D3bot.LinkMetadata_ZombieDeath(link, raiseCost)
 	local meta = getLinkMetaTable(link)
 	if not meta then return end
-	meta.ZombieDeathCost = (meta.ZombieDeathCost or 0) + (raiseCost or 0)
+	-- Mirror into linkMetadata so DecayMetadataOnce decays both D3botNav and SourceNav entries
+	linkMetadata[link] = meta
+	local cap = D3bot.LinkDeathCostCap or DEFAULT_LINK_DEATH_COST_CAP
+	meta.ZombieDeathCost = math.min((meta.ZombieDeathCost or 0) + (raiseCost or 0), cap)
 end
 
 function D3bot.NodeMetadata_ZombieDeath(node)

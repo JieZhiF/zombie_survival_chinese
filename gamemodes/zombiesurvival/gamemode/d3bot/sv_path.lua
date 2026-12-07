@@ -201,6 +201,7 @@ local function canTraverseValveEdge(current, linkedArea, currentCenter, linkedCe
 	local a_Crab = abilities.Crab
 	local a_Jump = abilities.Jump or DEFAULT_ABILITIES.Jump
 	local a_Height = abilities.Height or DEFAULT_ABILITIES.Height
+	local a_Width = abilities.Width or DEFAULT_ABILITIES.Width
 
 	if not a_Walk and linkParams.Walking == "Needed" then return false end
 	if not a_Pounce and linkParams.Pouncing == "Needed" then return false end
@@ -211,6 +212,16 @@ local function canTraverseValveEdge(current, linkedArea, currentCenter, linkedCe
 	if linkParams.Jumping == "Needed" and a_Jump < zDiff then return false end
 	if linkedParams.MaxHeight and tonumber(linkedParams.MaxHeight) and tonumber(linkedParams.MaxHeight) < a_Height then
 		return false
+	end
+	local maxW = tonumber(linkedParams.MaxWidth) or tonumber(linkParams.MaxWidth)
+	if maxW and maxW < a_Width then
+		return false
+	end
+	if a_Width > 36 and linkedArea.GetSizeX and linkedArea.GetSizeY then
+		local sx, sy = linkedArea:GetSizeX(), linkedArea:GetSizeY()
+		if sx and sy and mathMax(sx, sy) < a_Width * 0.85 then
+			return false
+		end
 	end
 
 	if linkParams.Direction == "Backward" then
@@ -245,6 +256,7 @@ function D3bot.GetBestMeshPathOrNil(startNode, endNode, pathCostFunction, heuris
 	local a_Crab = abilities.Crab
 	local a_Jump = abilities.Jump or DEFAULT_ABILITIES.Jump
 	local a_Height = abilities.Height or DEFAULT_ABILITIES.Height
+	local a_Width = abilities.Width or DEFAULT_ABILITIES.Width
 	local wave = getCurrentWave()
 
 	local minimalTotalPathCostByNode = { [startNode] = Distance(startNode.Pos, endNode.Pos) }
@@ -286,6 +298,8 @@ function D3bot.GetBestMeshPathOrNil(startNode, endNode, pathCostFunction, heuris
 			if not a_Climb and linkedNodeParams.Climbing == "Needed" then able = false end
 			if linkParams.Jumping == "Needed" and a_Jump < linkZDiff * (forwards and 1 or -1) then able = false end
 			if linkedNodeParams.MaxHeight and linkedNodeParams.MaxHeight < a_Height then able = false end
+			local maxW = tonumber(linkedNodeParams.MaxWidth) or tonumber(linkParams.MaxWidth)
+			if maxW and maxW < a_Width then able = false end
 
 			local blockedForward = (linkParams.Direction == "Forward" and not forwards)
 			local blockedBackward = (linkParams.Direction == "Backward" and forwards)
@@ -389,6 +403,7 @@ function D3bot.GetEscapeMeshPathOrNil(startNode, iterations, pathCostFunction, h
 	local a_Crab = abilities.Crab
 	local a_Jump = abilities.Jump or DEFAULT_ABILITIES.Jump
 	local a_Height = abilities.Height or DEFAULT_ABILITIES.Height
+	local a_Width = abilities.Width or DEFAULT_ABILITIES.Width
 	local wave = getCurrentWave()
 
 	local startHeuristic = (heuristicCostFunction and heuristicCostFunction(startNode) or 0)
@@ -433,6 +448,8 @@ function D3bot.GetEscapeMeshPathOrNil(startNode, iterations, pathCostFunction, h
 			if not a_Climb and linkedNodeParams.Climbing == "Needed" then able = false end
 			if linkParams.Jumping == "Needed" and a_Jump < linkZDiff * (forwards and 1 or -1) then able = false end
 			if linkedNodeParams.MaxHeight and linkedNodeParams.MaxHeight < a_Height then able = false end
+			local maxW = tonumber(linkedNodeParams.MaxWidth) or tonumber(linkParams.MaxWidth)
+			if maxW and maxW < a_Width then able = false end
 
 			local blockedForward = (linkParams.Direction == "Forward" and not forwards)
 			local blockedBackward = (linkParams.Direction == "Backward" and forwards)

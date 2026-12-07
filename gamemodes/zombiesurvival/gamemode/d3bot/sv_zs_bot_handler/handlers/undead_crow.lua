@@ -33,30 +33,46 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	bot:D3bot_UpdatePathProgress()
 	local mem = bot.D3bot_Mem
 	if not mem then return end
-	local nextNodeOrNil = mem.NextNodeOrNil
 
-	local result, actions, forwardSpeed, aimAngle
-	forwardSpeed = 0.0
+	local botPos = bot:GetPos()
+	local flyPos = nil
+	local nextNodeOrNil = mem.NextNodeOrNil
 	if nextNodeOrNil then
 		local nodePos = D3bot.Basics.GetNodePos(nextNodeOrNil)
 		if nodePos then
-			local flyPos = nodePos + Vector(0, 0, 64)
-			result, actions, forwardSpeed, _, _, aimAngle = D3bot.Basics.Walk(bot, flyPos, nil)
+			flyPos = nodePos + Vector(0, 0, 80)
 		end
 	end
+	if not flyPos and IsValid(mem.TgtOrNil) then
+		-- Orbit slightly above the target human for smooth 3D gliding
+		local t = CurTime() * 1.4
+		flyPos = mem.TgtOrNil:GetPos() + Vector(math.cos(t) * 140, math.sin(t) * 140, 110)
+	end
 
-	local buttons = 0
-	if actions then
+	local actions = {}
+	local forwardSpeed = bot:GetMaxSpeed() or 90
+	local aimAngle = mem.Angs or angle_zero
+
+	if flyPos then
+		local delta = flyPos - botPos
+		local desiredAng = delta:LengthSqr() > 1 and delta:Angle() or aimAngle
+		-- Clamp pitch to smooth aerodynamic climb/glide envelope
+		local p = desiredAng.p or 0
+		if p > 180 then p = p - 360 end
+		desiredAng.p = math.Clamp(p, -55, 45)
+		desiredAng.pitch = desiredAng.p
+
+		bot:D3bot_AngsRotateTo(desiredAng, 0.25)
+		aimAngle = mem.Angs
+
+		-- Match crow.lua CLASS:Move: on ground -> jump to lift off; airborne -> hold IN_JUMP + IN_FORWARD for smooth 450 u/s 3D glide!
 		actions.MoveForward = true
+		actions.Jump = true
 		actions.Use = false
-		if math.random(1, 2) == 1 and result then
-			actions.Jump = true
-		end
-		buttons = D3bot.Basics.ActionsToButtons(actions)
-	elseif result and math.random(1, 2) == 1 then
-		buttons = IN_JUMP
+		actions.Duck = false
 	end
 
+	local buttons = D3bot.Basics.ActionsToButtons(actions)
 	if aimAngle then
 		bot:SetEyeAngles(aimAngle)
 		cmd:SetViewAngles(aimAngle)

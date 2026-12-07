@@ -523,25 +523,39 @@ return function(lib)
 	end
 
 	local WALL_TRACE_Z_OFFSET = 20
-	local WALL_CHECK_MAX_DIST_SQR = 320 * 320
-	local WALL_FALLBACK_RADIUS_MIN = 512
-	local WALL_CANDIDATE_MAX_CHECKS = 12
+	local WALL_TRACE_Z_HIGH = 34
+	local WALL_CHECK_MAX_DIST_SQR = 4096 * 4096
+	local WALL_FALLBACK_RADIUS_MIN = 768
+	local WALL_CANDIDATE_MAX_CHECKS = 256
 
-	---Returns (blocked: boolean, startSolid: boolean) using a brush-only waist-height trace.
+	---Returns (blocked: boolean, startSolid: boolean) using dual-height (waist + crouch-top) brush-only traces.
 	local function checkBrushWallBetween(ax, ay, az, bx, by, bz)
 		if not (util and util.TraceLine and Vector) then return false, false end
 		local dx, dy, dz = bx - ax, by - ay, bz - az
 		if (dx * dx + dy * dy) <= 16 and mathAbs(dz) <= 24 then
 			return false, false
 		end
+		local mask = MASK_SOLID_BRUSHONLY or 16395
 		local tr = util.TraceLine({
 			start = Vector(ax, ay, az + WALL_TRACE_Z_OFFSET),
 			endpos = Vector(bx, by, bz + WALL_TRACE_Z_OFFSET),
-			mask = MASK_SOLID_BRUSHONLY or 16395,
+			mask = mask,
 		})
 		if not tr then return false, false end
 		if tr.StartSolid then return true, true end
-		return (tr.Hit == true and (tr.Fraction or 0) < 0.98), false
+		if tr.Hit == true and (tr.Fraction or 0) < 0.98 then
+			return true, false
+		end
+		-- Secondary height below crouch ceiling (34u < 36u) to catch half-walls, window sills, and upper ledges.
+		local trHigh = util.TraceLine({
+			start = Vector(ax, ay, az + WALL_TRACE_Z_HIGH),
+			endpos = Vector(bx, by, bz + WALL_TRACE_Z_HIGH),
+			mask = mask,
+		})
+		if trHigh and not trHigh.StartSolid and trHigh.Hit == true and (trHigh.Fraction or 0) < 0.98 then
+			return true, false
+		end
+		return false, false
 	end
 	lib.IsBrushWallBetween = checkBrushWallBetween
 

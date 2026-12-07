@@ -25,6 +25,7 @@ HANDLER.MinNestDistance = 200
 HANDLER.NestCorruptedSigilDistance = 1500
 HANDLER.BuildTimeout = 25
 HANDLER.MoveTimeout = 30
+HANDLER.DestroyTimeout = 20
 HANDLER.BackoffDuration = 3.5
 
 -- Explicit FSM states
@@ -411,6 +412,25 @@ end
 -- Handler Interface
 --------------------------------------------------------------------------------
 
+---Checks whether `bot` is allowed by ZS engine rules to destroy `nest` (prop_creepernest/init.lua:71 768u owner protection).
+local function canDestroyNest(bot, nest, vol, now)
+	if not IsValid(nest) then return false end
+	if vol and vol.SkipDestroyNests and (vol.SkipDestroyNests[nest] or 0) > now then
+		return false
+	end
+	if nest.GetNestOwner then
+		local owner = nest:GetNestOwner()
+		if IsValid(owner) and owner ~= bot and owner:IsPlayer() and owner:Team() == TEAM_UNDEAD and owner:Alive() then
+			local cls = owner.GetZombieClassTable and owner:GetZombieClassTable() or nil
+			if cls and cls.Name == "Flesh Creeper" and owner:GetPos():DistToSqr(nest:GetPos()) <= 589824 then
+				return false
+			end
+		end
+	end
+	return true
+end
+HANDLER.CanDestroyNest = canDestroyNest
+
 function HANDLER.SelectorFunction(zombieClassName, teamId)
 	return teamId == TEAM_UNDEAD and zombieClassName == "Flesh Creeper"
 end
@@ -434,33 +454,42 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	local vol = mem.Volatile
 	local state = vol.FleshcreeperState or STATE_IDLE
 	local botPos = bot:GetPos()
+	local now = CurTime()
 
 	bot:D3bot_UpdatePathProgress()
 	D3bot.Basics.SuicideOrRetarget(bot)
 
 	local actions = {}
 	local forwardSpeed, sideSpeed, upSpeed, aimAngle
-	local result, facesHindrance
+	local result, minorStuck, majorStuck, facesHindrance
+	local moveDir = nil
 
-	-- STATE: BUILDING or REPAIRING_NEST — stand near nest, aim slightly down at nest/floor, hold Attack2
+	-- STATE: BUILDING or REPAIRING_NEST — approach within 28u (matching weapon_zs_fleshcreeper/init.lua 32u trace!)
 	if state == STATE_BUILDING or state == STATE_REPAIRING_NEST then
 		local targetEnt = (state == STATE_REPAIRING_NEST) and vol.RepairNest or vol.ActiveNest
 		local targetPos = IsValid(targetEnt) and targetEnt:GetPos() or vol.BuildPosition
 
 		if targetPos then
-			local distSqr = botPos:DistToSqr(targetPos)
-			if distSqr > 56 * 56 then
-				-- Walk up to the nest / build spot
-				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, _, _, facesHindrance =
-					D3bot.Basics.Walk(bot, targetPos, nil, true, 24)
+			local dist2DSqr = (botPos.x - targetPos.x) ^ 2 + (botPos.y - targetPos.y) ^ 2
+			local distZ = math.abs(botPos.z - targetPos.z)
+			if dist2DSqr > 28 * 28 or distZ > 48 then
+				-- Follow NavMesh when far, walk directly up to <= 28u when close
+				local walkGoal = targetPos
+				if dist2DSqr > 96 * 96 and mem.NextNodeOrNil then
+					walkGoal = D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or targetPos
+				end
+				moveDir = walkGoal - botPos
+				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+					D3bot.Basics.Walk(bot, walkGoal, nil, true, 12)
 			else
-				-- In build/repair range: stand still, face nest/ground, hold Attack2
-				local lookVec = (targetPos + Vector(0, 0, 8)) - bot:EyePos()
-				if lookVec:LengthSqr() < 1 then
-					lookVec = bot:GetForward() + Vector(0, 0, -0.5)
+				-- In build/repair range (<= 28u): face nest horizontally so 32u forward trace hits it reliably
+				local lookTarget = Vector(targetPos.x, targetPos.y, bot:WorldSpaceCenter().z)
+				local lookVec = lookTarget - bot:EyePos()
+				if lookVec:Length2DSqr() < 1 then
+					lookVec = bot:GetForward()
 				end
 				aimAngle = lookVec:Angle()
-				bot:D3bot_AngsRotateTo(aimAngle, 0.5)
+				bot:D3bot_AngsRotateTo(aimAngle, 0.7)
 				aimAngle = mem.Angs
 				forwardSpeed = 0
 				sideSpeed = 0
@@ -471,8 +500,9 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	-- STATE: DESTROYING_NEST — walk to obsolete nest and primary-attack it
 	elseif state == STATE_DESTROYING_NEST and IsValid(vol.NestToDestroy) then
 		local nestPos = vol.NestToDestroy:GetPos()
-		if botPos:DistToSqr(nestPos) > 75 * 75 then
-			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, _, _, facesHindrance =
+		if botPos:DistToSqr(nestPos) > 64 * 64 then
+			moveDir = (mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or nestPos) - botPos
+			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
 				D3bot.Basics.WalkAttackAuto(bot)
 		else
 			aimAngle = ((nestPos + Vector(0, 0, 12)) - bot:EyePos()):Angle()
@@ -483,22 +513,80 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			actions.Attack = true
 		end
 
-	-- STATE: BACKING_OFF — retreat to BackoffPos away from attacker before resuming
+	-- STATE: BACKING_OFF — retreat via NavMesh path (never straight-line wall slamming!)
 	elseif state == STATE_BACKING_OFF and vol.BackoffPos then
-		result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, _, _, facesHindrance =
-			D3bot.Basics.Walk(bot, vol.BackoffPos, nil, false, 32)
+		local retreatGoal = (mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil)) or vol.BackoffPos
+		moveDir = retreatGoal - botPos
+		result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+			D3bot.Basics.Walk(bot, retreatGoal, nil, false, 32)
 		if result then
 			actions.Attack = false
 		end
 
 	-- STATE: MOVING_TO_BUILD / FOLLOWING_LEADER / ATTACKING / SEARCHING
 	else
-		result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, _, _, facesHindrance =
+		moveDir = (mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or mem.PosTgtOrNil)
+		if moveDir then moveDir = moveDir - botPos end
+		result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
 			D3bot.Basics.WalkAttackAuto(bot)
 		if not result then return end
 	end
 
 	actions = actions or {}
+
+	-- Use IN_RELOAD leap (350 u/s, vel.z >= 0.55) when escaping, climbing ledges, or traversing open ground
+	local wep = bot:GetActiveWeapon()
+	local isBuildingOrHolding = (state == STATE_BUILDING or state == STATE_REPAIRING_NEST) and actions.Attack2
+	if not isBuildingOrHolding and IsValid(wep) and bot:IsOnGround()
+		and not (wep.IsPouncing and wep:IsPouncing())
+		and not (wep.GetHoldingRightClick and wep:GetHoldingRightClick())
+		and (vol.NextCreeperLeap or 0) <= now then
+		local nextNodePos = mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or nil
+		local wantsLeap = false
+		if state == STATE_BACKING_OFF and not facesHindrance then
+			wantsLeap = true
+		elseif nextNodePos then
+			local dz = nextNodePos.z - botPos.z
+			local d2 = (nextNodePos.x - botPos.x) ^ 2 + (nextNodePos.y - botPos.y) ^ 2
+			if (dz > 28 and dz <= 120 and d2 <= 220 * 220) or (dz >= -16 and d2 >= 260 * 260 and not facesHindrance) then
+				wantsLeap = true
+			end
+		end
+		if wantsLeap then
+			actions.Reload = true
+			actions.Attack = false
+			vol.NextCreeperLeap = now + 3.5
+		end
+	end
+
+	-- Active barricade scanning when blocked during movement (CADE-04)
+	if not isBuildingOrHolding and D3bot.Basics.ScanBarricadeOnHindrance then
+		D3bot.Basics.ScanBarricadeOnHindrance(bot, mem, facesHindrance == true, moveDir)
+	end
+
+	-- Unified staged stuck recovery (skip while intentionally stationary building/repairing a nest)
+	if D3bot.Basics.UpdateStuckRecovery then
+		D3bot.Basics.UpdateStuckRecovery(bot, mem, actions, facesHindrance == true, majorStuck == true, {
+			skipStuck = isBuildingOrHolding == true,
+			isBoss = false,
+			isBaby = false,
+			onRetarget = function(b)
+				if state == STATE_MOVING_TO_BUILD or state == STATE_BUILDING then
+					blacklistSpot(vol, vol.BuildPosition)
+					vol.BuildPosition = nil
+					vol.ActiveNest = nil
+					vol.FleshcreeperState = STATE_IDLE
+				elseif state == STATE_DESTROYING_NEST then
+					vol.NestToDestroy = nil
+					vol.DestroyStartTime = nil
+					vol.FleshcreeperState = STATE_IDLE
+				else
+					HANDLER.RerollTarget(b)
+				end
+			end,
+		})
+	end
+
 	local buttons = D3bot.Basics.ActionsToButtons(actions)
 
 	if aimAngle then
@@ -562,12 +650,13 @@ function HANDLER.ThinkFunction(bot)
 	end
 
 	-- 3. Interrupt: Destroy obsolete nest (near corrupted sigil or too far from humans)
-	if state ~= STATE_BUILDING and dir and builtCount >= HANDLER.NestsRequired then
+	if state ~= STATE_BUILDING and state ~= STATE_DESTROYING_NEST and dir and builtCount >= HANDLER.NestsRequired then
 		if (vol.NextRelocationCheck or 0) <= now then
 			vol.NextRelocationCheck = now + 4.0
 			local relocateNest = dir.GetNestRelocationCandidate()
-			if IsValid(relocateNest) then
+			if IsValid(relocateNest) and canDestroyNest(bot, relocateNest, vol, now) then
 				vol.NestToDestroy = relocateNest
+				vol.DestroyStartTime = now
 				vol.FleshcreeperState = STATE_DESTROYING_NEST
 				bot:D3bot_SetTgtOrNil(relocateNest, false, 32)
 				bot:D3bot_UpdatePath(nil, nil)
@@ -577,8 +666,14 @@ function HANDLER.ThinkFunction(bot)
 	end
 
 	if state == STATE_DESTROYING_NEST then
-		if not IsValid(vol.NestToDestroy) then
+		local timedOut = vol.DestroyStartTime and (now - vol.DestroyStartTime > (HANDLER.DestroyTimeout or 20))
+		if not IsValid(vol.NestToDestroy) or timedOut or not canDestroyNest(bot, vol.NestToDestroy, vol, now) then
+			if IsValid(vol.NestToDestroy) then
+				vol.SkipDestroyNests = vol.SkipDestroyNests or {}
+				vol.SkipDestroyNests[vol.NestToDestroy] = now + 30
+			end
 			vol.NestToDestroy = nil
+			vol.DestroyStartTime = nil
 			vol.FleshcreeperState = STATE_IDLE
 		else
 			if bot:D3bot_ShouldRecomputePath() then
@@ -753,9 +848,12 @@ function HANDLER.OnDoDamageFunction(bot, ent, dmg)
 	local mem = bot.D3bot_Mem
 	if not mem then return end
 	local wc = D3bot.WorldCache
-	if IsValid(ent) and ((wc and wc.IsBarricadeEntity(ent)) or (ent.D3bot_IsBarricade and ent:D3bot_IsBarricade())) then
+	if IsValid(ent) and ((wc and wc.IsBarricadeEntity(ent))
+		or (ent.D3bot_IsBarricade and ent:D3bot_IsBarricade())
+		or (D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent))) then
 		mem.BarricadeAttackEntity = ent
 		mem.BarricadeAttackPos = dmg:GetDamagePosition()
+		mem.BarricadeLockUntil = CurTime() + 3.0
 	end
 end
 

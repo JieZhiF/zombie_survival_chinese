@@ -63,16 +63,33 @@ function D3bot.ResetHandlerCache()
 end
 
 ---Returns the cached handler for a player's current life.
+---Automatically detects mid-life zombie class transforms (e.g. Zombie -> Torso/Legs, Slingshot -> Torso)
+---and refreshes hull/height/handler/path immediately.
 ---@param pl GPlayer
 ---@return table|nil
 function D3bot.GetPlayerHandler(pl)
 	if not IsValid(pl) then return nil end
+	local zClass = pl.GetZombieClass and pl:GetZombieClass() or nil
+	local teamId = pl:Team()
+
+	if pl.D3bot_LastZombieClass ~= zClass or pl.D3bot_LastTeamId ~= teamId then
+		local wasInitialized = (pl.D3bot_LastZombieClass ~= nil)
+		pl.D3bot_LastZombieClass = zClass
+		pl.D3bot_LastTeamId = teamId
+		pl.D3bot_HandlerCache = nil
+		if wasInitialized and pl.D3bot_Mem then
+			if pl.D3bot_RefreshClassMetrics then
+				pl:D3bot_RefreshClassMetrics()
+			end
+			pl.D3bot_Mem.ForceRecomputePath = true
+		end
+	end
+
 	local cached = pl.D3bot_HandlerCache
 	if cached ~= nil then
 		return cached or nil
 	end
-	local zClass = pl.GetZombieClass and pl:GetZombieClass() or nil
-	cached = D3bot.FindHandler(zClass, pl:Team()) or false
+	cached = D3bot.FindHandler(zClass, teamId) or false
 	pl.D3bot_HandlerCache = cached
 	return cached or nil
 end
@@ -101,6 +118,24 @@ hook.Add("StartCommand", (D3bot.BotHooksId or "D3bot") .. "_StartCommand", funct
 		handler.UpdateBotCmdFunction(pl, cmd)
 	end
 end)
+
+---Choose SmartSpawn objective behavior ("attack_sigil" vs "attack_humans") honoring D3bot.ObjectiveSplitPct.
+---@param isBoss boolean
+---@param randFn function|nil
+---@return string
+function D3bot.PickSpawnBehavior(isBoss, randFn)
+	if isBoss then return "attack_humans" end
+	local wc = D3bot.WorldCache
+	local sigils = wc and wc.GetSigils and wc.GetSigils(true) or nil
+	if not sigils or #sigils == 0 then
+		return "attack_humans"
+	end
+	local splitPct = D3bot.ObjectiveSplitPct
+	if splitPct == nil then splitPct = 25 end
+	splitPct = math.Clamp(tonumber(splitPct) or 25, 0, 80)
+	local r = (randFn or math.random)() * 100
+	return (r < splitPct) and "attack_sigil" or "attack_humans"
+end
 
 local NextSupervisorTick = 0
 local NextStorePos = 0
@@ -143,7 +178,7 @@ hook.Add("Think", (D3bot.BotHooksId or "D3bot") .. "_supervisor", function()
 							isBoss = zTable.Boss == true
 						end
 
-						local targetBehavior = "attack_humans"
+						local targetBehavior = D3bot.PickSpawnBehavior(isBoss)
 						local spawnEntity, spawnPos = D3bot.ZS.SelectSmartSpawn(zombieClass, isBoss, targetBehavior)
 
 						if IsValid(spawnEntity) and spawnPos then
