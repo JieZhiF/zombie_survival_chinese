@@ -134,30 +134,41 @@ function ENT:Think()
 		return
 	end
 
-	if CurTime() < self:GetNextMedicPulse() or self:GetAmmo() <= 0 or not self:GetObjectOwner():IsValidLivingHuman() then return end
+	local now = CurTime()
+	local owner = self:GetObjectOwner()
+	if self:GetAmmo() <= 0 or not owner:IsValidLivingHuman() then
+		self:NextThink(now + 0.5)
+		return true
+	end
+
+	local nextPulse = self:GetNextMedicPulse()
+	if now < nextPulse then
+		self:NextThink(nextPulse)
+		return true
+	end
 
 	local pos = self:LocalToWorld(Vector(0, 0, 30))
+	local maxDistSqr = self.MaxDistance * self.MaxDistance
 	local count = 0
-	local healer = self:GetObjectOwner()
-	--local totalheal = self.HealValue * (self:GetObjectOwner().RepairRateMul or 1)
-	if not healer:IsValidLivingHuman() then healer = self end
-	for _, hitent in pairs(ents.FindInSphere(pos, self.MaxDistance )) do
-		if hitent:IsValid() and hitent ~= self and WorldVisible(pos, hitent:NearestPoint(pos)) then
-
-
-			if  hitent:IsValidLivingHuman() and hitent:Health() < hitent:GetMaxHealth() then
-				healer:HealPlayer(hitent, self.HealValue, 1.2, false)
-			
-				self:SetAmmo(self:GetAmmo() - 3)
-				count = count + 1
-			end
+	local healer = owner
+	for _, hitent in ipairs(team.GetPlayers(TEAM_HUMAN)) do
+		if hitent:IsValid() and hitent:Alive() and hitent:Health() < hitent:GetMaxHealth()
+			and pos:DistToSqr(hitent:NearestPoint(pos)) <= maxDistSqr
+			and WorldVisible(pos, hitent:NearestPoint(pos)) then
+			healer:HealPlayer(hitent, self.HealValue, 1.2, false)
+			self:SetAmmo(math.max(0, self:GetAmmo() - 3))
+			count = count + 1
+			if self:GetAmmo() <= 0 then break end
 		end
 	end
- 
+
 	if count > 0 then
-		self:SetNextMedicPulse(CurTime() + self.MedicDelay )--* (self:GetObjectOwner().FieldDelayMul or 1))
+		local nextTime = now + self.MedicDelay
+		self:SetNextMedicPulse(nextTime)
+		self:NextThink(nextTime)
+	else
+		self:NextThink(now + 0.25)
 	end
 
-	self:NextThink(self:GetNextMedicPulse())
 	return true
 end

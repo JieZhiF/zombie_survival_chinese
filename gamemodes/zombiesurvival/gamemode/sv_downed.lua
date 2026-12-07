@@ -334,20 +334,33 @@ function ZSDowned.StatusThink(pl, status)
 			status.GodDisableTime = nil
 		end
 
-		-- 虚血持续衰减（流失速率来自 downed module，实时反映 zs_downdrain）
-		local health = status:GetDownedHealth()
+		-- 虚血持续衰减（Lua 侧逐帧精确扣减，DTFloat 按 0.1s 或变化 >=0.5 节流同步）
+		local health = status._DownedHealth
+		if health == nil then
+			health = status:GetDownedHealth()
+		end
 		local drain = ZSDowned.HealthDrain
 		health = health - drain * FrameTime()
+		status._DownedHealth = health
 		if health <= 0 then
 			-- 虚血归零：真死（变僵尸，走原版"被感染"循环）
 			status:Remove()
 			ZSDowned.TrueDeath(owner)
 			return
 		end
-		status:SetDownedHealth(health)
+		if not status._NextHealthSync or fCurTime >= status._NextHealthSync
+		or math.abs((status._LastSyncedHealth or -1) - health) >= 0.5 then
+			status._NextHealthSync = fCurTime + 0.1
+			status._LastSyncedHealth = health
+			status:SetDownedHealth(health)
+		end
 
-		-- 同步救援进度到客户端（DTFloat 2，归一规则见 sh_downed.lua）
-		status:SetRescueProgress(ZSDowned.NormalizeProgress(status.RescueProgress))
+		-- 同步救援进度到客户端（仅变化时写 DTFloat 2，避免无人救援时每帧写 0）
+		local normProgress = ZSDowned.NormalizeProgress(status.RescueProgress)
+		if normProgress ~= status._LastSyncedRescueProgress then
+			status._LastSyncedRescueProgress = normProgress
+			status:SetRescueProgress(normProgress)
+		end
 	end
 end
 

@@ -59,7 +59,7 @@ end)
 net.Receive(NET_MSG.SKILLS_ACTIVE, function(length)
 	local t = {}
 	
-	for skillid in pairs(GAMEMODE.Skills) do
+	for _, skillid in ipairs(GAMEMODE:GetSortedSkillIDs()) do
 		if net.ReadBool() then
 			t[skillid] = true
 		end
@@ -80,21 +80,22 @@ net.Receive(NET_MSG.SKILLS_INIT, function(length)
 	local unlocked = {}
 	local desired = {}
 	local active = {}
+	local sortedids = GAMEMODE:GetSortedSkillIDs()
 	
-	for skillid in pairs(GAMEMODE.Skills) do
+	for _, skillid in ipairs(sortedids) do
 		if net.ReadBool() then
 			unlocked[skillid] = true
 		end
 	end
 	
-	for skillid in pairs(GAMEMODE.Skills) do
+	for _, skillid in ipairs(sortedids) do
 		if net.ReadBool() then
 			desired[skillid] = true
 		end
 	end
 	
 	if net.ReadBool() then
-		for skillid in pairs(GAMEMODE.Skills) do
+		for _, skillid in ipairs(sortedids) do
 			if net.ReadBool() then
 				active[skillid] = true
 			end
@@ -115,7 +116,7 @@ end)
 net.Receive(NET_MSG.SKILLS_DESIRED, function(length)
 	local t = {}
 	
-	for skillid in pairs(GAMEMODE.Skills) do
+	for _, skillid in ipairs(GAMEMODE:GetSortedSkillIDs()) do
 		if net.ReadBool() then
 			t[#t + 1] = skillid
 		end
@@ -136,7 +137,7 @@ end)
 net.Receive(NET_MSG.SKILLS_UNLOCKED, function(length)
 	local t = {}
 	
-	for skillid in pairs(GAMEMODE.Skills) do
+	for _, skillid in ipairs(GAMEMODE:GetSortedSkillIDs()) do
 		if net.ReadBool() then
 			t[#t + 1] = skillid
 		end

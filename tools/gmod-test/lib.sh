@@ -51,7 +51,7 @@ GT_PROD_PORT=27088
 # 测试端口段：从 27099 起，避开生产 27078/27088/27093
 GT_PORT_BASE="${GT_PORT_BASE:-27099}"
 
-GT_MAP="${GT_MAP:-zs_snow}"
+GT_MAP="${GT_MAP:-zs_cliffside_v2}"
 
 # 后端选择：auto | setsid | tmux
 GT_BACKEND="${GT_BACKEND:-auto}"

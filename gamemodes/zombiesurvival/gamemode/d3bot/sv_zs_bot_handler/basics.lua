@@ -138,20 +138,119 @@ D3bot.Basics.IsBreakableObstacle = isBreakableObstacle
 ---@param mem table
 ---@param actions table
 ---@return boolean facingDoor
-function D3bot.Basics.TryInteractDoor(bot, mem, actions)
+local DOOR_HULL_MINS = Vector(-14, -14, -16)
+local DOOR_HULL_MAXS = Vector(14, 14, 16)
+local DOOR_WAIST_OFFSET = Vector(0, 0, 36)
+local cachedDoorFilterTick = -1
+local cachedDoorFilterPlayers = {}
+
+local function getDoorProbeFilter(bot, extraEnt)
+	local tick = (engine and engine.TickCount and engine.TickCount()) or math.floor((CurTime and CurTime() or 0) * 66)
+	if tick ~= cachedDoorFilterTick then
+		cachedDoorFilterTick = tick
+		cachedDoorFilterPlayers = (player and player.GetAll and player.GetAll()) or {}
+	end
+	if not extraEnt then
+		return #cachedDoorFilterPlayers > 0 and cachedDoorFilterPlayers or bot
+	end
+	local list = {}
+	for i = 1, #cachedDoorFilterPlayers do
+		list[i] = cachedDoorFilterPlayers[i]
+	end
+	if #list == 0 then list[1] = bot end
+	list[#list + 1] = extraEnt
+	return list
+end
+
+local function isNailedDoorEntity(door)
+	return (door.IsNailed and door:IsNailed()) or (door.GetNumNails and door:GetNumNails() > 0)
+end
+
+local function isNonDoorBarricade(ent)
+	if not IsValid(ent) or isDoorEntity(ent) then return false end
+	if ent:GetClass() == "prop_creepernest" then return false end
+	return isBreakableObstacle(ent)
+end
+
+---Probes behind/around an un-nailed door to find a barricade prop preventing it from opening.
+local function findBarricadeBehindDoor(bot, door, probeDir, doorHitPos)
+	local waistPos = bot:GetPos() + DOOR_WAIST_OFFSET
+	local dir = probeDir
+	if not dir or dir:Length2DSqr() < 0.01 then
+		dir = bot:GetAimVector()
+	end
+	local filterThroughDoor = getDoorProbeFilter(bot, door)
+	local tr = util.TraceHull({
+		start = waistPos,
+		endpos = waistPos + dir * 96,
+		mins = DOOR_HULL_MINS,
+		maxs = DOOR_HULL_MAXS,
+		filter = filterThroughDoor,
+		mask = MASK_SOLID,
+	})
+	if tr.Hit and isNonDoorBarricade(tr.Entity) then
+		return tr.Entity, tr.HitPos
+	end
+
+	-- Fallback: check WorldCache barricades right next to the jammed door
+	local wc = D3bot.WorldCache
+	local barricades = wc and wc.GetBarricades and wc.GetBarricades()
+	if barricades and #barricades > 0 then
+		local doorCenter = doorHitPos or door:WorldSpaceCenter()
+		local eyePos = bot:EyePos()
+		local bestEnt, bestPos, bestDistSqr = nil, nil, math.huge
+		for i = 1, #barricades do
+			local ent = barricades[i]
+			if isNonDoorBarricade(ent) then
+				local nearDoor = ent:NearestPoint(doorCenter)
+				if nearDoor:DistToSqr(doorCenter) <= 75 * 75 then
+					local nearBot = ent:NearestPoint(eyePos)
+					local d2 = eyePos:DistToSqr(nearBot)
+					if d2 <= 115 * 115 and d2 < bestDistSqr then
+						bestDistSqr = d2
+						bestEnt = ent
+						bestPos = nearBot
+					end
+				end
+			end
+		end
+		if bestEnt then
+			return bestEnt, bestPos
+		end
+	end
+	return nil, nil
+end
+
+function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir)
 	local now = CurTime()
 	local vol = mem.Volatile
 	if not vol then return false end
 
+	local aimDir = bot:GetAimVector()
+	local probeDir = (moveDir and moveDir:Length2DSqr() >= 0.01) and moveDir or aimDir
+
 	if (vol.NextDoorCheck or 0) <= now then
 		vol.NextDoorCheck = now + 0.2
 		local eyePos = bot:EyePos()
+		local filter = getDoorProbeFilter(bot)
 		local tr = util.TraceLine({
 			start = eyePos,
-			endpos = eyePos + bot:GetAimVector() * 85,
-			filter = bot,
+			endpos = eyePos + aimDir * 85,
+			filter = filter,
 			mask = MASK_SOLID,
 		})
+		-- 细射线没打到门时，改用齐腰盒体沿移动方向探测（解决 Bot 透过门缝瞄准水晶/人类但身体被门板卡住）
+		if not (tr.Hit and IsValid(tr.Entity) and isDoorEntity(tr.Entity)) then
+			local waistPos = bot:GetPos() + DOOR_WAIST_OFFSET
+			tr = util.TraceHull({
+				start = waistPos,
+				endpos = waistPos + probeDir * 72,
+				mins = DOOR_HULL_MINS,
+				maxs = DOOR_HULL_MAXS,
+				filter = filter,
+				mask = MASK_SOLID,
+			})
+		end
 		if tr.Hit and IsValid(tr.Entity) and isDoorEntity(tr.Entity) then
 			vol.DoorEntity = tr.Entity
 			vol.DoorHitPos = tr.HitPos
@@ -170,10 +269,8 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions)
 		return false
 	end
 
-	-- Locked or nailed door: escalate to breaking it down after ~1.2s of failed open attempts.
-	local isNailedDoor = (door.IsNailed and door:IsNailed()) or (door.GetNumNails and door:GetNumNails() > 0)
-	local stuckOnDoor = vol.DoorInteractSince and (now - vol.DoorInteractSince >= 1.2)
-	if isNailedDoor or stuckOnDoor then
+	-- 门本身被钉死：直接拆门
+	if isNailedDoorEntity(door) then
 		mem.BarricadeAttackEntity = door
 		mem.BarricadeAttackPos = vol.DoorHitPos or door:WorldSpaceCenter()
 		mem.BarricadeLockUntil = now + 2.5
@@ -181,7 +278,30 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions)
 		return true
 	end
 
-	-- Unlocked door: pulse IN_USE every 0.6s so we don't toggle it open and closed every tick.
+	-- 门未上钉但按 E 开门受阻（>=0.8s）：优先穿透检测门后是否被障碍物/路障顶住，先打障碍物再考虑打门
+	local stuckOnDoor = vol.DoorInteractSince and (now - vol.DoorInteractSince >= 0.8)
+	if stuckOnDoor then
+		local behindEnt, behindPos = findBarricadeBehindDoor(bot, door, probeDir, vol.DoorHitPos)
+		if IsValid(behindEnt) and behindPos then
+			mem.BarricadeAttackEntity = behindEnt
+			mem.BarricadeAttackPos = behindPos
+			mem.BarricadeLockUntil = now + 2.5
+			vol.DoorEntity = nil
+			vol.DoorHitPos = nil
+			vol.DoorInteractSince = nil
+			actions.Attack = true
+			return false
+		end
+
+		-- 门后无路障但依然打不开（锁死的地图门）：升级为砸门
+		mem.BarricadeAttackEntity = door
+		mem.BarricadeAttackPos = vol.DoorHitPos or door:WorldSpaceCenter()
+		mem.BarricadeLockUntil = now + 2.5
+		actions.Attack = true
+		return true
+	end
+
+	-- 未上钉且刚接触：按 E 开门（0.6s 脉冲避免连帧反复开关）
 	if (vol.NextDoorUsePulse or 0) <= now then
 		vol.NextDoorUsePulse = now + 0.6
 		actions.Use = true
@@ -332,6 +452,49 @@ end
 ---@param origin GVector
 ---@param actions table
 ---@param opts table { slowdown, proximity, minInvProximity, shouldClimb, facesTgt }
+local mathRad = math.rad
+local mathCos = math.cos
+local mathSin = math.sin
+
+local function resetBotActions(mem)
+	local a = mem._Actions
+	if not a then
+		a = {}
+		mem._Actions = a
+	else
+		for k in pairs(a) do
+			a[k] = nil
+		end
+	end
+	return a
+end
+
+local function fillMoveOpts(mem, slowdown, proximity, minInvProximity, shouldClimb, attackMode, attackBarricade, facesTgt)
+	local opts = mem._MoveOpts
+	if not opts then
+		opts = {}
+		mem._MoveOpts = opts
+	end
+	opts.slowdown = slowdown
+	opts.proximity = proximity
+	opts.minInvProximity = minInvProximity
+	opts.shouldClimb = shouldClimb
+	opts.attackMode = attackMode
+	opts.attackBarricade = attackBarricade
+	opts.facesTgt = facesTgt
+	return opts
+end
+
+local function isCloseToNextNode(bot, origin, nextNodeOrNil)
+	if not nextNodeOrNil then return false end
+	local _, hullTop = bot:GetHull()
+	local hullX = hullTop and math.abs(hullTop.x) or 16
+	local hullY = hullTop and math.abs(hullTop.y) or 16
+	local halfHullWidth = math.max(hullX, hullY) + 5
+	local closestDiff = origin - getClosestPoint(nextNodeOrNil, origin)
+	return closestDiff:Length2DSqr() <= halfHullWidth * halfHullWidth
+end
+
 local function moveInternal(bot, movePos, origin, actions, opts)
 	local mem = bot.D3bot_Mem
 	local nodeOrNil = mem.NodeOrNil
@@ -401,7 +564,11 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 			movementVector:Normalize()
 		end
 		movementVector:Mul(speed)
-		movementVector:Rotate(Angle(0, -mem.Angs.yaw, 0))
+		local yawRad = mathRad(-mem.Angs.yaw)
+		local c, s = mathCos(yawRad), mathSin(yawRad)
+		local vx, vy = movementVector.x, movementVector.y
+		movementVector.x = vx * c - vy * s
+		movementVector.y = vx * s + vy * c
 	end
 
 	local now = CurTime()
@@ -435,17 +602,7 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 		actions.Duck = true
 	end
 
-	local function isCloseToNextNode()
-		if not nextNodeOrNil then return false end
-		local _, hullTop = bot:GetHull()
-		local hullX = hullTop and math.abs(hullTop.x) or 16
-		local hullY = hullTop and math.abs(hullTop.y) or 16
-		local halfHullWidth = math.max(hullX, hullY) + 5
-		local closestDiff = origin - getClosestPoint(nextNodeOrNil, origin)
-		return closestDiff:Length2DSqr() <= halfHullWidth * halfHullWidth
-	end
-
-	if duckToParam == "Close" and isCloseToNextNode() then
+	if duckToParam == "Close" and isCloseToNextNode(bot, origin, nextNodeOrNil) then
 		actions.Duck = true
 	end
 
@@ -470,8 +627,17 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 			if shouldClimb or jumpParam == "Always" or jumpToParam == "Always" then
 				actions.Jump = true
 			end
-			if jumpToParam == "Close" and isCloseToNextNode() then
+			if jumpToParam == "Close" and isCloseToNextNode(bot, origin, nextNodeOrNil) then
 				actions.Jump = true
+			end
+			-- 地面低台阶/地台自动起跳：当目标高于自身 16–72u（超过引擎 18u 跨步高度）且受阻或轻微卡住时主动起跳
+			if not actions.Jump and (minorStuck or facesHindrance) and jumpParam ~= "Disabled" and jumpToParam ~= "Disabled" then
+				local botFootZ = bot:GetPos().z
+				local targetFootZ = (opts.attackMode and IsValid(mem.TgtOrNil)) and mem.TgtOrNil:GetPos().z or movePos.z
+				local dz = targetFootZ - botFootZ
+				if dz > 16 and dz <= 72 then
+					actions.Jump = true
+				end
 			end
 		else
 			actions.Duck = true
@@ -521,7 +687,18 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 
 	local facingDoor = false
 	if facesHindrance then
-		facingDoor = D3bot.Basics.TryInteractDoor(bot, mem, actions)
+		-- 撞到墙/障碍物时立刻失效视线缓存，促使下一帧切回沿导航点绕墙而非继续直线顶墙
+		if mem.CanSeeTargetCache then
+			mem.CanSeeTargetCache.ValidUntil = 0
+		end
+		local moveDir = movePos - origin
+		moveDir.z = 0
+		if moveDir:LengthSqr() > 0.01 then
+			moveDir:Normalize()
+		else
+			moveDir = nil
+		end
+		facingDoor = D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir)
 	elseif mem.Volatile then
 		mem.Volatile.DoorEntity = nil
 		mem.Volatile.DoorInteractSince = nil
@@ -567,10 +744,10 @@ end
 ---Basic walking handler.
 function D3bot.Basics.Walk(bot, pos, aimAngle, slowdown, proximity)
 	local mem = bot.D3bot_Mem
-	if not mem then return false, {}, nil, nil, nil, angle_zero, false, false, false end
+	if not mem then return false, nil, nil, nil, nil, angle_zero, false, false, false end
 
 	if isMovementBlocked(bot, mem) then
-		return false, {}, nil, nil, nil, mem.Angs, false, false, false
+		return false, nil, nil, nil, nil, mem.Angs, false, false, false
 	end
 
 	local nodeOrNil = mem.NodeOrNil
@@ -580,7 +757,7 @@ function D3bot.Basics.Walk(bot, pos, aimAngle, slowdown, proximity)
 	local shouldClimb = (nodeParams and nodeParams.Climbing == "Needed") or (nextParams and nextParams.Climbing == "Needed")
 
 	local origin = bot:GetPos()
-	local actions = {}
+	local actions = resetBotActions(mem)
 
 	local attackingBarricade = false
 	local now = CurTime()
@@ -626,23 +803,18 @@ function D3bot.Basics.Walk(bot, pos, aimAngle, slowdown, proximity)
 		end
 	end
 
-	return moveInternal(bot, pos, origin, actions, {
-		slowdown = slowdown,
-		proximity = proximity or 10,
-		minInvProximity = 0,
-		shouldClimb = shouldClimb,
-		attackMode = false,
-		attackBarricade = attackingBarricade,
-	})
+	return moveInternal(bot, pos, origin, actions, fillMoveOpts(
+		mem, slowdown, proximity or 10, 0, shouldClimb, false, attackingBarricade, false
+	))
 end
 
 ---Basic walk and attack handler (delegates locomotion to shared moveInternal).
 function D3bot.Basics.WalkAttackAuto(bot)
 	local mem = bot.D3bot_Mem
-	if not mem then return false, {}, nil, nil, nil, angle_zero, false, false, false end
+	if not mem then return false, nil, nil, nil, nil, angle_zero, false, false, false end
 
 	if isMovementBlocked(bot, mem) then
-		return false, {}, nil, nil, nil, mem.Angs, false, false, false
+		return false, nil, nil, nil, nil, mem.Angs, false, false, false
 	end
 
 	local nodeOrNil = mem.NodeOrNil
@@ -668,26 +840,37 @@ function D3bot.Basics.WalkAttackAuto(bot)
 	local range = ((IsValid(weapon) and weapon.MeleeReach) or 75) + 25
 	local rangeSqr = range * range
 
-	local actions = {}
+	local actions = resetBotActions(mem)
 	local facesTgt = false
 	local origin = bot:GetShootPos()
 	local attackPos = bot:D3bot_GetAttackPosOrNilFuture(nil, math.Rand(0, D3bot.BotAimPosVelocityOffshoot))
 	local movePos = attackPos or bot:GetPos()
 
-	if attackPos and attackPos:DistToSqr(origin) < rangeSqr then
+	-- 若已被门/路障锁定阻挡且处于可攻击距离内，优先转向破坏挡在目标前面的阻挡物
+	local attackingDoorOrBlock = false
+	if mem.BarricadeAttackEntity and mem.BarricadeAttackPos then
+		local lockAlive = (not mem.BarricadeLockUntil) or (mem.BarricadeLockUntil >= CurTime())
+		local cadeRangeSqr = (range + 35) * (range + 35)
+		local cadeDistSqr = mem.BarricadeAttackPos:DistToSqr(origin)
+		if lockAlive and IsValid(mem.BarricadeAttackEntity) and isBreakableObstacle(mem.BarricadeAttackEntity)
+			and cadeDistSqr <= cadeRangeSqr then
+			local blockingDoor = isDoorEntity(mem.BarricadeAttackEntity)
+			local tgtIsPlayer = IsValid(mem.TgtOrNil) and mem.TgtOrNil:IsPlayer()
+			local tgtDistSqr = attackPos and attackPos:DistToSqr(origin) or math.huge
+			if blockingDoor or not tgtIsPlayer or tgtDistSqr >= rangeSqr or cadeDistSqr < tgtDistSqr then
+				attackPos = mem.BarricadeAttackPos
+				facesTgt = true
+				attackingDoorOrBlock = true
+			end
+		else
+			mem.BarricadeAttackPos, mem.BarricadeAttackEntity, mem.BarricadeLockUntil = nil, nil, nil
+		end
+	end
+
+	if not attackingDoorOrBlock and attackPos and attackPos:DistToSqr(origin) < rangeSqr then
 		facesTgt = true
 		if attackPos.z < bot:GetPos().z + bot:GetViewOffsetDucked().z then
 			actions.Duck = true
-		end
-	elseif mem.BarricadeAttackEntity and mem.BarricadeAttackPos then
-		local lockAlive = (not mem.BarricadeLockUntil) or (mem.BarricadeLockUntil >= CurTime())
-		local cadeRangeSqr = (range + 35) * (range + 35)
-		if lockAlive and IsValid(mem.BarricadeAttackEntity) and isBreakableObstacle(mem.BarricadeAttackEntity)
-			and mem.BarricadeAttackPos:DistToSqr(origin) <= cadeRangeSqr then
-			attackPos = mem.BarricadeAttackPos
-			facesTgt = true
-		else
-			mem.BarricadeAttackPos, mem.BarricadeAttackEntity, mem.BarricadeLockUntil = nil, nil, nil
 		end
 	end
 
@@ -695,107 +878,101 @@ function D3bot.Basics.WalkAttackAuto(bot)
 		bot:D3bot_AngsRotateTo((attackPos - origin):Angle(), D3bot.BotAttackAngLerpFactor)
 	end
 
-	return moveInternal(bot, movePos, origin, actions, {
-		slowdown = true,
-		proximity = 10,
-		minInvProximity = 0.01,
-		shouldClimb = false,
-		attackMode = true,
-		facesTgt = facesTgt,
-	})
+	return moveInternal(bot, movePos, origin, actions, fillMoveOpts(
+		mem, true, 10, 0.01, false, true, false, facesTgt
+	))
 end
 
 ---Pouncing handler unified on D3bot.NavGraph.
 function D3bot.Basics.PounceAuto(bot, crab)
 	local mem = bot.D3bot_Mem
-	if not mem then return false, {}, nil, nil, nil, angle_zero, false, false, false end
+	if not mem then return false, nil, nil, nil, nil, angle_zero, false, false, false end
 
 	if not bot:IsOnGround() or bot:GetMoveType() == MOVETYPE_LADDER then
-		return false, {}, nil, nil, nil, angle_zero, false, false, false
+		return false, nil, nil, nil, nil, angle_zero, false, false, false
 	end
 
 	local weapon = bot:GetActiveWeapon()
 	if not IsValid(weapon) or (not weapon.PounceVelocity and not crab) then
-		return false, {}, nil, nil, nil, angle_zero, false, false, false
+		return false, nil, nil, nil, nil, angle_zero, false, false, false
 	end
 
 	local nodeOrNil = mem.NodeOrNil
 	local nextNodeOrNil = mem.NextNodeOrNil
+	local now = CurTime()
 
-	local tempPos = bot:GetPos()
-	local tempDist = 0
-	local pounceTargetPositions = {}
-
+	local nextForcePounce = false
 	if nextNodeOrNil then
-		local nextPos = getNodePos(nextNodeOrNil)
-		if nextPos then
-			tempDist = tempDist + tempPos:Distance(nextPos)
-			tempPos = nextPos
-			local lp = getLinkParams(nextNodeOrNil, nodeOrNil) or getLinkParams(nodeOrNil, nextNodeOrNil)
-			local forcePounce = lp ~= nil and ((crab and lp.CrabPouncing == "Needed") or (not crab and lp.Pouncing == "Needed"))
-			pounceTargetPositions[#pounceTargetPositions + 1] = {
-				Pos = nextPos + Vector(0, 0, 1),
-				Dist = tempDist,
-				TimeFactor = 1.1,
-				ForcePounce = forcePounce,
-			}
-		end
+		local lp = getLinkParams(nextNodeOrNil, nodeOrNil) or getLinkParams(nodeOrNil, nextNodeOrNil)
+		nextForcePounce = lp ~= nil and ((crab and lp.CrabPouncing == "Needed") or (not crab and lp.Pouncing == "Needed"))
 	end
 
-	if mem.RemainingNodes then
-		for i = 1, math.min(2, #mem.RemainingNodes) do
-			local nPos = getNodePos(mem.RemainingNodes[i])
-			if nPos then
-				tempDist = tempDist + tempPos:Distance(nPos)
-				tempPos = nPos
+	local pounceStartDelay = weapon.PounceStartDelay or 0
+	local trajectory
+	if not nextForcePounce and not mem.pouncing and mem.NextPounceEvaluation and mem.NextPounceEvaluation > now then
+		trajectory = mem.PounceCacheTrajectory or nil
+		if not trajectory and not mem.pounceWindupUntil then
+			return false, nil, nil, nil, nil, angle_zero, false, false, false
+		end
+	else
+		local tempPos = bot:GetPos()
+		local tempDist = 0
+		local pounceTargetPositions = {}
+
+		if nextNodeOrNil then
+			local nextPos = getNodePos(nextNodeOrNil)
+			if nextPos then
+				tempDist = tempDist + tempPos:Distance(nextPos)
+				tempPos = nextPos
 				pounceTargetPositions[#pounceTargetPositions + 1] = {
-					Pos = nPos + Vector(0, 0, 1),
+					Pos = nextPos + Vector(0, 0, 1),
 					Dist = tempDist,
 					TimeFactor = 1.1,
+					ForcePounce = nextForcePounce,
 				}
 			end
 		end
-	end
 
-	local tempAttackPosOrNil = bot:D3bot_GetAttackPosOrNilFuturePlatforms(0, mem.pounceFlightTime or 0)
-	if tempAttackPosOrNil then
-		tempDist = tempDist + bot:GetPos():Distance(tempAttackPosOrNil)
-		pounceTargetPositions[#pounceTargetPositions + 1] = {
-			Pos = tempAttackPosOrNil + Vector(0, 0, 1),
-			Dist = tempDist,
-			TimeFactor = 0.8,
-			HeightDiff = 100,
-		}
-	elseif mem.PosTgtOrNil then
-		tempDist = tempDist + bot:GetPos():Distance(mem.PosTgtOrNil)
-		pounceTargetPositions[#pounceTargetPositions + 1] = {
-			Pos = mem.PosTgtOrNil + Vector(0, 0, 1),
-			Dist = tempDist,
-			TimeFactor = 0.8,
-			HeightDiff = 100,
-		}
-	end
-
-	local trajectory
-	local botPos = bot:GetPos()
-	local maxSpeed = math.max(1, bot:GetMaxSpeed() or 220)
-	local pounceStartDelay = weapon.PounceStartDelay or 0
-	local maxLegDmg = (GAMEMODE and GAMEMODE.MaxLegDamage) or 20
-	local legFactor = maxLegDmg > 0 and (1 - 0.5 * ((bot.GetLegDamage and bot:GetLegDamage() or 0) / maxLegDmg)) or 1
-	local initVel = legFactor * (weapon.PounceVelocity or 400)
-
-	local hasForcedPounce = false
-	for i = 1, #pounceTargetPositions do
-		if pounceTargetPositions[i].ForcePounce then
-			hasForcedPounce = true
-			break
+		if mem.RemainingNodes then
+			for i = 1, math.min(2, #mem.RemainingNodes) do
+				local nPos = getNodePos(mem.RemainingNodes[i])
+				if nPos then
+					tempDist = tempDist + tempPos:Distance(nPos)
+					tempPos = nPos
+					pounceTargetPositions[#pounceTargetPositions + 1] = {
+						Pos = nPos + Vector(0, 0, 1),
+						Dist = tempDist,
+						TimeFactor = 1.1,
+					}
+				end
+			end
 		end
-	end
 
-	local now = CurTime()
-	if not hasForcedPounce and not mem.pouncing and mem.NextPounceEvaluation and mem.NextPounceEvaluation > now then
-		trajectory = mem.PounceCacheTrajectory or nil
-	else
+		local botPos = bot:GetPos()
+		local tempAttackPosOrNil = bot:D3bot_GetAttackPosOrNilFuturePlatforms(0, mem.pounceFlightTime or 0)
+		if tempAttackPosOrNil then
+			tempDist = tempDist + botPos:Distance(tempAttackPosOrNil)
+			pounceTargetPositions[#pounceTargetPositions + 1] = {
+				Pos = tempAttackPosOrNil + Vector(0, 0, 1),
+				Dist = tempDist,
+				TimeFactor = 0.8,
+				HeightDiff = 100,
+			}
+		elseif mem.PosTgtOrNil then
+			tempDist = tempDist + botPos:Distance(mem.PosTgtOrNil)
+			pounceTargetPositions[#pounceTargetPositions + 1] = {
+				Pos = mem.PosTgtOrNil + Vector(0, 0, 1),
+				Dist = tempDist,
+				TimeFactor = 0.8,
+				HeightDiff = 100,
+			}
+		end
+
+		local maxSpeed = math.max(1, bot:GetMaxSpeed() or 220)
+		local maxLegDmg = (GAMEMODE and GAMEMODE.MaxLegDamage) or 20
+		local legFactor = maxLegDmg > 0 and (1 - 0.5 * ((bot.GetLegDamage and bot:GetLegDamage() or 0) / maxLegDmg)) or 1
+		local initVel = legFactor * (weapon.PounceVelocity or 400)
+
 		mem.NextPounceEvaluation = now + 0.1 + math.random() * 0.05
 		for i = #pounceTargetPositions, 1, -1 do
 			local pt = pounceTargetPositions[i]
@@ -818,13 +995,13 @@ function D3bot.Basics.PounceAuto(bot, crab)
 		mem.PounceCacheTrajectory = trajectory or false
 	end
 
-	local actions = {}
 	local canFirePounce = (trajectory ~= nil)
 		and now >= weapon:GetNextPrimaryFire()
 		and now >= weapon:GetNextSecondaryFire()
 		and now >= (weapon.NextAllowPounce or weapon:GetNextPrimaryFire())
 
 	if canFirePounce or mem.pouncing or mem.pounceWindupUntil then
+		local actions = resetBotActions(mem)
 		if trajectory and not mem.pounceLockedAng then
 			local trajectoryAng = Angle(-math.deg(trajectory.pitch), math.deg(trajectory.yaw), 0)
 			bot:D3bot_AngsRotateTo(trajectoryAng, D3bot.BotAngLerpFactor)
@@ -858,7 +1035,7 @@ function D3bot.Basics.PounceAuto(bot, crab)
 		return true, actions, 0, nil, nil, mem.Angs, false, false, false
 	end
 
-	return false, {}, nil, nil, nil, angle_zero, false, false, false
+	return false, nil, nil, nil, nil, angle_zero, false, false, false
 end
 
 ---Basic aim and shoot handler for survivor bots (uses cached player filter).

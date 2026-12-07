@@ -20,11 +20,12 @@
 -- [常改] 动画速度、绘制样式、文字描边
 -- ============================================================================
 
--- 共享函数：计算状态效果的剩余持续时间
+-- 共享函数：计算状态效果的剩余持续时间（预拼字段名，避免每帧拼接字符串）
 function statusValueFunction(statusname)
+	local statusKey = "status_" .. statusname
 	return function(self, lp)
-		local status = lp:GetStatus(statusname)
-		if status and status:IsValid() then
+		local status = lp[statusKey]
+		if status and status:IsValid() and status:GetOwner() == lp then
 			return math.max(status:GetStartTime() + status:GetDuration() - CurTime(), 0)
 		end
 		return 0
@@ -40,10 +41,13 @@ local statusdisplays = {
         Color = Color(255, 100, 0),
         Name = translate.Get("Status_Burning"),
         ValFunc = function(self, lp)
-            for _, flame in pairs(ents.FindByClass("entityflame")) do
-                if flame:IsValid() and flame:GetParent() == lp then
-					local dieTime = lp:GetNWFloat("FireDieTime", 0)
-					return math.max(dieTime - CurTime(), 0)
+            local now = CurTime()
+            local dieTime = lp:GetNWFloat("FireDieTime", 0)
+            if dieTime <= now then return 0 end
+            if lp:IsOnFire() then return dieTime - now end
+            for _, child in ipairs(lp:GetChildren()) do
+                if child:IsValid() and child:GetClass() == "entityflame" then
+                    return dieTime - now
                 end
             end
             return 0
@@ -304,32 +308,47 @@ function PANEL:StatusThink(lp)
 	local currentValue = self.GetMemberValue and self:GetMemberValue(lp) or 0
 	self.lastValue = currentValue
 
-    local maxWidth = self:GetParent():GetWide()
-    local targetWidth, targetAlpha = 0, 0
+	-- 空闲快路径：无活跃状态且已完全收起隐藏，直接跳过布局与动画更新
+	if currentValue <= 0 and not self:IsVisible() and self.animatedAlpha <= 0 and self.animatedWidth <= 0 then
+		return
+	end
+
+	local parent = self:GetParent()
+	local maxWidth = parent:GetWide()
+	local targetWidth, targetAlpha = 0, 0
 
 	if currentValue > 0 then
-        if not self:IsVisible() then
-            self:SetVisible(true)
-            self.animatedWidth = 0
-            self:GetParent():InvalidateLayout(true)
-        end
+		if not self:IsVisible() then
+			self:SetVisible(true)
+			self.animatedWidth = 0
+			self._LastAppliedWide = nil
+			parent:InvalidateLayout(true)
+		end
 
 		targetAlpha = 220
-        targetWidth = self.MemberMaxValue > 0 and math.Clamp(currentValue / self.MemberMaxValue, 0, 1) * maxWidth or maxWidth
+		targetWidth = self.MemberMaxValue > 0 and math.Clamp(currentValue / self.MemberMaxValue, 0, 1) * maxWidth or maxWidth
 	else
 		targetWidth = 0
 		targetAlpha = 0
 	end
 
 	-- 使用 math.Approach 平滑动画过渡
-	self.animatedWidth = math.Approach(self.animatedWidth, targetWidth, FrameTime() * maxWidth * 3)
-	self.animatedAlpha = math.Approach(self.animatedAlpha, targetAlpha, FrameTime() * 255 * 4)
+	local ft = FrameTime()
+	self.animatedWidth = math.Approach(self.animatedWidth, targetWidth, ft * maxWidth * 3)
+	self.animatedAlpha = math.Approach(self.animatedAlpha, targetAlpha, ft * 255 * 4)
 
-	self:SetWide(self.animatedWidth)
+	if self._LastAppliedWide ~= self.animatedWidth then
+		self._LastAppliedWide = self.animatedWidth
+		self:SetWide(self.animatedWidth)
+	end
 
 	if self.animatedAlpha < 1 and self:IsVisible() and currentValue <= 0 then
-        self:SetVisible(false)
-        self:GetParent():InvalidateLayout(true)
+		self.animatedAlpha = 0
+		self.animatedWidth = 0
+		self._LastAppliedWide = 0
+		self:SetWide(0)
+		self:SetVisible(false)
+		parent:InvalidateLayout(true)
 	end
 end
 

@@ -649,16 +649,16 @@ function meta:GetFirstNail()
 	end
 end
 
--- 查找给定钉子所属的实体（钉子所有者）
+-- 查找给定钉子所属的另一端实体（直接从钉子的 BaseEntity / AttachEntity O(1) 定位，避免全服 ents.GetAll）
 local function GetNailOwner(nail, filter)
-	for _, ent in pairs(ents.GetAll()) do
-		if ent and ent ~= filter and ent.Nails and ent:IsValid() then
-			for __, n in pairs(ent.Nails) do
-				if n == nail then
-					return ent
-				end
-			end
-		end
+	local baseent = nail:GetBaseEntity()
+	if baseent and baseent ~= filter and baseent:IsValid() and baseent.Nails then
+		return baseent
+	end
+
+	local attachent = nail:GetAttachEntity()
+	if attachent and attachent ~= filter and attachent:IsValid() and attachent.Nails then
+		return attachent
 	end
 
 	return game.GetWorld()
@@ -677,11 +677,25 @@ function meta:RemoveNail(nail, dontremoveentity, removedby, forceremoveconstrain
 
 	local cons = nail:GetNailConstraint()
 	local othernails = 0
-	-- 检查是否还有其他钉子共享同一个约束
-	if not forceremoveconstraint then
-		for _, othernail in pairs(ents.FindByClass("prop_nail")) do
-			if othernail ~= nail and not nail.m_IsRemoving and othernail:GetNailConstraint():IsValid() and othernail:GetNailConstraint() == cons then
-				othernails = othernails + 1
+	-- 检查是否还有其他钉子共享同一个约束（优先走约束反查集 cons._Nails）
+	if cons:IsValid() then
+		local consNails = cons._Nails
+		if consNails then
+			consNails[nail] = nil
+			if not forceremoveconstraint then
+				for othernail in pairs(consNails) do
+					if not othernail:IsValid() then
+						consNails[othernail] = nil
+					elseif not othernail.m_IsRemoving then
+						othernails = othernails + 1
+					end
+				end
+			end
+		elseif not forceremoveconstraint then
+			for _, othernail in pairs(ents.FindByClass("prop_nail")) do
+				if othernail ~= nail and not othernail.m_IsRemoving and othernail:GetNailConstraint():IsValid() and othernail:GetNailConstraint() == cons then
+					othernails = othernails + 1
+				end
 			end
 		end
 	end
@@ -857,6 +871,11 @@ end
 -- 投射物提前检测的厚度（用于碰撞箱宽度）
 GM.ProjectileThickness = 3
 
+local projTraceFilter = {nil, nil}
+local projTraceData = {mask = MASK_SHOT, filter = projTraceFilter}
+local projHumanCacheTick = -1
+local projHumanCache = nil
+
 -- 为抛射物在当前位置前方进行一次射线检测，用于提前命中判断
 -- 特别用于检测僵尸或僵尸构造物
 function meta:ProjectileTraceAhead(phys)
@@ -872,30 +891,35 @@ function meta:ProjectileTraceAhead(phys)
 		local start = self:GetPos() - fwd
 		local side = vel:Angle():Right() * GAMEMODE.ProjectileThickness
 
-		local proj_trace = {mask = MASK_SHOT, filter = {self, team.GetPlayers(TEAM_HUMAN)}}
+		local tick = engine.TickCount()
+		if projHumanCacheTick ~= tick then
+			projHumanCacheTick = tick
+			projHumanCache = team.GetPlayers(TEAM_HUMAN)
+		end
+		projTraceFilter[1] = self
+		projTraceFilter[2] = projHumanCache
 
-		-- 在投射物的两侧各进行一次检测
-		proj_trace.start = start - side
-		proj_trace.endpos = start - side + fwd
+		-- 在投射物的两侧各进行一次检测（首侧命中目标即短路，避免无用第二条射线与 tr2 死代码 bug）
+		projTraceData.start = start - side
+		projTraceData.endpos = start - side + fwd
 
-		local tr = util.TraceLine(proj_trace)
+		local tr = util.TraceLine(projTraceData)
+		if tr.Hit and IsValid(tr.Entity) then
+			local ent = tr.Entity
+			if ent:IsValidLivingZombie() or ent.ZombieConstruction then
+				self.Touched = tr
+				return
+			end
+		end
 
-		proj_trace.start = start + side
-		proj_trace.endpos = start + side + fwd
+		projTraceData.start = start + side
+		projTraceData.endpos = start + side + fwd
 
-		local tr2 = util.TraceLine(proj_trace)
-		local trs = {tr, tr2}
-
-		-- 如果任一侧检测到僵尸或僵尸构造物，则标记为已触碰
-		for _, trace in pairs(trs) do
-			if trace.Entity then
-				local ent = trace.Entity
-
-				if ent:IsValidLivingZombie() or ent.ZombieConstruction then
-					self.Touched = trace
-				end
-
-				break
+		local tr2 = util.TraceLine(projTraceData)
+		if tr2.Hit and IsValid(tr2.Entity) then
+			local ent = tr2.Entity
+			if ent:IsValidLivingZombie() or ent.ZombieConstruction then
+				self.Touched = tr2
 			end
 		end
 	end

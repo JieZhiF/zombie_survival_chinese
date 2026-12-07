@@ -74,6 +74,9 @@ function EFFECT:Think()
 	return CurTime() < self.DieTime
 end
 
+local BLOOD_GRAVITY = Vector(0, 0, -600)
+local sharedBloodEmitter = nil
+
 -- ==== Render - 每帧渲染：缩小断肢骨骼并从断口持续喷血 ====
 function EFFECT:Render()
 	local eRagdoll = self.eRagdoll
@@ -83,8 +86,20 @@ function EFFECT:Render()
 	if eRagdoll and eRagdoll:IsValid() and eRagdoll.NextEmit <= fCurTime then
 		eRagdoll.NextEmit = fCurTime + 0.05
 
-		local emitter = ParticleEmitter(eRagdoll:GetPos())
-		emitter:SetNearClip(20, 30)
+		local ragPos = eRagdoll:GetPos()
+		if not sharedBloodEmitter or not sharedBloodEmitter:IsValid() then
+			sharedBloodEmitter = ParticleEmitter(ragPos)
+			if sharedBloodEmitter and sharedBloodEmitter:IsValid() then
+				sharedBloodEmitter:SetNearClip(20, 30)
+			end
+		else
+			sharedBloodEmitter:SetPos(ragPos)
+		end
+		local emitter = sharedBloodEmitter
+		if not emitter or not emitter:IsValid() then return end
+
+		local mdl = string.lower(eRagdoll:GetModel() or "")
+		local boneMap = BoneTranslates[mdl]
 
 		-- 遍历所有断肢部位，只处理掩码中已断肢的部分
 		local iDismemberment = eRagdoll.Dismemberment or 0
@@ -92,9 +107,8 @@ function EFFECT:Render()
 			if bit.band(iDismemberPart, iDismemberment) == iDismemberPart then
 				-- 将所有关联骨骼缩放为零，视觉上切除该肢体
 				for _, sZeroBone in pairs(DismemberBones[index].ToZero) do
-					local mdl = string.lower(eRagdoll:GetModel())
-					if BoneTranslates[mdl] and BoneTranslates[mdl][sZeroBone] then
-						sZeroBone = BoneTranslates[mdl][sZeroBone]
+					if boneMap and boneMap[sZeroBone] then
+						sZeroBone = boneMap[sZeroBone]
 					end
 
 					local iBone = eRagdoll:LookupBone(sZeroBone)
@@ -105,9 +119,8 @@ function EFFECT:Render()
 
 				-- 从断口骨骼位置持续喷射血液，喷射力度随剩余时间衰减
 				for sZeroBone in pairs(DismemberBones[index].ToBleed) do
-					local mdl = string.lower(eRagdoll:GetModel())
-					if BoneTranslates[mdl] and BoneTranslates[mdl][sZeroBone] then
-						sZeroBone = BoneTranslates[mdl][sZeroBone]
+					if boneMap and boneMap[sZeroBone] then
+						sZeroBone = boneMap[sZeroBone]
 					end
 
 					local iBone = eRagdoll:LookupBone(sZeroBone)
@@ -121,45 +134,47 @@ function EFFECT:Render()
 								-- 0~2 个血滴沿断口朝向喷出，附带随机散射并落地碰撞
 								for i=1, math.random(0, 2) do
 									local particle = emitter:Add("!sprite_bloodspray"..math.random(8), vBonePos)
-									local force = math.min(1.5, delta) * math.Rand(175, 300)
-									particle:SetVelocity(force * vForward + 0.2 * force * VectorRand())
-									particle:SetDieTime(math.Rand(2.25, 3))
-									particle:SetStartAlpha(240)
-									particle:SetEndAlpha(0)
-									particle:SetStartSize(math.random(1, 8))
-									particle:SetEndSize(0)
-									particle:SetRoll(math.Rand(0, 360))
-									particle:SetRollDelta(math.Rand(-40, 40))
-									particle:SetColor(255, 0, 0)
-									particle:SetAirResistance(5)
-									particle:SetBounce(0)
-									particle:SetGravity(Vector(0, 0, -600))
-									particle:SetCollide(true)
-									particle:SetCollideCallback(CollideCallback)
-									particle:SetLighting(true)
+									if particle then
+										local force = math.min(1.5, delta) * math.Rand(175, 300)
+										particle:SetVelocity(force * vForward + 0.2 * force * VectorRand())
+										particle:SetDieTime(math.Rand(2.25, 3))
+										particle:SetStartAlpha(240)
+										particle:SetEndAlpha(0)
+										particle:SetStartSize(math.random(1, 8))
+										particle:SetEndSize(0)
+										particle:SetRoll(math.Rand(0, 360))
+										particle:SetRollDelta(math.Rand(-40, 40))
+										particle:SetColor(255, 0, 0)
+										particle:SetAirResistance(5)
+										particle:SetBounce(0)
+										particle:SetGravity(BLOOD_GRAVITY)
+										particle:SetCollide(true)
+										particle:SetCollideCallback(CollideCallback)
+										particle:SetLighting(true)
+									end
 								end
 								-- 一个跟随布娃娃速度的大血滴，模拟断口滴落的血
 								local particle = emitter:Add("!sprite_bloodspray"..math.random(8), vBonePos)
-								local vel = eRagdoll:GetVelocity()
-								particle:SetVelocity(vel)
-								particle:SetDieTime(math.Rand(0.5, 0.75))
-								particle:SetStartAlpha(240)
-								particle:SetEndAlpha(0)
-								particle:SetStartSize(math.random(6, 12))
-								particle:SetEndSize(0)
-								particle:SetRoll(math.Rand(0, 360))
-								local vellength = vel:Length() * 0.45
-								particle:SetRollDelta(math.Rand(-vellength, vellength))
-								particle:SetColor(255, 0, 0)
-								particle:SetAirResistance(20)
-								particle:SetLighting(true)
+								if particle then
+									local vel = eRagdoll:GetVelocity()
+									particle:SetVelocity(vel)
+									particle:SetDieTime(math.Rand(0.5, 0.75))
+									particle:SetStartAlpha(240)
+									particle:SetEndAlpha(0)
+									particle:SetStartSize(math.random(6, 12))
+									particle:SetEndSize(0)
+									particle:SetRoll(math.Rand(0, 360))
+									local vellength = vel:Length() * 0.45
+									particle:SetRollDelta(math.Rand(-vellength, vellength))
+									particle:SetColor(255, 0, 0)
+									particle:SetAirResistance(20)
+									particle:SetLighting(true)
+								end
 							end
 						end
 					end
 				end
 			end
 		end
-
-		emitter:Finish() emitter = nil collectgarbage("step", 64)
 	end
 end

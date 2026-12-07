@@ -18,7 +18,7 @@
 #   tools/gmod-test/run-headless.sh --verbose       # 打印完整日志
 #
 # 环境变量：
-#   GT_MAP=zs_snow          指定地图
+#   GT_MAP=zs_cliffside_v2  指定地图
 #   GT_TIMEOUT_BOOT=240     启动超时（秒）
 #   GT_TIMEOUT_TEST=180     测试超时（秒）
 # ============================================================================

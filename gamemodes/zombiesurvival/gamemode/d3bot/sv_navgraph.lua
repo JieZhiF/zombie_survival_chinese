@@ -254,17 +254,13 @@ function NavGraph.IsNodeBlocked(node, wave)
 	if not node then return false end
 	wave = wave or ((GAMEMODE and GAMEMODE.GetWave and GAMEMODE:GetWave()) or 0)
 
-	if not isSourceNavNode(node) then
-		if D3bot.IsNodeBlockedCached then
-			return D3bot.IsNodeBlockedCached(node, wave)
-		end
-		return D3bot.IsNavMeshNodeBlocked(NavGraph.GetNodeParams(node), NavGraph.GetNodePos(node), wave)
+	if D3bot.IsNodeBlockedCached then
+		return D3bot.IsNodeBlockedCached(node, wave)
 	end
 
-	local params = NavGraph.GetNodeParams(node)
 	local pos = NavGraph.GetNodePos(node)
 	if not pos then return false end
-	return D3bot.IsNavMeshNodeBlocked(params, pos, wave)
+	return D3bot.IsNavMeshNodeBlocked(NavGraph.GetNodeParams(node), pos, wave)
 end
 
 ---Blacklists traversal from `nodeA` to `nodeB` (or the link between them).

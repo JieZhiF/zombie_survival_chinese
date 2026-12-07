@@ -136,14 +136,27 @@ local colDimPane = Color(0, 0, 0, 120)            -- 页签内容区暗化层
 local colDimUpgrade = Color(0, 0, 0, 130)         -- 升级按钮暗化层
 local colNearbyBG = Color(8, 8, 10, 246)          -- 附近玩家弹出层底色
 
--- 背景毛玻璃（SUNRUST 式）：屏幕拷贝到全屏 RT 后做高斯模糊，面板按 UV 采样；
--- 面板可见期间每帧在 PostRender 更新（背景实时跟随游戏画面）
+-- 背景毛玻璃（SUNRUST 式）：在 PreDrawHUD（3D 场景之后、HUD 与 VGUI 之前）将屏幕下采样到
+-- 1/4 分辨率 RT（RT_SIZE_HDR，自动跟随分辨率缩放，像素量降至 1/16）并做高斯模糊，各栏 Paint 按 UV 采样。
+-- 注意：严禁放在 PostRender——PostRender 在 VGUI 绘制之后执行，会把已画好的暗色面板拷回 RT 形成纯黑反馈环。
 -- （pp/blurscreen 的固定 tap 会把背后文字拉出重影，弃用）
-local blurRT = GetRenderTarget("pinv_blur_rt", ScrW(), ScrH())
-local matBlurRT = CreateMaterial("pinv_blur_mat", "UnlitGeneric", {
+local blurRT = GetRenderTargetEx(
+    "pinv_blur_rt_hdr",
+    math.max(256, math.floor(ScrW() / 4)),
+    math.max(144, math.floor(ScrH() / 4)),
+    RT_SIZE_HDR,
+    MATERIAL_RT_DEPTH_NONE,
+    bit.bor(4, 8, 256, 512), -- CLAMPS | CLAMPT | NOMIP | NOLOD（禁止 POINTSAMPLE，防模糊花屏）
+    0,
+    IMAGE_FORMAT_DEFAULT
+)
+local matBlurRT = CreateMaterial("pinv_blur_mat_hdr", "UnlitGeneric", {
     ["$basetexture"] = blurRT:GetName(),
     ["$ignorez"] = 1,
+    ["$vertexcolor"] = 1,
 })
+matBlurRT:SetTexture("$basetexture", blurRT)
+local blurRTReady = false
 
 -- [DEBUG-PINV-PERF] 性能探针（长期保留）：pinv_perf 0 静音
 -- 开关关闭时不建 PerfState、不计时、不统计，探针自身零开销；开启后本会话持续统计
@@ -526,8 +539,8 @@ function PANEL:PerformLayout()
     end
 end
 
--- 毛玻璃说明：RT 在 PostRender 钩子中模糊好；各栏 Paint 各自采样自己区域的模糊，
--- 栏间间隙露出未模糊的游戏画面（对齐 SUNRUST）。
+-- 毛玻璃说明：RT 在 PreDrawHUD 钩子中（HUD/VGUI 绘制前）下采样并模糊好；
+-- 各栏 Paint 各自采样自己区域的模糊，栏间间隙露出未模糊的游戏画面（对齐 SUNRUST）。
 -- 注意：VGUI Paint 内严禁 CopyRenderTarget / SetRenderTarget 等 3D 操作——会打断当前帧
 -- 的 2D 渲染流，表现为面板可见但完全不渲染任何内容
 
@@ -546,10 +559,13 @@ function PANEL:BuildSwitchRow()
     row:DockMargin(0, 0, 0, 4 * scale)
     -- 黑色透明背景 + 毛玻璃采样（与其他栏体一致）
     row.Paint = function(me, w, h)
-        local x, y = me:LocalToScreen(0, 0)
-        surface.SetMaterial(matBlurRT)
-        surface.SetDrawColor(255, 255, 255, 255)
-        surface.DrawTexturedRectUV(0, 0, w, h, x / ScrW(), y / ScrH(), (x + w) / ScrW(), (y + h) / ScrH())
+        if blurRTReady then
+            local x, y = me:LocalToScreen(0, 0)
+            local sw, sh = ScrW(), ScrH()
+            surface.SetMaterial(matBlurRT)
+            surface.SetDrawColor(255, 255, 255, 255)
+            surface.DrawTexturedRectUV(0, 0, w, h, x / sw, y / sh, (x + w) / sw, (y + h) / sh)
+        end
         draw.RoundedBox(0, 0, 0, w, h, colDimSwitch)
     end
     self.SwitchRow = row
@@ -660,10 +676,13 @@ function PANEL:BuildColumns()
 
     -- 栏体绘制：各自区域采样毛玻璃 RT（间隙露出未模糊的游戏画面，对齐 SUNRUST）
     local function PaintColumn(me, w, h)
-        local x, y = me:LocalToScreen(0, 0)
-        surface.SetMaterial(matBlurRT)
-        surface.SetDrawColor(255, 255, 255, 255)
-        surface.DrawTexturedRectUV(0, 0, w, h, x / ScrW(), y / ScrH(), (x + w) / ScrW(), (y + h) / ScrH())
+        if blurRTReady then
+            local x, y = me:LocalToScreen(0, 0)
+            local sw, sh = ScrW(), ScrH()
+            surface.SetMaterial(matBlurRT)
+            surface.SetDrawColor(255, 255, 255, 255)
+            surface.DrawTexturedRectUV(0, 0, w, h, x / sw, y / sh, (x + w) / sw, (y + h) / sh)
+        end
         draw.RoundedBox(0, 0, 0, w, h, colColumnBG)
     end
 
@@ -2038,9 +2057,13 @@ net.Receive(NET_MSG.REMANTLECONF, function()
     panel.LastSig = nil
 end)
 
--- 每帧在场景渲染完成后（VGUI 绘制之前）更新毛玻璃 RT：拷屏 + 高斯模糊，
+-- 清理历史热重载残留的旧 PostRender 钩子（PostRender 在 VGUI 之后，会拷入黑底面板形成反馈环）
+hook.Remove("PostRender", "PINV_UpdateBlurRT")
+
+-- 每帧在 3D 场景与后处理完成后、HUD 与 VGUI 绘制之前更新毛玻璃 RT：
+-- 拷屏到屏幕特效纹理 → 下采样写入 1/4 分辨率 RT → 双 pass 高斯模糊，
 -- Paint 内只做纹理采样绘制（面板可见期间每帧执行，背景实时跟随）
-hook.Add("PostRender", "PINV_UpdateBlurRT", function()
+hook.Add("PreDrawHUD", "PINV_UpdateBlurRT", function()
     local panel = GAMEMODE.InventoryPanel
     if not (panel and panel:IsValid() and panel:IsVisible()) then return end
 
@@ -2048,8 +2071,14 @@ hook.Add("PostRender", "PINV_UpdateBlurRT", function()
     local probe = PerfEnabled()
     local t0 = probe and SysTime() or nil
 
-    render.CopyRenderTargetToTexture(blurRT)
-    render.BlurRenderTarget(blurRT, 2, 2, 1)
+    render.UpdateScreenEffectTexture()
+    render.PushRenderTarget(blurRT)
+        cam.Start2D()
+            render.DrawTextureToScreen(render.GetScreenEffectTexture())
+        cam.End2D()
+    render.PopRenderTarget()
+    render.BlurRenderTarget(blurRT, 2, 2, 2)
+    blurRTReady = true
 
     if probe then
         local dt = (SysTime() - t0) * 1000

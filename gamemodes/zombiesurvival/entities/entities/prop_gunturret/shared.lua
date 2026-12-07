@@ -146,28 +146,56 @@ end
 -- 扫描过滤与目标获取
 ----------------------------------------
 
--- 获取扫描时应忽略的实体列表
-function ENT:GetScanFilter()
-	local filter = team.GetPlayers(TEAM_HUMAN) -- 忽略所有人类
-	filter[#filter + 1] = self
-	filter[#filter + 1] = self:GetTurretHitbox()
-	-- 忽略特定僵尸类（比如隐身类）
-	for _, pl in pairs(team.GetPlayers(TEAM_UNDEAD)) do
+-- 全服炮塔共享基础过滤表（每秒只扫描一次人类、免疫僵尸与力场墙，避免 N 座炮塔各自 FindByClass）
+local SharedBaseFilter = nil
+local SharedBaseFilterUntil = 0
+
+local function GetSharedBaseScanFilter()
+	local now = CurTime()
+	if SharedBaseFilter and now < SharedBaseFilterUntil then
+		return SharedBaseFilter
+	end
+
+	local base = team.GetPlayers(TEAM_HUMAN)
+	for _, pl in ipairs(team.GetPlayers(TEAM_UNDEAD)) do
 		if pl:GetZombieClassTable().NoTurretTarget then
-			filter[#filter + 1] = pl
+			base[#base + 1] = pl
 		end
 	end
-	table.Add(filter, ents.FindByClass("prop_ffemitterfield")) -- 忽略力场墙
+	for _, field in ipairs(ents.FindByClass("prop_ffemitterfield")) do
+		base[#base + 1] = field
+	end
+
+	SharedBaseFilter = base
+	SharedBaseFilterUntil = now + 1
+	return base
+end
+
+-- 获取扫描时应忽略的实体列表
+function ENT:GetScanFilter()
+	local base = GetSharedBaseScanFilter()
+	local filter = {}
+	local n = #base
+	for i = 1, n do
+		filter[i] = base[i]
+	end
+	filter[n + 1] = self
+	local hb = self:GetTurretHitbox()
+	if hb and hb:IsValid() then
+		filter[n + 2] = hb
+	end
 	return filter
 end
 
--- 缓存过滤器以提高性能（每秒更新一次）
-local NextCache = 0
+-- 按炮塔实例独立缓存过滤器（修复共享 NextCache 导致的多炮塔缓存饥饿）
 function ENT:GetCachedScanFilter()
-	if CurTime() < NextCache and self.CachedFilter then return self.CachedFilter end
+	local now = CurTime()
+	if self.CachedFilter and now < (self._NextScanFilterCache or 0) then
+		return self.CachedFilter
+	end
 
 	self.CachedFilter = self:GetScanFilter()
-	NextCache = CurTime() + 1
+	self._NextScanFilterCache = now + 1
 
 	return self.CachedFilter
 end

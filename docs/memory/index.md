@@ -6,6 +6,18 @@
 
 | 日期 | 主题 | 类别 |
 | --- | --- | --- |
+| 2026-12-07 | [DEbot 绕墙能力一致、卡门后路障优先与低矮台阶起跳契约](2026-12-07.md#debot-door-barricade-and-wall-routing) | 复杂问题的解法 |
+| 2026-12-07 | [掉落物 `prop_weapon` / `prop_invitem` 隐藏底模前须校验骨骼与子模型创建](2026-12-07.md#dropped-item-sck-bone-guard) | 复杂问题的解法 |
+| 2026-12-07 | [VGUI 毛玻璃 RT 必须在 `PreDrawHUD` 下采样，严禁放 `PostRender`](2026-12-07.md#pinv-blur-predrawhud) | AI 易错 |
+| 2026-12-07 | [技能树实时生效权限校验与确定性位流排序契约](2026-12-07.md#skillweb-auth-and-bitorder) | AI 易错 |
+| 2026-12-07 | [实体反查索引契约：`object._HoldingStatus` 与 `cons._Nails`](2026-12-07.md#entity-reverse-indexes) | 重大改动 |
+| 2026-12-07 | [DEbot FlowField 下坡快路径与每 Tick A* 预算契约](2026-12-07.md#debot-flowfield-and-astar-budget) | 重大改动 |
+| 2026-12-07 | [客户端特效共享 `ParticleEmitter` 与 SCK `ClientsideModel` 回收契约](2026-12-07.md#client-emitter-and-sck-lifecycle) | AI 易错 |
+| 2026-12-07 | [`status__base` 玩家级状态索引 `pPlayer._Statuses` 与惰性清理契约](2026-12-07.md#player-status-index) | 重大改动 |
+| 2026-12-07 | [`sv_nailsave` 磁盘缓存失效点与 Bot 过滤契约](2026-12-07.md#nailsave-cache-and-bot-guard) | 重大改动 |
+| 2026-12-07 | [`ZSDamageRules.Run` 递归深度 `ctx` 池化与 `ProjectileTraceAhead` 双射线契约](2026-12-07.md#damagerules-ctx-pool-and-proj-trace) | 复杂问题的解法 |
+| 2026-12-07 | [DEbot `WorldCache` 精确白名单、`StartCommand` 复用表与 SourceNav 阻塞缓存契约](2026-12-07.md#debot-hotpath-invariants) | 重大改动 |
+| 2026-12-07 | [移除旧系统时同步清理 `tools/gmod-test/harness/` 过期 `.luatest`](2026-12-07.md#cleanup-stale-luatest) | AI 易错 |
 | 2026-12-05 | [DEbot 黑名单边 TTL 与门实体不拉黑契约](2026-12-05.md#debot-blacklist-ttl-and-doors) | 重大改动 |
 | 2026-12-05 | [SourceNav 反向 FlowField 入边与 Area ID 键契约](2026-12-05.md#sourcenav-flowfield-incoming-and-id-key) | 复杂问题的解法 |
 | 2026-12-05 | [ZSDowned 服务端救人者字段契约](2026-12-05.md#zsdowned-server-rescuing-field) | AI 易错 |

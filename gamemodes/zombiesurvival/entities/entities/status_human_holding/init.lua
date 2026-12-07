@@ -31,6 +31,7 @@ function ENT:Initialize()
 
 	local object = self:GetObject()
 	if object:IsValid() then
+		object._HoldingStatus = self
 		object.IgnoreMeleeTeam = TEAM_HUMAN
 		object.IgnoreTraces = true
 		object.IgnoreBullets = true
@@ -97,10 +98,9 @@ end
 local function DoubleCheck(object)
 	if not IsValid(object) then return end
 
-	for _, status in pairs(ents.FindByClass("status_human_holding")) do
-		if status:IsValid() and not status.Removing and status:GetObject() == object then
-			return
-		end
+	local status = object._HoldingStatus
+	if status and status:IsValid() and not status.Removing and status:GetObject() == object then
+		return
 	end
 
 	object.IgnoreMeleeTeam = nil
@@ -128,6 +128,9 @@ function ENT:OnRemove()
 
 	local object = self:GetObject()
 	if object:IsValid() then
+		if object._HoldingStatus == self then
+			object._HoldingStatus = nil
+		end
 		object.IgnoreMelee = nil
 		object.IgnoreTraces = nil
 		object.IgnoreBullets = nil

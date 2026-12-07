@@ -89,16 +89,26 @@
             return out
         end
 
+        local cachedNailConfig = nil
+        local cachedHasOldConfig = nil
+        local cachedGhostData = nil
+        local cachedGhostPath = nil
+        local cachedHasMapData = nil
+        local cachedHasMapPath = nil
+
         -- 加载防线等级配置：存在配置文件则解析并校验规则，否则返回默认规则
         local function LoadNailConfig()
+            if cachedNailConfig then return cachedNailConfig end
             if file.Exists(LEVELCFG_PATH, "DATA") then
                 local data = util.JSONToTable(file.Read(LEVELCFG_PATH, "DATA") or "")
                 local rules = SanitizeRules(data and data.rules)
                 if rules then
-                    return {rules = rules, copymode = not not (data and data.copymode)}
+                    cachedNailConfig = {rules = rules, copymode = not not (data and data.copymode)}
+                    return cachedNailConfig
                 end
             end
-            return {rules = table.Copy(DEFAULT_RULES), copymode = false}
+            cachedNailConfig = {rules = table.Copy(DEFAULT_RULES), copymode = false}
+            return cachedNailConfig
         end
 
         -- 仅返回等级规则列表（供等级判定使用）
@@ -110,6 +120,7 @@
         local function SaveLevelConfig(rules, copymode)
             file.CreateDir(CONFIG_DIR)
             file.Write(LEVELCFG_PATH, util.TableToJSON({rules = rules, copymode = not not copymode}, true))
+            cachedNailConfig = {rules = rules, copymode = not not copymode}
         end
 
         -- 读取复制模式开关（true 时加载防线会复制地图素材而非挪用原实体）
@@ -249,9 +260,13 @@
 
         -- 检测旧版数据（data/zs/ 下的配置或地图存档）是否存在
         local function HasOldConfig()
-            if file.Exists(OLD_LEVELCFG_PATH, "DATA") then return true end
-            if file.Exists(OLD_NAMECACHE_PATH, "DATA") then return true end
-            return #GetOldMapFiles() > 0
+            if cachedHasOldConfig ~= nil then return cachedHasOldConfig end
+            if file.Exists(OLD_LEVELCFG_PATH, "DATA") or file.Exists(OLD_NAMECACHE_PATH, "DATA") then
+                cachedHasOldConfig = true
+            else
+                cachedHasOldConfig = #GetOldMapFiles() > 0
+            end
+            return cachedHasOldConfig
         end
 
         local OLD_CFG_NOTIFIED = false
@@ -292,6 +307,13 @@
             for _, f in ipairs(GetOldMapFiles()) do
                 ok = MigrateFile(OLD_MAPDATA_DIR .. f, MAPDATA_DIR .. f) and ok
             end
+
+            cachedNailConfig = nil
+            cachedHasOldConfig = nil
+            cachedGhostData = nil
+            cachedGhostPath = nil
+            cachedHasMapData = nil
+            cachedHasMapPath = nil
 
             if ok then
                 LogMsg("nailplacer_console_migrate_done", "Legacy data migration complete")
@@ -388,6 +410,10 @@
 
             FlushNameCache() -- 名字缓存先落盘，保证与钉子文件一起持久
             file.Write(datapath, util.TableToJSON(data, true))
+            cachedGhostData = nil
+            cachedGhostPath = nil
+            cachedHasMapData = true
+            cachedHasMapPath = datapath
             LogMsg("nailplacer_console_saved", "Saved %d nails to %s", count, datapath)
             if IsValid(ply) then
                 ply:PrintTranslatedMessage(HUD_PRINTTALK, "nailplacer_saved", count)
@@ -570,9 +596,19 @@
         -- =====================================================================
         local function GetGhostData()
             local datapath = GetMapDataPath()
-            if not file.Exists(datapath, "DATA") then return {} end
+            if cachedGhostPath == datapath and cachedGhostData ~= nil then
+                return cachedGhostData
+            end
+            cachedGhostPath = datapath
+            if not file.Exists(datapath, "DATA") then
+                cachedGhostData = {}
+                return cachedGhostData
+            end
             local data = util.JSONToTable(file.Read(datapath, "DATA") or "")
-            if not (data and data.enthash) then return {} end
+            if not (data and data.enthash) then
+                cachedGhostData = {}
+                return cachedGhostData
+            end
 
             local out = {}
             for _, info in pairs(data.enthash) do
@@ -581,11 +617,13 @@
                     table.insert(out, info)
                 end
             end
+            cachedGhostData = out
             return out
         end
 
         -- 下发防线幽灵预显数据（仅含新生成道具），供客户端本地渲染
         local function SendGhostData(ply)
+            if ply and ply:IsBot() then return end
             local ghostData = GetGhostData()
             net.Start(NET_MSG.NAILPLACER_GHOSTS)
                 net.WriteUInt(#ghostData, 16)
@@ -758,18 +796,25 @@
         -- =====================================================================
 
         function SendLevelRules(ply)
+            if ply and ply:IsBot() then return end
+            local datapath = GetMapDataPath()
+            if cachedHasMapPath ~= datapath or cachedHasMapData == nil then
+                cachedHasMapPath = datapath
+                cachedHasMapData = file.Exists(datapath, "DATA")
+            end
             net.Start(NET_MSG.NAILPLACER_LEVELRULES)
                 net.WriteString(util.TableToJSON({
                     rules = LoadLevelRules(),
-                    has = file.Exists(GetMapDataPath(), "DATA"),
+                    has = cachedHasMapData,
                 }))
             if ply then net.Send(ply) else net.Broadcast() end
         end
 
         hook.Add("PlayerInitialSpawn", "ZS_NailSave_LevelRules", function(ply)
+            if not IsValidENT(ply) or ply:IsBot() then return end
             -- 稍等客户端 Lua 就绪再发
             timer.Simple(2, function()
-                if IsValidENT(ply) then
+                if IsValidENT(ply) and not ply:IsBot() then
                     SendLevelRules(ply)
                     SendGhostData(ply)
                     if HasOldConfig() then

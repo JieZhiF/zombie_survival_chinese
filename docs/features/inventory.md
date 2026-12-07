@@ -66,7 +66,7 @@ flowchart LR
 
 关键常量在文件前部：`PANEL_WIDTH_RATIO = 0.48`、`PANEL_HEIGHT_RATIO = 0.80`、`LEFT_COLUMN_RATIO = 0.48`、`COLUMN_GAP = 20`，以及一组行高（`HEADER_TALL`、`LIST_ROW_TALL` 等）。全部经 `BetterScreenScale()` 换算。
 
-毛玻璃是文件尾部的 `PostRender` hook：每帧把全屏画面拷进 `blurRT` 再模糊，`Paint` 里只采样。面板不可见时 hook 直接 return。
+毛玻璃是文件尾部的 `PreDrawHUD` hook（3D 场景之后、HUD 与 VGUI 之前）：每帧将屏幕下采样进 1/4 分辨率 `blurRT`（`RT_SIZE_HDR`）再做双 pass 高斯模糊，`Paint` 里只采样。面板不可见时 hook 直接 return。
 
 ## 改文案
 

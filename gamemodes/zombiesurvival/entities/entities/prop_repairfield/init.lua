@@ -135,63 +135,81 @@ function ENT:Think()
 		return
 	end
 
-	if CurTime() < self:GetNextRepairPulse() or self:GetAmmo() <= 0 or not self:GetObjectOwner():IsValidLivingHuman() then return end
+	local now = CurTime()
+	local owner = self:GetObjectOwner()
+	if self:GetAmmo() <= 0 or not owner:IsValidLivingHuman() then
+		self:NextThink(now + 0.5)
+		return true
+	end
+
+	local nextPulse = self:GetNextRepairPulse()
+	if now < nextPulse then
+		self:NextThink(nextPulse)
+		return true
+	end
 
 	local pos = self:LocalToWorld(Vector(0, 0, 30))
 	local count = 0
 
-	local totalheal = self.HealValue * (self:GetObjectOwner().RepairRateMul or 1)
+	local totalheal = self.HealValue * (owner.RepairRateMul or 1)
 
-	for _, hitent in pairs(ents.FindInSphere(pos, self.MaxDistance * (self:GetObjectOwner().FieldRangeMul or 1))) do
-		if hitent:IsValid() and hitent ~= self and WorldVisible(pos, hitent:NearestPoint(pos)) then
-
-			local healed = false
+	for _, hitent in pairs(ents.FindInSphere(pos, self.MaxDistance * (owner.FieldRangeMul or 1))) do
+		if hitent:IsValid() and hitent ~= self then
+			local canRepairNailed = false
+			local canRepairObject = false
+			local oldhealth = 0
 
 			if hitent:IsNailed() then
-				local oldhealth = hitent:GetBarricadeHealth()
+				oldhealth = hitent:GetBarricadeHealth()
 				if oldhealth > 0 and oldhealth < hitent:GetMaxBarricadeHealth() and hitent:GetBarricadeRepairs() > 0.01 then
-
-					hitent:SetBarricadeHealth(math.min(hitent:GetMaxBarricadeHealth(), hitent:GetBarricadeHealth() + math.min(hitent:GetBarricadeRepairs(), totalheal)))
-					healed = hitent:GetBarricadeHealth() - oldhealth
-					hitent:SetBarricadeRepairs(math.max(hitent:GetBarricadeRepairs() - healed, 0))
+					canRepairNailed = true
 				end
-
 			elseif hitent.GetObjectHealth then
-				-- Taking the nil tr parameter for granted for now
-				if not (hitent.HitByWrench and hitent:HitByWrench(self, owner, nil)) then
-
-					local oldhealth = hitent:GetObjectHealth()
-					if oldhealth > 0 and oldhealth < hitent:GetMaxObjectHealth() and (not hitent.m_LastDamaged or CurTime() >= hitent.m_LastDamaged + 4) then
-
-						hitent:SetObjectHealth(math.min(hitent:GetMaxObjectHealth(), hitent:GetObjectHealth() + totalheal/2))
-						healed = hitent:GetObjectHealth() - oldhealth
-					end
+				oldhealth = hitent:GetObjectHealth()
+				if oldhealth > 0 and oldhealth < hitent:GetMaxObjectHealth() and (not hitent.m_LastDamaged or now >= hitent.m_LastDamaged + 4) then
+					canRepairObject = true
 				end
 			end
 
-			if healed then
-				hitent:EmitSound("npc/dog/dog_servo"..math.random(7, 8)..".wav", 70, math.random(100, 105))
-				gamemode.Call("PlayerRepairedObject", self:GetObjectOwner(), hitent, healed, self)
+			if (canRepairNailed or canRepairObject) and WorldVisible(pos, hitent:NearestPoint(pos)) then
+				local healed = false
 
-				local effectdata = EffectData()
-					effectdata:SetOrigin(hitent:GetPos())
-					effectdata:SetNormal((self:GetPos() - hitent:GetPos()):GetNormalized())
-					effectdata:SetMagnitude(1)
-				util.Effect("nailrepaired", effectdata, true, true)
+				if canRepairNailed then
+					hitent:SetBarricadeHealth(math.min(hitent:GetMaxBarricadeHealth(), oldhealth + math.min(hitent:GetBarricadeRepairs(), totalheal)))
+					healed = hitent:GetBarricadeHealth() - oldhealth
+					hitent:SetBarricadeRepairs(math.max(hitent:GetBarricadeRepairs() - healed, 0))
+				elseif not (hitent.HitByWrench and hitent:HitByWrench(self, owner, nil)) then
+					hitent:SetObjectHealth(math.min(hitent:GetMaxObjectHealth(), oldhealth + totalheal / 2))
+					healed = hitent:GetObjectHealth() - oldhealth
+				end
 
-				self:SetAmmo(self:GetAmmo() - 1)
+				if healed and healed > 0 then
+					hitent:EmitSound("npc/dog/dog_servo"..math.random(7, 8)..".wav", 70, math.random(100, 105))
+					gamemode.Call("PlayerRepairedObject", owner, hitent, healed, self)
 
-				count = count + 1
+					local effectdata = EffectData()
+						effectdata:SetOrigin(hitent:GetPos())
+						effectdata:SetNormal((self:GetPos() - hitent:GetPos()):GetNormalized())
+						effectdata:SetMagnitude(1)
+					util.Effect("nailrepaired", effectdata, true, true)
 
-				if count >= 3 or self:GetAmmo() <= 0 then break end
+					self:SetAmmo(self:GetAmmo() - 1)
+
+					count = count + 1
+
+					if count >= 3 or self:GetAmmo() <= 0 then break end
+				end
 			end
 		end
 	end
 
 	if count > 0 then
-		self:SetNextRepairPulse(CurTime() + 2 * (self:GetObjectOwner().FieldDelayMul or 1))
+		local nextTime = now + 2 * (owner.FieldDelayMul or 1)
+		self:SetNextRepairPulse(nextTime)
+		self:NextThink(nextTime)
+	else
+		self:NextThink(now + 0.5)
 	end
 
-	self:NextThink(self:GetNextRepairPulse())
 	return true
 end

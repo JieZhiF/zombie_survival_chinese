@@ -1600,7 +1600,12 @@ function GM:SortZombieSpawnDistances(allplayers)
 	local zspawns = self:GetSigils()
 	local sortbysigils = #zspawns > 0
 	if not sortbysigils then
-		zspawns = ents.FindByClass("zombiegasses")
+		local now = CurTime()
+		if not self._CachedZombieGasses or now >= (self._NextZombieGassesCache or 0) then
+			self._CachedZombieGasses = ents.FindByClass("zombiegasses")
+			self._NextZombieGassesCache = now + 1
+		end
+		zspawns = self._CachedZombieGasses
 		if #zspawns == 0 then
 			zspawns = team.GetValidSpawnPoint(TEAM_UNDEAD)
 		end
@@ -1681,6 +1686,8 @@ function GM:ThinkWaveControl(time, wave)
 
 	if not self.RoundEnded then
 		if self:GetWaveActive() then
+			self._LastBroadcastNextBoss = nil
+			self._LastBroadcastNextBossClass = nil
 			if self:GetWaveEnd() <= time and self:GetWaveEnd() ~= -1 then
 				gamemode.Call("SetWaveActive", false)
 			end
@@ -1692,7 +1699,8 @@ function GM:ThinkWaveControl(time, wave)
 			and (self.BossZombiePlayersRequired <= 0 or #player.GetAll() >= self.BossZombiePlayersRequired) then
 				if self:GetWaveStart() - 5 <= time then
 					self:SpawnMultipleBosses(2)
-				else
+				elseif time >= (self._NextBossCalcTime or 0) then
+					self._NextBossCalcTime = time + 1
 					self:CalculateNextBoss()
 				end
 			end
@@ -1728,7 +1736,8 @@ function GM:ThinkPlayersFrame(time, wave)
 		end
 	end
 
-	if wave == 0 then
+	if wave == 0 and time >= (self._NextVolunteerCheck or 0) then
+		self._NextVolunteerCheck = time + 0.25
 		self:CalculateZombieVolunteers()
 	end
 
@@ -1833,13 +1842,16 @@ function GM:CalculateNextBoss()
         newbossclass = GAMEMODE.ZombieClasses[newboss:GetBossZombieIndex()].Name 
     end
 
-    -- 4. 广播下一个 Boss 是谁 (用于 UI 显示)
-    -- 即使场上 Boss 满了，UI 显示“下一个是你”也是合理的，
-    -- 这样一旦有 Boss 死亡，玩家知道自己是替补。
-    net.Start(NET_MSG.NEXTBOSS)
-    net.WriteEntity(newboss)
-    net.WriteString(newbossclass)
-    net.Broadcast()
+    -- 4. 广播下一个 Boss 是谁 (用于 UI 显示，状态未变化时去重不发包)
+    local broadcastEnt = (newboss and newboss:IsValid()) and newboss or NULL
+    if broadcastEnt ~= self._LastBroadcastNextBoss or newbossclass ~= self._LastBroadcastNextBossClass then
+        self._LastBroadcastNextBoss = broadcastEnt
+        self._LastBroadcastNextBossClass = newbossclass
+        net.Start(NET_MSG.NEXTBOSS)
+        net.WriteEntity(broadcastEnt)
+        net.WriteString(newbossclass)
+        net.Broadcast()
+    end
 
     -- 5. 返回结果
     -- 如果你确实希望 "场上 Boss >= 9 时绝对不生成新 Boss"

@@ -16,59 +16,84 @@ end)
 
 -- ============================================================
 -- 处理客户端发送的完整期望技能列表（位标记方式）
+-- 校验已解锁/未禁用/常驻技能，并走无 override 的 ApplySkills（校验存活与人类阵营）
 -- ============================================================
 net.Receive(NET_MSG.SKILLS_DESIRED, function(length, pl)
+	local now = CurTime()
+	if now < (pl._NextSkillBulkNet or 0) then return end
+	pl._NextSkillBulkNet = now + 0.15
+
+	local allskills = GAMEMODE.Skills
+	local unlockedAssoc = table.ToAssoc(pl:GetUnlockedSkills())
 	local desired = {}
 
-	for skillid in pairs(GAMEMODE.Skills) do
-		if net.ReadBool() then
-			table.insert(desired, skillid)
+	for _, skillid in ipairs(GAMEMODE:GetSortedSkillIDs()) do
+		local want = net.ReadBool()
+		local skill = allskills[skillid]
+		if skill and not skill.Disabled and unlockedAssoc[skillid] and (want or skill.AlwaysActive) then
+			desired[#desired + 1] = skillid
 		end
 	end
 	pl:SetDesiredActiveSkills(desired)
-	pl:ApplySkills(desired)
+	pl:ApplySkills()
 end)
 
 -- ============================================================
 -- 处理客户端发送的"全部激活/全部停用"请求
 -- ============================================================
 net.Receive(NET_MSG.SKILLS_ALL_DESIRED, function(length, pl)
+    local now = CurTime()
+    if now < (pl._NextSkillBulkNet or 0) then return end
+    pl._NextSkillBulkNet = now + 0.15
+
+    local allskills = GAMEMODE.Skills
     local desired = {}
     if net.ReadBool() then
-        -- 全部激活：将所有已解锁技能设为期望
-        desired = table.Copy(pl:GetUnlockedSkills())
-        pl:SetDesiredActiveSkills(desired)
-    else
-        -- 全部停用：仅保留 AlwaysActive 标记的技能
+        -- 全部激活：将所有已解锁且未禁用的技能设为期望
         for _, id in pairs(pl:GetUnlockedSkills()) do
-            if GAMEMODE.Skills[id] and GAMEMODE.Skills[id].AlwaysActive then
+            local skill = allskills[id]
+            if skill and not skill.Disabled then
                 desired[#desired + 1] = id
             end
         end
-        pl:SetDesiredActiveSkills(desired)
+    else
+        -- 全部停用：仅保留 AlwaysActive 标记的已解锁技能
+        for _, id in pairs(pl:GetUnlockedSkills()) do
+            local skill = allskills[id]
+            if skill and not skill.Disabled and skill.AlwaysActive then
+                desired[#desired + 1] = id
+            end
+        end
     end
-    
-    pl:ApplySkills(desired)
+
+    pl:SetDesiredActiveSkills(desired)
+    pl:ApplySkills()
 end)
 
 -- ============================================================
 -- 处理客户端发送的"加载配装"请求（从保存的配装中读取）
 -- ============================================================
 net.Receive(NET_MSG.SKILL_SET_DESIRED, function(length, pl)
+    local now = CurTime()
+    if now < (pl._NextSkillBulkNet or 0) then return end
+    pl._NextSkillBulkNet = now + 0.15
+
     local skillset = net.ReadTable()
     -- 校验客户端数据：必须是表且为技能ID映射（防恶意畸形包 DoS）
     if type(skillset) ~= "table" then return end
 
+    local allskills = GAMEMODE.Skills
     local assoc = table.ToAssoc(skillset)
 
     local desired = {}
     for _, id in pairs(pl:GetUnlockedSkills()) do
-        if GAMEMODE.Skills[id] and (GAMEMODE.Skills[id].AlwaysActive or assoc[id]) then
+        local skill = allskills[id]
+        if skill and not skill.Disabled and (skill.AlwaysActive or assoc[id]) then
             desired[#desired + 1] = id
         end
     end
     pl:SetDesiredActiveSkills(desired)
-    pl:ApplySkills(desired)
+    pl:ApplySkills()
 end)
 
 -- ============================================================
@@ -143,7 +168,7 @@ end)
 function GM:WriteSkillBits(t)
 	t = table.ToAssoc(t)
 
-	for skillid in pairs(GAMEMODE.Skills) do
+	for _, skillid in ipairs(self:GetSortedSkillIDs()) do
 		if t[skillid] then
 			net.WriteBool(true)
 		else
@@ -173,10 +198,13 @@ end
 -- 同步修改客户端并重新应用技能效果
 -- ============================================================
 function meta:SetSkillDesired(skillid, desired)
+    local skill = GAMEMODE.Skills[skillid]
+    if not skill then return end
+
     local desiredskills = self:GetDesiredActiveSkills()
 
     if desired then
-        if self:IsSkillUnlocked(skillid) then
+        if not skill.Disabled and self:IsSkillUnlocked(skillid) then
             if not self:IsSkillDesired(skillid) then
                 table.insert(desiredskills, skillid)
             end
@@ -184,12 +212,13 @@ function meta:SetSkillDesired(skillid, desired)
             self:SendSkillDesired(skillid, true)
         end
     else
+        if skill.AlwaysActive then return end
         table.RemoveByValue(desiredskills, skillid)
         self:SendSkillDesired(skillid, false)
     end
 
     self:SetDesiredActiveSkills(desiredskills)
-    self:ApplySkills(desiredskills)
+    self:ApplySkills()
 end
 
 -- ============================================================

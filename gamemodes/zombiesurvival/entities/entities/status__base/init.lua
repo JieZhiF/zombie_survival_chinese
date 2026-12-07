@@ -16,6 +16,14 @@ function ENT:SetPlayer(pPlayer, bExists)
 			self:SetPos(pPlayer:GetPos() + Vector(0,0,16))
 		end
 		pPlayer[self:GetClass()] = self
+		if bValid then
+			local statuses = pPlayer._Statuses
+			if not statuses then
+				statuses = {}
+				pPlayer._Statuses = statuses
+			end
+			statuses[self] = true
+		end
 		self:SetOwner(pPlayer)
 		self:SetParent(pPlayer)
 		if bValid then
@@ -49,6 +57,10 @@ function ENT:Touch(ent)
 end
 
 function ENT:OnRemove()
+	local owner = self:GetOwner()
+	if owner and owner:IsValid() and owner._Statuses then
+		owner._Statuses[self] = nil
+	end
 end
 
 function ENT:SetDie(fTime)

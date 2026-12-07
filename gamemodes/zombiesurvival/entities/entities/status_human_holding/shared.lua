@@ -34,6 +34,15 @@ function ENT:GetObject()
 end
 
 function ENT:SetObject(object)
+	if SERVER then
+		local prev = self:GetDTEntity(0)
+		if prev:IsValid() and prev._HoldingStatus == self then
+			prev._HoldingStatus = nil
+		end
+		if object and object:IsValid() then
+			object._HoldingStatus = self
+		end
+	end
 	self:SetDTEntity(0, object)
 end
 

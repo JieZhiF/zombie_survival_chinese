@@ -809,23 +809,48 @@ function GM:_Think()
 	self.TransparencyRadius = thirdperson and self.TransparencyRadius3p or self.TransparencyRadius1p
 
 	local tab
+	local eyePos = EyePos()
+	local eyeFwd = EyeAngles():Forward()
 
 	for _, pl in pairs(player.GetAll()) do
 		if P_Team(pl) == TEAM_UNDEAD then
-			tab = pl:GetZombieClassTable()
-			if tab.BuildBonePositions then
-				if not pl.WasBuildingBonePositions then
-					pl.BuildingBones = pl:GetBoneCount() - 1
-					pl.WasBuildingBonePositions = true
+			if not pl:Alive() then
+				if pl.WasBuildingBonePositions then
+					pl.WasBuildingBonePositions = nil
+					pl.WasBuildingBoneClass = nil
+					pl:ResetBones()
 				end
-				pl:ResetBones()
-				tab.BuildBonePositions(tab, pl)
-			elseif pl.WasBuildingBonePositions then
-				pl.WasBuildingBonePositions = nil
-				pl:ResetBones()
+			elseif not pl:IsDormant() and not pl:GetNoDraw() then
+				tab = pl:GetZombieClassTable()
+				if tab.BuildBonePositions then
+					local skipCull = pl == MySelf
+					if not skipCull then
+						local toPl = pl:GetPos() - eyePos
+						if toPl:LengthSqr() > 90000 and eyeFwd:Dot(toPl) < -128 then
+							skipCull = nil
+						else
+							skipCull = true
+						end
+					end
+
+					if skipCull then
+						if not pl.WasBuildingBonePositions or pl.WasBuildingBoneClass ~= tab then
+							pl.BuildingBones = pl:GetBoneCount() - 1
+							pl.WasBuildingBonePositions = true
+							pl.WasBuildingBoneClass = tab
+						end
+						pl:ResetBones()
+						tab.BuildBonePositions(tab, pl)
+					end
+				elseif pl.WasBuildingBonePositions then
+					pl.WasBuildingBonePositions = nil
+					pl.WasBuildingBoneClass = nil
+					pl:ResetBones()
+				end
 			end
 		elseif pl.WasBuildingBonePositions then
 			pl.WasBuildingBonePositions = nil
+			pl.WasBuildingBoneClass = nil
 			pl:ResetBones()
 		end
 	end
@@ -1499,20 +1524,30 @@ function GM:DrawSigilIndicators() -- 绘制符文
 	end
 end
 
+local cachedZombieGasses = {}
+local nextZombieGassesRefresh = 0
+
 -- 绘制僵尸
 function GM:DrawHorderallyIndicators() -- 绘制僵尸
-	if P_Team(MySelf) ~= TEAM_HUMAN then return end
+	if self:GetWaveActive() or P_Team(MySelf) ~= TEAM_HUMAN then return end
+
+	local now = CurTime()
+	if now >= nextZombieGassesRefresh then
+		nextZombieGassesRefresh = now + 0.5
+		cachedZombieGasses = ents.FindByClass("zombiegasses")
+	end
+	if #cachedZombieGasses == 0 then return end
 
 	local pos, distance, ang, alpha
 	local eyepos = EyePos()
 
 	surface_SetMaterial(matHorderally)
-		-- 遍历所有实体
+		-- 遍历缓存的毒气点实体
 		local displayedPositions = {}
 		local maxDisplayCount = 2
 		local displayedCount = 0
-		for _, ent in pairs(ents.FindByClass("zombiegasses")) do
-			if not self:GetWaveActive() and ent:IsValid() then
+		for _, ent in ipairs(cachedZombieGasses) do
+			if ent:IsValid() then
 				-- 限制显示数量
 				if displayedCount >= maxDisplayCount then break end
 

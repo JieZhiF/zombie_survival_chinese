@@ -41,6 +41,7 @@ GM.MaxXP = GM:XPForLevel(GM.MaxLevel)
 
 -- 技能连接逻辑保持不变
 function GM:FixSkillConnections()
+    self._SortedSkillIDs = nil
     for skillid, skill in pairs(self.Skills) do
         for connectid, _ in pairs(skill.Connections) do
             local otherskill = self.Skills[connectid]
@@ -49,6 +50,21 @@ function GM:FixSkillConnections()
             end
         end
     end
+end
+
+-- 返回升序排列的确定性技能 ID 列表（用于服务端与客户端位流协议对齐，替代不稳定的 pairs）
+function GM:GetSortedSkillIDs()
+    local skills = self.Skills
+    if not self._SortedSkillIDs or self._SortedSkillIDsSource ~= skills then
+        local ids = {}
+        for skillid in pairs(skills) do
+            ids[#ids + 1] = skillid
+        end
+        table.sort(ids)
+        self._SortedSkillIDs = ids
+        self._SortedSkillIDsSource = skills
+    end
+    return self._SortedSkillIDs
 end
 
 -- ============================================================
@@ -297,7 +313,7 @@ meta.CanSkillRemort = meta.CanSkillsRemort
 -- ============================================================
 function meta:SetSkillActive(skillid, active, nosend)
 	local skills = table.ToAssoc(self:GetActiveSkills())
-	skills[active] = active
+	skills[skillid] = active and true or nil
 	self:SetActiveSkills(skills, nosend)
 end
 

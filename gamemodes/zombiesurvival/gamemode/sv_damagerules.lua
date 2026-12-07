@@ -111,10 +111,17 @@ ZSDamageRules.Rules = {
 			local ent, inflictor, dmginfo = ctx.ent, ctx.inflictor, ctx.dmginfo
 
 			-- Don't allow blowing up props during wave 0.
-			if ctx.gm:GetWave() <= 0 and string.StartsWith(ent:GetClass(), "prop_physics") and inflictor.NoPropDamageDuringWave0 then
-				dmginfo:SetDamage(0)
-				dmginfo:SetDamageType(DMG_ALWAYSGIB)
-				return STOP
+			if ctx.gm:GetWave() <= 0 and inflictor.NoPropDamageDuringWave0 then
+				local entClass = ctx.entClass
+				if not entClass then
+					entClass = ent:GetClass()
+					ctx.entClass = entClass
+				end
+				if string.StartsWith(entClass, "prop_physics") then
+					dmginfo:SetDamage(0)
+					dmginfo:SetDamageType(DMG_ALWAYSGIB)
+					return STOP
+				end
 			end
 		end,
 	},
@@ -126,20 +133,30 @@ ZSDamageRules.Rules = {
 			-- We need to stop explosive chains team killing.
 			if inflictor:IsValid() then
 				local dmgtype = dmginfo:GetDamageType()
-				if ent:IsPlayer() and (dmgtype == DMG_ALWAYSGIB or dmgtype == DMG_BURN or dmgtype == DMG_SLOWBURN) and string.StartsWith(inflictor:GetClass(), "prop_physics") then -- We'll assume a barrel did this damage to a player
-					if inflictor.LastDamagedByTeam == ent:Team() and inflictor.LastDamagedBy ~= ent then -- A team member is trying to screw with us
-						dmginfo:SetDamage(0)
-						dmginfo:ScaleDamage(0)
-						return STOP
+				local isExplosiveOrBurn = (dmgtype == DMG_ALWAYSGIB or dmgtype == DMG_BURN or dmgtype == DMG_SLOWBURN)
+				if ent:IsPlayer() then
+					if isExplosiveOrBurn and string.StartsWith(inflictor:GetClass(), "prop_physics") then -- We'll assume a barrel did this damage to a player
+						if inflictor.LastDamagedByTeam == ent:Team() and inflictor.LastDamagedBy ~= ent then -- A team member is trying to screw with us
+							dmginfo:SetDamage(0)
+							dmginfo:ScaleDamage(0)
+							return STOP
+						end
 					end
-				elseif string.StartsWith(ent:GetClass(), "prop_physics") then -- Physics object damaged by...
-					if inflictor:IsPlayer() then
-						ent.LastDamagedByTeam = inflictor:Team()
-						ent.LastDamagedBy = inflictor
-					elseif (dmgtype == DMG_ALWAYSGIB or dmgtype == DMG_BURN or dmgtype == DMG_SLOWBURN) and string.StartsWith(inflictor:GetClass(), "prop_physics") then -- A barrel damaging a barrel. Probably.
-						if inflictor.LastDamagedByTeam then
-							ent.LastDamagedByTeam = inflictor.LastDamagedByTeam
-							ent.LastDamagedBy = inflictor.LastDamagedBy
+				else
+					local entClass = ctx.entClass
+					if not entClass then
+						entClass = ent:GetClass()
+						ctx.entClass = entClass
+					end
+					if string.StartsWith(entClass, "prop_physics") then -- Physics object damaged by...
+						if inflictor:IsPlayer() then
+							ent.LastDamagedByTeam = inflictor:Team()
+							ent.LastDamagedBy = inflictor
+						elseif isExplosiveOrBurn and string.StartsWith(inflictor:GetClass(), "prop_physics") then -- A barrel damaging a barrel. Probably.
+							if inflictor.LastDamagedByTeam then
+								ent.LastDamagedByTeam = inflictor.LastDamagedByTeam
+								ent.LastDamagedBy = inflictor.LastDamagedBy
+							end
 						end
 					end
 				end
@@ -269,9 +286,11 @@ ZSDamageRules.Rules = {
 		ID = "HolderTautRelease",
 		Post = true,
 		Run = function(ctx)
+			local ent = ctx.ent
+			if ent:IsPlayer() then return end
 			local dmg = ctx.dmginfo:GetDamage()
 			if dmg > 0 then
-				local holder, status = ctx.ent:GetHolder()
+				local holder, status = ent:GetHolder()
 				if holder and not holder.BuffTaut then status:Remove() end
 			end
 		end,
@@ -300,24 +319,43 @@ ZSDamageRules.Rules = {
 -- ---------------------------------------------------------------------------
 -- 薄派发器：构造上下文 → 按序跑规则（顺序是 Rules 数组顺序）
 -- ---------------------------------------------------------------------------
+-- 按递归深度池化 ctx 表（兼容反伤/触发伤害递归，常规单层零表分配）
+local ctxPool = {}
+local ctxDepth = 0
+
 function ZSDamageRules.Run(gm, ent, dmginfo)
-	local ctx = {
-		gm = gm,
-		ent = ent,
-		dmginfo = dmginfo,
-		attacker = dmginfo:GetAttacker(),
-		inflictor = dmginfo:GetInflictor(),
-		display = false,
-	}
+	ctxDepth = ctxDepth + 1
+	local ctx = ctxPool[ctxDepth]
+	if not ctx then
+		ctx = {}
+		ctxPool[ctxDepth] = ctx
+	end
+
+	ctx.gm = gm
+	ctx.ent = ent
+	ctx.dmginfo = dmginfo
+	ctx.attacker = dmginfo:GetAttacker()
+	ctx.inflictor = dmginfo:GetInflictor()
+	ctx.display = false
+	ctx.entClass = nil
 
 	local rules = ZSDamageRules.Rules
 	local matched = false
 
-	for _, rule in ipairs(rules) do
+	for i = 1, #rules do
+		local rule = rules[i]
 		if rule.Post or not matched then
 			local verdict = rule.Run(ctx)
-			if verdict == STOP then return end
+			if verdict == STOP then break end
 			if verdict == HANDLED then matched = true end
 		end
 	end
+
+	ctx.gm = nil
+	ctx.ent = nil
+	ctx.dmginfo = nil
+	ctx.attacker = nil
+	ctx.inflictor = nil
+	ctx.entClass = nil
+	ctxDepth = ctxDepth - 1
 end

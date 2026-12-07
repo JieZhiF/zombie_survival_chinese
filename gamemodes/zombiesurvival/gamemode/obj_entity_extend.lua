@@ -463,22 +463,23 @@ function meta:ProjectileDamageSource()
 	return (self.ProjSource and E_IsValid(self.ProjSource)) and self.ProjSource or self
 end
 
+local RESET_BONE_SCALE = Vector(1, 1, 1)
+local RESET_BONE_ANGLE = Angle(0, 0, 0)
+
 -- 重置实体所有骨骼的缩放、角度和位置
 -- 参数onlyscale为true时只重置缩放
 function meta:ResetBones(onlyscale)
-	local v = Vector(1, 1, 1)
 	local bcount = self.BuildingBones or self:GetBoneCount() - 1
 	if onlyscale then
 		-- 只重置缩放
 		for i=0, bcount do
-			self:ManipulateBoneScale(i, v)
+			self:ManipulateBoneScale(i, RESET_BONE_SCALE)
 		end
 	else
 		-- 重置缩放、角度和位置
-		local a = Angle(0, 0, 0)
 		for i=0, bcount do
-			self:ManipulateBoneScale(i, v)
-			self:ManipulateBoneAngles(i, a)
+			self:ManipulateBoneScale(i, RESET_BONE_SCALE)
+			self:ManipulateBoneAngles(i, RESET_BONE_ANGLE)
 			self:ManipulateBonePosition(i, vector_origin)
 		end
 	end
@@ -542,8 +543,17 @@ function meta:IsBarricadeProp()
 end
 
 -- 获取当前正在举起该实体的玩家
--- 遍历所有status_human_holding实体查找持有者
+-- 服务端通过 status_human_holding 维护的 _HoldingStatus 引用 O(1) 定位，客户端回退扫描
 function meta:GetHolder()
+	if SERVER then
+		local ent = self._HoldingStatus
+		if ent and ent:IsValid() and not ent.Removing and ent:GetObject() == self then
+			local owner = ent:GetOwner()
+			if owner:IsValid() and owner:IsPlayer() and owner:Alive() then return owner, ent end
+		end
+		return
+	end
+
 	for _, ent in pairs(ents.FindByClass("status_human_holding")) do
 		if ent:GetObject() == self then
 			local owner = ent:GetOwner()

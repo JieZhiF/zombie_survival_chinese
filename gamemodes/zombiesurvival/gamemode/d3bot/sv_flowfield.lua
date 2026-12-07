@@ -142,24 +142,47 @@ local function collectSigilSeedNodes()
 	return seeds
 end
 
----Checks whether a bot can traverse FROM `fromNode` TO `toNode` across `link`
+---Checks whether a standard walking bot can traverse FROM `fromNode` TO `toNode` across `link`
 ---(used when relaxing backwards from `toNode` -> `fromNode` in Reverse Dijkstra).
+---Enforces the same capability/height/wall restrictions as A* so FlowField never routes walkers into climb/pounce/high walls.
 local function canTraverseForward(fromNode, toNode, link, wave)
 	local navGraph = D3bot.NavGraph
 	if navGraph then
 		if navGraph.IsEdgeBlacklisted(fromNode, toNode) then return false end
-		if navGraph.IsNodeBlocked(fromNode, wave) then return false end
+		if navGraph.IsNodeBlocked(fromNode, wave) or navGraph.IsNodeBlocked(toNode, wave) then return false end
 	end
 
-	if istable(link) and link.Params then
-		local dir = link.Params.Direction
-		if dir == "Forward" and link.Nodes and link.Nodes[1] ~= fromNode then
+	local toParams = (istable(toNode) and toNode.Params) or (navGraph and navGraph.GetNodeParams and navGraph.GetNodeParams(toNode))
+	if toParams then
+		if toParams.Climbing == "Needed" then return false end
+		local maxH = tonumber(toParams.MaxHeight)
+		if maxH and maxH < 36 then return false end
+	end
+
+	local linkParams = (istable(link) and link.Params) or (link and navGraph and navGraph.GetLinkParams and navGraph.GetLinkParams(link))
+	if linkParams then
+		if linkParams.Pouncing == "Needed" or linkParams.CrabPouncing == "Needed" or linkParams.Climbing == "Needed" then
 			return false
 		end
-		if dir == "Backward" and link.Nodes and link.Nodes[2] ~= fromNode then
+		if istable(link) and link.Nodes then
+			local dir = linkParams.Direction
+			if dir == "Forward" and link.Nodes[1] ~= fromNode then
+				return false
+			end
+			if dir == "Backward" and link.Nodes[2] ~= fromNode then
+				return false
+			end
+		elseif linkParams.Direction == "Backward" then
 			return false
 		end
-		if D3bot.IsLinkBlacklisted and D3bot.IsLinkBlacklisted(link) then
+		if linkParams.Jumping == "Needed" then
+			local fromPos = (istable(fromNode) and fromNode.Pos) or (navGraph and navGraph.GetNodePos and navGraph.GetNodePos(fromNode))
+			local toPos = (istable(toNode) and toNode.Pos) or (navGraph and navGraph.GetNodePos and navGraph.GetNodePos(toNode))
+			if fromPos and toPos and ((toPos.z or 0) - (fromPos.z or 0)) > 70 then
+				return false
+			end
+		end
+		if istable(link) and D3bot.IsLinkBlacklisted and D3bot.IsLinkBlacklisted(link) then
 			return false
 		end
 	end
@@ -270,6 +293,11 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 		end
 	end
 
+	local activeCurr, activeHumanDist, activeHumanRoot, activeSigilDist
+	local function onIncomingEdge(prevNode, link)
+		relaxEdge(prevNode, activeCurr, link, activeHumanDist, activeHumanRoot, activeSigilDist)
+	end
+
 	while true do
 		local currKey = queue:Dequeue()
 		if currKey == nil then break end
@@ -285,9 +313,11 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 					relaxEdge(prevNode, curr, link, currHumanDist, currHumanRoot, currSigilDist)
 				end
 			elseif navGraph and navGraph.ForEachIncoming then
-				navGraph.ForEachIncoming(curr, function(prevNode, link)
-					relaxEdge(prevNode, curr, link, currHumanDist, currHumanRoot, currSigilDist)
-				end)
+				activeCurr = curr
+				activeHumanDist = currHumanDist
+				activeHumanRoot = currHumanRoot
+				activeSigilDist = currSigilDist
+				navGraph.ForEachIncoming(curr, onIncomingEdge)
 			elseif navGraph and navGraph.GetNeighbors then
 				for _, edge in ipairs(navGraph.GetNeighbors(curr)) do
 					relaxEdge(edge.node, curr, edge.link, currHumanDist, currHumanRoot, currSigilDist)
@@ -420,6 +450,61 @@ function FlowField.GetNextHopToHuman(posOrNode)
 	local key = nodeKey(node)
 	if key == nil then return nil end
 	return nextHopHumanByNode[key]
+end
+
+---Returns true if at least one FlowField snapshot has been built.
+---@return boolean
+function FlowField.IsReady()
+	return lastRebuildTime >= 0
+end
+
+---Extracts a downhill node path `{ startNode, hop1, ... }` toward the nearest living human
+---from an already-built FlowField snapshot without blocking or running A*.
+---If `expectedTargetNode` is provided, only succeeds when the FlowField leads to that same target node.
+---@param startNode any
+---@param maxSteps number|nil
+---@param expectedTargetNode any|nil
+---@return table|nil
+function FlowField.ExtractPathToHuman(startNode, maxSteps, expectedTargetNode)
+	if not startNode or lastRebuildTime < 0 then return nil end
+	local startKey = nodeKey(startNode)
+	if startKey == nil then return nil end
+
+	local dist = humanDistByNode[startKey]
+	if not dist then return nil end
+
+	if expectedTargetNode ~= nil then
+		local expectedKey = nodeKey(expectedTargetNode)
+		local rootNode = nearestHumanNodeByNode[startKey]
+		local rootKey = nodeKey(rootNode)
+		if expectedKey == nil or rootKey ~= expectedKey then
+			return nil
+		end
+	end
+
+	local path = { startNode }
+	if dist == 0 then
+		return path
+	end
+
+	local limit = maxSteps or 64
+	local visited = { [startKey] = true }
+	local currKey = startKey
+	for _ = 1, limit do
+		local nextNode = nextHopHumanByNode[currKey]
+		if not nextNode then break end
+		local nextKey = nodeKey(nextNode)
+		if nextKey == nil or visited[nextKey] then break end
+		visited[nextKey] = true
+		path[#path + 1] = nextNode
+		currKey = nextKey
+		if (humanDistByNode[currKey] or mathHuge) == 0 then
+			break
+		end
+	end
+
+	if #path < 2 then return nil end
+	return path
 end
 
 ---Returns up to `maxCount` D3botNav flow arrows `{ fromId, toId }` for Live debug visualization.

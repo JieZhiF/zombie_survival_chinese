@@ -75,9 +75,35 @@ end
 
 function SWEP:Anim_OnRemove()
 	self:Anim_Holster()
+	if CLIENT then
+		self:RemoveModels()
+	end
 end
 
 if CLIENT then
+
+	local VEC_ONE = Vector(1, 1, 1)
+	local VEC_ZERO = Vector(0, 0, 0)
+	local ANG_ZERO = Angle(0, 0, 0)
+
+	local function applyCachedScaleMatrix(v, model)
+		local sz = v.size
+		if not sz then return end
+		local mat = v._ScaleMatrix
+		if not mat then
+			mat = Matrix()
+			v._ScaleMatrix = mat
+		end
+		if v._AppliedScaleModel ~= model or v._LastSizeX ~= sz.x or v._LastSizeY ~= sz.y or v._LastSizeZ ~= sz.z then
+			mat:Identity()
+			mat:Scale(sz)
+			model:EnableMatrix("RenderMultiply", mat)
+			v._AppliedScaleModel = model
+			v._LastSizeX = sz.x
+			v._LastSizeY = sz.y
+			v._LastSizeZ = sz.z
+		end
+	end
 
 	SWEP.vRenderOrder = nil
 	function SWEP:Anim_ViewModelDrawn()
@@ -132,9 +158,7 @@ if CLIENT then
 
 				model:SetAngles(ang)
 				--model:SetModelScale(v.size)
-				local matrix = Matrix()
-				matrix:Scale(v.size)
-				model:EnableMatrix( "RenderMultiply", matrix )
+				applyCachedScaleMatrix(v, model)
 
 				if (v.material == "") then
 					model:SetMaterial("")
@@ -182,7 +206,13 @@ if CLIENT then
 				ang:RotateAroundAxis(ang:Forward(), v.angle.r)
 
 				cam.Start3D2D(drawpos, ang, v.size)
-					v.info = {pos=drawpos,angle=ang}
+					local info = v.info
+					if not info then
+						info = {}
+						v.info = info
+					end
+					info.pos = drawpos
+					info.angle = ang
 					v.draw_func( self )
 				cam.End3D2D()
 
@@ -224,6 +254,7 @@ if CLIENT then
 
 		end
 
+		local bone_ent
 		if (IsValid(self:GetOwner())) then
 			bone_ent = self:GetOwner()
 		else
@@ -260,9 +291,7 @@ if CLIENT then
 
 				model:SetAngles(ang)
 				--model:SetModelScale(v.size)
-				local matrix = Matrix()
-				matrix:Scale(v.size)
-				model:EnableMatrix( "RenderMultiply", matrix )
+				applyCachedScaleMatrix(v, model)
 
 				if (v.material == "") then
 					model:SetMaterial("")
@@ -463,19 +492,20 @@ if CLIENT then
 				if bone then
 
 				-- !not WORKAROUND !! --
-				local s = Vector(v.scale.x,v.scale.y,v.scale.z)
-				local p = Vector(v.pos.x,v.pos.y,v.pos.z)
-				local ms = Vector(1,1,1)
+				local s = v.scale
+				local p = v.pos
 				if (not hasGarryFixedBoneScalingYet) then
+					s = Vector(v.scale.x, v.scale.y, v.scale.z)
+					p = Vector(v.pos.x, v.pos.y, v.pos.z)
+					local ms = Vector(1, 1, 1)
 					local cur = vm:GetBoneParent(bone)
 					while(cur >= 0) do
 						local pscale = loopthrough[vm:GetBoneName(cur)].scale
 						ms = ms * pscale
 						cur = vm:GetBoneParent(cur)
 					end
+					s = s * ms
 				end
-
-				s = s * ms
 				-- !! ----------- !! --
 
 				if vm:GetManipulateBoneScale(bone) ~= s then
@@ -503,9 +533,9 @@ if CLIENT then
 
 		if (not vm:GetBoneCount()) then return end
 		for i=0, vm:GetBoneCount() do
-			vm:ManipulateBoneScale( i, Vector(1, 1, 1) )
-			vm:ManipulateBoneAngles( i, Angle(0, 0, 0) )
-			vm:ManipulateBonePosition( i, Vector(0, 0, 0) )
+			vm:ManipulateBoneScale( i, VEC_ONE )
+			vm:ManipulateBoneAngles( i, ANG_ZERO )
+			vm:ManipulateBonePosition( i, VEC_ZERO )
 		end
 
 	end

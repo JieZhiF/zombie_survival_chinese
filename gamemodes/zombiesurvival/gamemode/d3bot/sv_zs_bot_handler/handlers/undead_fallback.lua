@@ -471,18 +471,23 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	end
 
 	if vol.StuckSince then
-		local action = HANDLER.EvaluateStuckRecovery({
-			now = now,
-			stuckSince = vol.StuckSince,
-			lastDamage = bot.D3bot_LastDamage or 0,
-			isBoss = isBoss,
-			isBaby = isBaby,
-			suicideEnabled = D3bot.StuckSuicideEnabled ~= false,
-			suicideSec = D3bot.StuckSuicideSec or 15,
-			attackingBarricade = attackingBarricade,
-			lastWarpAt = vol.LastBossWarpAt or -999,
-			stuckStage = vol.StuckStage or 0,
-		})
+		local stuckState = vol._StuckState
+		if not stuckState then
+			stuckState = {}
+			vol._StuckState = stuckState
+		end
+		stuckState.now = now
+		stuckState.stuckSince = vol.StuckSince
+		stuckState.lastDamage = bot.D3bot_LastDamage or 0
+		stuckState.isBoss = isBoss
+		stuckState.isBaby = isBaby
+		stuckState.suicideEnabled = D3bot.StuckSuicideEnabled ~= false
+		stuckState.suicideSec = D3bot.StuckSuicideSec or 15
+		stuckState.attackingBarricade = attackingBarricade
+		stuckState.lastWarpAt = vol.LastBossWarpAt or -999
+		stuckState.stuckStage = vol.StuckStage or 0
+
+		local action = HANDLER.EvaluateStuckRecovery(stuckState)
 
 		if action == "retarget" then
 			vol.StuckStage = 1
@@ -678,7 +683,9 @@ function HANDLER.ThinkFunction(bot)
 	-- 3. Nearby target acquisition + ZSDowned awareness (prioritize rescuers or downed humans)
 	if not hasLockedNestTarget then
 		if not mem.nextUpdateSurroundingPlayers or mem.nextUpdateSurroundingPlayers < now then
-			if not IsValid(mem.TgtOrNil) or mem.TgtOrNil:GetPos():DistToSqr(botPos) > (HANDLER.BotTgtFixationDistMin * HANDLER.BotTgtFixationDistMin) then
+			local tgtIsPlayer = IsValid(mem.TgtOrNil) and mem.TgtOrNil:IsPlayer()
+			local fixDistSqr = HANDLER.BotTgtFixationDistMin * HANDLER.BotTgtFixationDistMin
+			if not IsValid(mem.TgtOrNil) or (not tgtIsPlayer and vol.StuckSince) or mem.TgtOrNil:GetPos():DistToSqr(botPos) > fixDistSqr then
 				mem.nextUpdateSurroundingPlayers = now + 0.9 + math.random() * 0.2
 
 				-- Check nearby living humans first (rescuers get priority!)
@@ -738,12 +745,14 @@ function HANDLER.ThinkFunction(bot)
 			mem.NextNoTargetRetry = now + 2
 			HANDLER.RerollTarget(bot)
 			if HANDLER.CanBeTgt(bot, mem.TgtOrNil) then
-				bot:D3bot_UpdatePath(pathCostFn, nil)
+				bot:D3bot_UpdatePath(pathCostFn, nil, true)
 			end
 		end
 	elseif bot:D3bot_ShouldRecomputePath() and (not mem.NextPathFailRetry or mem.NextPathFailRetry <= now) then
-		bot:D3bot_UpdatePath(pathCostFn, nil)
-		if not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
+		local pathResult = bot:D3bot_UpdatePath(pathCostFn, nil, true)
+		if pathResult == "deferred" then
+			-- Per-tick A* budget reached; keep current path and retry on a subsequent Think
+		elseif not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
 			mem.ForceRecomputePath = true
 			mem.NextPathFailRetry = now + 1.0
 			if not mem.NextNoTargetRetry or mem.NextNoTargetRetry < now then
@@ -817,9 +826,12 @@ function HANDLER.CanBeTgt(bot, target)
 		return not D3bot.ZS.IsSigilCorrupted(target)
 	end
 
-	-- Live check against cached deployables
+	-- O(1) check against cached deployables set
 	local wc = D3bot.WorldCache
 	if wc then
+		if wc.IsDeployable then
+			return wc.IsDeployable(target)
+		end
 		local deployables = wc.GetDeployables()
 		for i = 1, #deployables do
 			if deployables[i] == target then

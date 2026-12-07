@@ -161,7 +161,21 @@ function meta:ProcessDamage(dmginfo)
 		-- 应用僵尸伤害缩放（腐蚀状态和DMG_DIRECT跳过缩放）
 		local corrosion = self.Corrosion and self.Corrosion + 2 > CurTime()
 		if self ~= attacker and not corrosion and not dmgbypass then
-			dmginfo:SetDamage(dmginfo:GetDamage() * GAMEMODE:GetZombieDamageScale(dmginfo:GetDamagePosition(), self))
+			local now = CurTime()
+			local dmgpos = dmginfo:GetDamagePosition()
+			local scale
+			if LASTHUMAN then
+				scale = GAMEMODE.ZombieDamageMultiplier
+			elseif self._CachedZDamageScaleUntil and now < self._CachedZDamageScaleUntil
+			and self._CachedZDamageScalePos and dmgpos:DistToSqr(self._CachedZDamageScalePos) <= 4096 then
+				scale = self._CachedZDamageScale
+			else
+				scale = GAMEMODE:GetZombieDamageScale(dmgpos, self)
+				self._CachedZDamageScale = scale
+				self._CachedZDamageScaleUntil = now + 0.1
+				self._CachedZDamageScalePos = dmgpos
+			end
+			dmginfo:SetDamage(dmginfo:GetDamage() * scale)
 		end
 
 		self.ShouldFlinch = true
@@ -671,8 +685,14 @@ end
 
 -- 移除玩家身上所有临时的状态效果
 function meta:RemoveEphemeralStatuses()
-	for _, status in pairs(ents.FindByClass("status_*")) do
-		if status.Ephemeral and status:IsValid() and status:GetOwner() == self then
+	local statuses = self._Statuses
+	if not statuses then return end
+
+	for status in pairs(statuses) do
+		if not status:IsValid() or status:GetOwner() ~= self then
+			statuses[status] = nil
+		elseif status.Ephemeral then
+			statuses[status] = nil
 			status:Remove()
 		end
 	end
@@ -942,15 +962,17 @@ end
 -- 移除玩家身上所有的状态效果
 -- bInstant为true时立即移除，否则优雅退出
 function meta:RemoveAllStatus(bSilent, bInstant)
-	if bInstant then
-		for _, ent in pairs(ents.FindByClass("status_*")) do
-			if not ent.NoRemoveOnDeath and ent:GetOwner() == self then
+	local statuses = self._Statuses
+	if not statuses then return end
+
+	for ent in pairs(statuses) do
+		if not ent:IsValid() or ent:GetOwner() ~= self then
+			statuses[ent] = nil
+		elseif not ent.NoRemoveOnDeath then
+			if bInstant then
+				statuses[ent] = nil
 				ent:Remove()
-			end
-		end
-	else
-		for _, ent in pairs(ents.FindByClass("status_*")) do
-			if not ent.NoRemoveOnDeath and ent:GetOwner() == self then
+			else
 				ent.SilentRemove = bSilent
 				ent:SetDie()
 			end
@@ -959,19 +981,47 @@ function meta:RemoveAllStatus(bSilent, bInstant)
 end
 
 -- 移除玩家身上指定类型的状态效果
--- 支持排除特定类型
+-- 支持排除特定类型与通配符（如 ghost_*）
 function meta:RemoveStatus(sType, bSilent, bInstant, sExclude)
-	local removed
+	local statuses = self._Statuses
+	if not statuses then return end
 
-	for _, ent in pairs(ents.FindByClass("status_"..sType)) do
-		if ent:GetOwner() == self and not (sExclude and ent:GetClass() == "status_"..sExclude) then
+	local removed
+	local targetClass = "status_" .. sType
+	local excludeClass = sExclude and ("status_" .. sExclude) or nil
+	local isWildcard = string.find(sType, "*", 1, true) ~= nil
+	local pattern = isWildcard and ("^" .. string.gsub(targetClass, "([%^%$%(%)%%%.%[%]%+%-%?])", "%%%1"):gsub("%*", ".*") .. "$") or nil
+
+	if not isWildcard then
+		local direct = self[targetClass]
+		if direct and direct:IsValid() and direct:GetOwner() == self and direct:GetClass() ~= excludeClass then
 			if bInstant then
-				ent:Remove()
+				statuses[direct] = nil
+				direct:Remove()
 			else
-				ent.SilentRemove = bSilent
-				ent:SetDie()
+				direct.SilentRemove = bSilent
+				direct:SetDie()
 			end
 			removed = true
+		end
+	end
+
+	for ent in pairs(statuses) do
+		if not ent:IsValid() or ent:GetOwner() ~= self then
+			statuses[ent] = nil
+		else
+			local cls = ent:GetClass()
+			local matched = isWildcard and (string.match(cls, pattern) ~= nil) or (cls == targetClass)
+			if matched and cls ~= excludeClass then
+				if bInstant then
+					statuses[ent] = nil
+					ent:Remove()
+				else
+					ent.SilentRemove = bSilent
+					ent:SetDie()
+				end
+				removed = true
+			end
 		end
 	end
 
@@ -1363,14 +1413,19 @@ end
 function meta:CreateAmbience(class)
 	class = "status_"..class
 
-	for _, ent in pairs(ents.FindByClass(class)) do
-		if ent:GetOwner() == self then return end
-	end
+	local cur = self[class]
+	if cur and cur:IsValid() and cur:GetOwner() == self then return end
 
 	local ent = ents.Create(class)
 	if ent:IsValid() then
 		ent:SetPos(self:LocalToWorld(self:OBBCenter()))
 		self[class] = ent
+		local statuses = self._Statuses
+		if not statuses then
+			statuses = {}
+			self._Statuses = statuses
+		end
+		statuses[ent] = true
 		ent:SetOwner(self)
 		ent:SetParent(self)
 		ent:Spawn()

@@ -187,23 +187,34 @@ function ENT:Think()
 			local target = self:GetTarget()
 			if target:IsValid() then self:ClearTarget() end -- 手动控制时放弃自动锁定
 		else
-			-- 自动搜索逻辑
+			-- 自动搜索逻辑（索敌与视线验靶节流至 ~12.5Hz，保持开火与姿态更新灵敏）
 			if self:IsFiring() then self:SetFiring(false) end
+			local now = CurTime()
 			local target = self:GetTarget()
 			if target:IsValid() then
-				-- 检查目标是否依然合法
-				if self:IsValidTarget(target) and CurTime() < self.LastHitSomething + self.LastHitPeriod then
-					self:FireTurret(self:ShootPos(), (self:GetTargetPos(target) - self:ShootPos()):GetNormalized())
-				else
+				if now >= self.LastHitSomething + self.LastHitPeriod then
 					self:ClearTarget()
 					self:EmitSound("npc/turret_floor/deploy.wav")
+				else
+					local targetValid = true
+					if now >= (self._NextTargetScan or 0) then
+						self._NextTargetScan = now + 0.08
+						targetValid = self:IsValidTarget(target)
+					end
+					if targetValid then
+						self:FireTurret(self:ShootPos(), (self:GetTargetPos(target) - self:ShootPos()):GetNormalized())
+					else
+						self:ClearTarget()
+						self:EmitSound("npc/turret_floor/deploy.wav")
+					end
 				end
-			else
+			elseif now >= (self._NextTargetScan or 0) then
+				self._NextTargetScan = now + 0.08
 				-- 寻找新目标
 				target = self:SearchForTarget()
 				if target then
 					self:SetTarget(target)
-					self:SetTargetReceived(CurTime())
+					self:SetTargetReceived(now)
 					self:EmitSound("npc/turret_floor/active.wav")
 				end
 			end

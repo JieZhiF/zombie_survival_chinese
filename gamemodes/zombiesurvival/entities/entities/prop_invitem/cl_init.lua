@@ -83,10 +83,15 @@ end
 -- 这个函数只在实体初始化时或物品类型发生变化时调用一次。
 function ENT:UpdateItemData()
     local itemType = self:GetInventoryItemType()
-    if itemType == self.LastInvItemType then return end -- 如果类型未变，则不执行任何操作
+    if itemType == "" or itemType == self.LastInvItemType then return end -- 如果类型未变，则不执行任何操作
+    local mdl = self:GetModel()
+    if not mdl or mdl == "" then return end -- 等待模型加载完成后再检查骨骼
+
     self.LastInvItemType = itemType
 
     self:RemoveModels()
+    self.WElements = nil
+    self.wRenderOrder = nil
 
     local invData = GAMEMODE.ZSInventoryItemData[itemType]
     if not invData then
@@ -94,12 +99,37 @@ function ENT:UpdateItemData()
         return
     end
 
-    -- 设置模型
+    -- 设置模型：仅当 DroppedEles 表能挂到当前底模骨骼且成功创建至少一个部件时隐藏底模，否则回退显示底模防隐形
     local droppedEles = invData.DroppedEles
     self.ShowBaseModel = not istable(droppedEles)
     if istable(droppedEles) then
-        self.WElements = table.FullCopy(droppedEles)
-        self:CreateModels(self.WElements)
+        local canAttach = false
+        for _, v in pairs(droppedEles) do
+            if not v.hide and v.active ~= false and (not v.rel or v.rel == "") then
+                local boneName = v.bone or "ValveBiped.Bip01_R_Hand"
+                if self:LookupBone(boneName) then
+                    canAttach = true
+                    break
+                end
+            end
+        end
+
+        if canAttach then
+            self.WElements = table.FullCopy(droppedEles)
+            self:CreateModels(self.WElements)
+            local anyCreated = false
+            for _, v in pairs(self.WElements) do
+                if not v.hide and v.active ~= false and (IsValid(v.modelEnt) or v.spriteMaterial or v.draw_func) then
+                    anyCreated = true
+                    break
+                end
+            end
+            if not anyCreated then
+                self.ShowBaseModel = true
+            end
+        else
+            self.ShowBaseModel = true
+        end
     end
 
     -- 存储显示所需的数据

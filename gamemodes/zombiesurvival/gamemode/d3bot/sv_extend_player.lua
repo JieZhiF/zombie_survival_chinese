@@ -116,13 +116,17 @@ function meta:D3bot_CanSeeTargetCached(fraction, target)
 	local mem = self.D3bot_Mem
 	if not mem then return false end
 	local now = CurTime()
-	if not mem.CanSeeTargetCache or mem.CanSeeTargetCache.ValidUntil < now then
-		mem.CanSeeTargetCache = {
-			ValidUntil = now + 0.9 + math.random() * 0.2,
-			Result = self:D3bot_CanSeeTarget(fraction, target),
-		}
+	local cache = mem.CanSeeTargetCache
+	if not cache or cache.ValidUntil < now then
+		local res = self:D3bot_CanSeeTarget(fraction, target)
+		if not cache then
+			cache = {}
+			mem.CanSeeTargetCache = cache
+		end
+		cache.ValidUntil = now + 0.25 + math.random() * 0.1
+		cache.Result = res
 	end
-	return mem.CanSeeTargetCache.Result
+	return cache.Result
 end
 
 ---Visibility hull trace using a local trace table and cached per-tick player filter
@@ -196,8 +200,9 @@ function meta:D3bot_FindBarricadeEntity(samples)
 	local fwd = aimAng:Forward()
 	local wc = D3bot.WorldCache
 
+	local playersFilter = getCachedPlayers()
 	local traceData = {
-		filter = self,
+		filter = #playersFilter > 0 and playersFilter or self,
 		mask = MASK_SOLID,
 		collisiongroup = COLLISION_GROUP_DEBRIS_TRIGGER,
 		ignoreworld = true,
@@ -213,7 +218,9 @@ function meta:D3bot_FindBarricadeEntity(samples)
 		{ start = shootPos, dir = Angle(aimAng.p + 20, aimAng.y, 0):Forward() },
 	}
 
+	local isDoorFn = D3bot.Basics and D3bot.Basics.IsDoorEntity
 	local bestEnt, bestPos, bestDistSqr = nil, nil, math.huge
+	local bestDoorEnt, bestDoorPos, bestDoorDistSqr = nil, nil, math.huge
 	local nestEnt, nestPos = nil, nil
 
 	for i = 1, #probes do
@@ -228,7 +235,15 @@ function meta:D3bot_FindBarricadeEntity(samples)
 				nestPos = nestPos or tr.HitPos
 			else
 				local d2 = p.start:DistToSqr(tr.HitPos)
-				if d2 < bestDistSqr then
+				local isUnnailedDoor = isDoorFn and isDoorFn(trEnt)
+					and not ((trEnt.IsNailed and trEnt:IsNailed()) or (trEnt.GetNumNails and trEnt:GetNumNails() > 0))
+				if isUnnailedDoor then
+					if d2 < bestDoorDistSqr then
+						bestDoorDistSqr = d2
+						bestDoorEnt = trEnt
+						bestDoorPos = tr.HitPos
+					end
+				elseif d2 < bestDistSqr then
 					bestDistSqr = d2
 					bestEnt = trEnt
 					bestPos = tr.HitPos
@@ -241,21 +256,54 @@ function meta:D3bot_FindBarricadeEntity(samples)
 		return bestEnt, bestPos
 	end
 
+	-- 若前方命中了未上钉的门，先穿透该门探测门后是否被真实路障顶住（优先打门后障碍物而非打门）
+	if IsValid(bestDoorEnt) then
+		local throughFilter = {}
+		for i = 1, #playersFilter do
+			throughFilter[i] = playersFilter[i]
+		end
+		if #throughFilter == 0 then throughFilter[1] = self end
+		throughFilter[#throughFilter + 1] = bestDoorEnt
+
+		local behindTr = util.TraceHull({
+			start = lowStart,
+			endpos = lowStart + fwd * (reach + 24),
+			mins = Vector(-12, -12, -8),
+			maxs = Vector(12, 12, 28),
+			filter = throughFilter,
+			mask = MASK_SOLID,
+			ignoreworld = true,
+		})
+		local bEnt = behindTr.Entity
+		if behindTr.Hit and IsValid(bEnt) and bEnt:GetClass() ~= "prop_creepernest"
+			and not (isDoorFn and isDoorFn(bEnt)) and isBarricadeOrBreakableTarget(bEnt, wc) then
+			return bEnt, behindTr.HitPos
+		end
+	end
+
 	-- Compact forward hull fallback to catch thin planks / diagonal slats
 	local hullTr = util.TraceHull({
 		start = lowStart,
 		endpos = lowStart + fwd * reach,
 		mins = Vector(-12, -12, -8),
 		maxs = Vector(12, 12, 28),
-		filter = self,
+		filter = #playersFilter > 0 and playersFilter or self,
 		mask = MASK_SOLID,
 		ignoreworld = true,
 	})
 	if hullTr.Hit and IsValid(hullTr.Entity) and isBarricadeOrBreakableTarget(hullTr.Entity, wc) then
-		if hullTr.Entity:GetClass() == "prop_creepernest" then
-			return hullTr.Entity, hullTr.HitPos
+		local hEnt = hullTr.Entity
+		local isUnnailedDoor = isDoorFn and isDoorFn(hEnt)
+			and not ((hEnt.IsNailed and hEnt:IsNailed()) or (hEnt.GetNumNails and hEnt:GetNumNails() > 0))
+		if not isUnnailedDoor then
+			return hEnt, hullTr.HitPos
+		elseif not bestDoorEnt then
+			bestDoorEnt, bestDoorPos = hEnt, hullTr.HitPos
 		end
-		return hullTr.Entity, hullTr.HitPos
+	end
+
+	if IsValid(bestDoorEnt) then
+		return bestDoorEnt, bestDoorPos
 	end
 
 	if nestEnt then
@@ -483,12 +531,63 @@ function meta:D3bot_CurrentPathEndPos()
 	return endNode.Pos
 end
 
+local astarBudgetTick = -1
+local astarBudgetUsed = 0
+local NEAREST_NODE_CACHE_TTL = 0.25
+local NEAREST_NODE_MOVE_DIST_SQR = 20 * 20
+
+local function consumeAStarBudget()
+	local tick = (engine and engine.TickCount and engine.TickCount()) or math.floor((CurTime and CurTime() or 0) * 66)
+	if tick ~= astarBudgetTick then
+		astarBudgetTick = tick
+		astarBudgetUsed = 0
+	end
+	local limit = D3bot.MaxAStarPerTick or 3
+	if astarBudgetUsed >= limit then
+		return false
+	end
+	astarBudgetUsed = astarBudgetUsed + 1
+	return true
+end
+
+local function getCachedNearestNode(holder, pos, nav, mapNavMesh, bypassCache)
+	local now = CurTime and CurTime() or 0
+	local meshRef = mapNavMesh or (D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh()) or true
+	if not bypassCache and holder and holder._D3botCachedNode and holder._D3botCachedNodeMesh == meshRef
+		and now < (holder._D3botCachedNodeExpire or 0)
+		and holder._D3botCachedNodePos and holder._D3botCachedNodePos:DistToSqr(pos) <= NEAREST_NODE_MOVE_DIST_SQR then
+		return holder._D3botCachedNode
+	end
+
+	local node
+	if nav and nav.GetNearestNode then
+		node = nav.GetNearestNode(pos)
+	elseif mapNavMesh then
+		node = mapNavMesh:GetNearestNodeOrNil(pos)
+	end
+
+	if holder and node then
+		holder._D3botCachedNode = node
+		holder._D3botCachedNodeMesh = meshRef
+		holder._D3botCachedNodePos = pos
+		holder._D3botCachedNodeExpire = now + NEAREST_NODE_CACHE_TTL
+	end
+	return node
+end
+
 function meta:D3bot_ShouldRecomputePath()
 	local mem = self.D3bot_Mem
 	if not mem then return false end
 	if mem.ForceRecomputePath then return true end
-	if not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) and not mem.NodeOrNil then
+	local hasNextWaypoint = mem.NextNodeOrNil ~= nil or (mem.RemainingNodes and mem.RemainingNodes[1] ~= nil)
+	if not hasNextWaypoint and not mem.NodeOrNil then
 		return true
+	end
+	if mem.TgtOrNil and mem.PathTarget ~= mem.TgtOrNil then return true end
+
+	local now = CurTime and CurTime() or 0
+	if now < (mem.NextPathRecompute or 0) then
+		return false
 	end
 
 	local handler = D3bot.GetPlayerHandler and D3bot.GetPlayerHandler(self)
@@ -500,63 +599,98 @@ function meta:D3bot_ShouldRecomputePath()
 		targetLegal = false
 	end
 	if not targetLegal then return true end
-	if mem.TgtOrNil and mem.PathTarget ~= mem.TgtOrNil then return true end
+
+	-- 路径已走到尽头但视线被墙/转角挡住：立刻重算绕墙路径，避免 WalkAttackAuto 直线撞墙
+	local canSee = self:D3bot_CanSeeTargetCached()
+	if not hasNextWaypoint and not canSee then
+		return true
+	end
 
 	local endPos = mem.PathEndPos or self:D3bot_CurrentPathEndPos()
 	local targetPos = (IsValid(mem.TgtOrNil) and mem.TgtOrNil:GetPos()) or mem.PosTgtOrNil
-	if endPos and targetPos and endPos:DistToSqr(targetPos) > 400 * 400 then
-		return true
+	if endPos and targetPos then
+		local maxDriftSqr = canSee and (400 * 400) or (140 * 140)
+		if endPos:DistToSqr(targetPos) > maxDriftSqr then
+			return true
+		end
 	end
 	return false
 end
 
 ---Recompute path to target using unified D3bot.NavGraph (works on BOTH D3botNav and SourceNav).
-function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction)
+---Uses FlowField downhill path when eligible (O(hops), zero A* cost), and enforces per-tick A* budget when `respectBudget` is true.
+function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectBudget)
 	local mem = self.D3bot_Mem
 	if not mem then return end
 	if not IsValid(mem.TgtOrNil) and not mem.PosTgtOrNil and not mem.NodeTgtOrNil then return end
 
 	local nav = getNav()
-	local startNode, tgtNode
-	if nav and nav.GetNearestNode then
-		startNode = nav.GetNearestNode(self:GetPos())
-		tgtNode = mem.NodeTgtOrNil or nav.GetNearestNode(IsValid(mem.TgtOrNil) and mem.TgtOrNil:GetPos() or mem.PosTgtOrNil)
-	else
-		local mapNavMesh = D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh()
-		if not mapNavMesh then return end
-		startNode = mapNavMesh:GetNearestNodeOrNil(self:GetPos())
-		tgtNode = mem.NodeTgtOrNil or mapNavMesh:GetNearestNodeOrNil(IsValid(mem.TgtOrNil) and mem.TgtOrNil:GetPos() or mem.PosTgtOrNil)
+	local mapNavMesh = (not (nav and nav.GetNearestNode)) and D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh() or nil
+	if not (nav and nav.GetNearestNode) and not mapNavMesh then return end
+
+	local bypassCache = mem.ForceRecomputePath == true
+	local startNode = getCachedNearestNode(mem, self:GetPos(), nav, mapNavMesh, bypassCache)
+	local tgtNode = mem.NodeTgtOrNil
+	if not tgtNode then
+		if IsValid(mem.TgtOrNil) then
+			tgtNode = getCachedNearestNode(mem.TgtOrNil, mem.TgtOrNil:GetPos(), nav, mapNavMesh, bypassCache)
+		elseif mem.PosTgtOrNil then
+			tgtNode = getCachedNearestNode(nil, mem.PosTgtOrNil, nav, mapNavMesh, true)
+		end
 	end
 
 	mem.TgtNodeOrNil = tgtNode
 	if not startNode or not tgtNode then return end
 
-	local abilities = {
-		Walk = true,
-		Jump = mem.CrouchJumpHeight or 70,
-		Height = mem.CrouchHeight or 36,
-		Width = mem.HullWidth or 32,
-		Crab = mem.IsCrab == true,
-	}
+	local abilities = mem._PathAbilities
+	if not abilities then
+		abilities = {}
+		mem._PathAbilities = abilities
+	end
+	abilities.Walk = true
+	abilities.Jump = mem.CrouchJumpHeight or 70
+	abilities.Height = mem.CrouchHeight or 36
+	abilities.Width = mem.HullWidth or 32
+	abilities.Crab = mem.IsCrab == true
+	abilities.Pounce = nil
+	abilities.Climb = nil
+
 	local weapon = self:GetActiveWeapon()
 	if IsValid(weapon) then
 		if weapon.PounceVelocity then abilities.Pounce = true end
 		if weapon.GetClimbing then abilities.Climb = true end
 	end
 
-	local path
-	if nav and nav.FindPath then
-		path = nav.FindPath(startNode, tgtNode, pathCostFunction, heuristicCostFunction, abilities)
-	else
-		path = D3bot.GetBestMeshPathOrNil(startNode, tgtNode, pathCostFunction, heuristicCostFunction, abilities)
+	local path = nil
+	-- Fast path: standard walking undead chasing a human can follow the precomputed FlowField directly (O(hops), no A*)
+	local flowField = D3bot.FlowField
+	if flowField and flowField.ExtractPathToHuman and flowField.IsReady and flowField.IsReady()
+		and not pathCostFunction and not heuristicCostFunction
+		and not abilities.Crab and not abilities.Pounce and not abilities.Climb
+		and IsValid(mem.TgtOrNil) and mem.TgtOrNil:IsPlayer() and mem.TgtOrNil:Team() == TEAM_HUMAN then
+		path = flowField.ExtractPathToHuman(startNode, 64, tgtNode)
 	end
 
+	if not path then
+		if respectBudget and not consumeAStarBudget() then
+			return "deferred"
+		end
+		if nav and nav.FindPath then
+			path = nav.FindPath(startNode, tgtNode, pathCostFunction, heuristicCostFunction, abilities)
+		else
+			path = D3bot.GetBestMeshPathOrNil(startNode, tgtNode, pathCostFunction, heuristicCostFunction, abilities)
+		end
+	end
+
+	local now = CurTime and CurTime() or 0
 	mem.ForceRecomputePath = nil
 	if not path then
 		mem.NodeOrNil, mem.NextNodeOrNil, mem.RemainingNodes, mem.PathEndPos = nil, nil, {}, nil
-		return
+		return false
 	end
+	mem.NextPathRecompute = now + 0.6 + math.random() * 0.4
 	self:D3bot_SetPath(path, true)
+	return true
 end
 
 ---Advance path progress along D3bot.NavGraph (works on BOTH D3botNav and SourceNav).

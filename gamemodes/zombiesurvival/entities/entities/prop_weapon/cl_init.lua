@@ -55,25 +55,60 @@ local COLOR_SCHEME = {
 ---------------------------------------------------------------------------]]
 function ENT:Think()
     local class = self:GetWeaponType()
-    if class == self.LastWeaponType then return end -- 如果类型未变，则无需执行任何操作
+    if class == "" or class == self.LastWeaponType then return end -- 如果类型未变，则无需执行任何操作
+    local mdl = self:GetModel()
+    if not mdl or mdl == "" then return end -- 等待实体模型同步后再检查骨骼，避免误判
 
     self.LastWeaponType = class
     self:RemoveModels()
+    self.WElements = nil
+    self.wRenderOrder = nil
 
     local weptab = weapons.Get(class)
     if not weptab then return end
 
     -- 1. 更新武器基础属性
-    self.ShowBaseModel = weptab.ShowWorldModel == nil or weptab.ShowWorldModel
+    -- ShowWorldModel == false 的武器分为两类：
+    --   A. 底模为 HL2 武器模型（含 ValveBiped.Bip01_R_Hand 等骨骼），靠 WElements 拼装外观（如侧翼导弹发射器）
+    --      -> 必须隐藏底模，否则原版 RPG 等底模穿模外露；
+    --   B. 食物/近战武器直接以道具模型作 WorldModel（如香蕉/牛奶/斧头，底模不含手部骨骼）
+    --      -> WElements 无法挂到 prop_weapon 骨骼上，必须回退显示底模，否则丢地上隐形。
+    local wantBaseModel = weptab.ShowWorldModel == nil or weptab.ShowWorldModel
+    self.ShowBaseModel = wantBaseModel
     if weptab.Base == "weapon_zs_basefood" then
         self.IsFood = true
-        --self.ShowBaseModel = true 
     end
 
     if weptab.WElements then
-        self.WElements = table.FullCopy(weptab.WElements)
-        self:CreateModels(self.WElements)
-        self.ShowBaseModel = true 
+        local canAttach = false
+        for _, v in pairs(weptab.WElements) do
+            if not v.hide and v.active ~= false and (not v.rel or v.rel == "") then
+                local boneName = v.bone or "ValveBiped.Bip01_R_Hand"
+                if self:LookupBone(boneName) then
+                    canAttach = true
+                    break
+                end
+            end
+        end
+
+        if canAttach then
+            self.WElements = table.FullCopy(weptab.WElements)
+            self:CreateModels(self.WElements)
+            if not wantBaseModel then
+                local anyCreated = false
+                for _, v in pairs(self.WElements) do
+                    if not v.hide and v.active ~= false and (IsValid(v.modelEnt) or v.spriteMaterial or v.draw_func) then
+                        anyCreated = true
+                        break
+                    end
+                end
+                if not anyCreated then
+                    self.ShowBaseModel = true
+                end
+            end
+        else
+            self.ShowBaseModel = true
+        end
     end
 
     self.ColorModulation = weptab.DroppedColorModulation or self.ColorModulation
@@ -203,4 +238,8 @@ function ENT:Draw()
             )
         end
     cam.End3D2D()
+end
+
+function ENT:OnRemove()
+    self:RemoveModels()
 end

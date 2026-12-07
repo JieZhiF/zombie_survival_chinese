@@ -1570,18 +1570,21 @@ function GM:GetFearMeterPower(pos, teamid, ignore)
 
 	local power = 0
 
-	for _, pl in pairs(player.GetAll()) do
-		-- 排除被忽略的玩家、排除非目标队伍玩家、排除不产生恐惧的僵尸
-		if pl ~= ignore and PTeam(pl) == teamid and not pl:CallZombieFunction0("DoesntGiveFear") and pl:Alive() then
+	for _, pl in ipairs(player.GetAll()) do
+		-- 先判队伍与存活再调职业钩子；达到上限立即早退
+		if pl ~= ignore and PTeam(pl) == teamid and pl:Alive() and not pl:CallZombieFunction0("DoesntGiveFear") then
 			dist = pl:GetPos():DistToSqr(pos)
 			if dist <= FEAR_RANGE then
 				-- 恐惧贡献 = (1 - 距离/最大距离) × 该僵尸职业的恐惧系数
 				power = power + (1 - dist / FEAR_RANGE) * (pl:GetZombieClassTable().FearPerInstance or FEAR_PERINSTANCE)
+				if power >= 1 then
+					return 1
+				end
 			end
 		end
 	end
 
-	return math.min(1, power)
+	return power
 end
 
 -- ============================================================================

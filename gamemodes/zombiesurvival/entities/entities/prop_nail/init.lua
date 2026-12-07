@@ -108,9 +108,22 @@ function ENT:SetAttachEntity(ent, physbone1, physbone2)
 	return cons
 end
 
--- ==== SetNailConstraint - 记录钉子关联的焊接约束 ====
+-- ==== SetNailConstraint - 记录钉子关联的焊接约束，并维护约束反查集 ====
 function ENT:SetNailConstraint(const)
+	local old = self.m_Constraint
+	if old and old ~= const and old:IsValid() and old._Nails then
+		old._Nails[self] = nil
+	end
+
 	self.m_Constraint = const
+	if const and const:IsValid() then
+		local nails = const._Nails
+		if not nails then
+			nails = {}
+			const._Nails = nails
+		end
+		nails[self] = true
+	end
 end
 
 -- ==== GetNailConstraint - 获取钉子关联的焊接约束 ====
@@ -195,6 +208,11 @@ end
 
 -- ==== OnRemove - 钉子移除时从基座与附着实体上解除钉接 ====
 function ENT:OnRemove()
+	local cons = self.m_Constraint
+	if cons and cons:IsValid() and cons._Nails then
+		cons._Nails[self] = nil
+	end
+
 	-- 防止移除过程中的递归调用
 	if self.m_IsRemoving then return end
 

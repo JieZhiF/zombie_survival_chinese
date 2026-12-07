@@ -315,11 +315,16 @@ function D3bot.GetBestMeshPathOrNil(startNode, endNode, pathCostFunction, heuris
 	end
 end
 
+local EMPTY_PARAMS = {}
+local EMPTY_META = { Params = EMPTY_PARAMS }
+
 function D3bot.GetBestValveMeshPathOrNil(startArea, endArea, pathCostFunction, heuristicCostFunction, abilities)
 	if not IsValid(startArea) or not IsValid(endArea) then return nil end
 	abilities = abilities or DEFAULT_ABILITIES
 
 	local cameFrom = {}
+	local wave = getCurrentWave()
+	local endCenter = endArea:GetCenter()
 
 	startArea:ClearSearchLists()
 	startArea:AddToOpenList()
@@ -338,14 +343,13 @@ function D3bot.GetBestValveMeshPathOrNil(startArea, endArea, pathCostFunction, h
 		local currentCost = current:GetCostSoFar()
 
 		for _, linkedArea in pairs(current:GetAdjacentAreas()) do
-			local linkedAreaData = linkedArea.GetMetaData and linkedArea:GetMetaData() or { Params = {} }
-			local linkedParams = linkedAreaData.Params or {}
+			local linkedAreaData = linkedArea.GetMetaData and linkedArea:GetMetaData() or EMPTY_META
+			local linkedParams = linkedAreaData.Params or EMPTY_PARAMS
 			local link = current.SharesLink and current:SharesLink(linkedArea) or nil
-			local linkData = (link and link.GetMetaData and link:GetMetaData()) or { Params = {} }
-			local linkParams = linkData.Params or {}
+			local linkData = (link and link.GetMetaData and link:GetMetaData()) or EMPTY_META
+			local linkParams = linkData.Params or EMPTY_PARAMS
 
 			local linkedCenter = linkedArea:GetCenter()
-			local wave = getCurrentWave()
 
 			if canTraverseValveEdge(current, linkedArea, currentCenter, linkedCenter, linkedParams, linkParams, abilities, wave) then
 				local extraAreaCost = tonumber(linkedParams.Cost) or 0
@@ -357,7 +361,7 @@ function D3bot.GetBestValveMeshPathOrNil(startArea, endArea, pathCostFunction, h
 					cameFrom[linkedArea:GetID()] = current:GetID()
 					linkedArea:SetCostSoFar(newCostSoFar)
 					local heuristic = (heuristicCostFunction and heuristicCostFunction(linkedArea) or 0)
-					linkedArea:SetTotalCost(newCostSoFar + heuristic + Distance(linkedCenter, endArea:GetCenter()))
+					linkedArea:SetTotalCost(newCostSoFar + heuristic + Distance(linkedCenter, endCenter))
 					if linkedArea:IsClosed() then
 						linkedArea:RemoveFromClosedList()
 					end

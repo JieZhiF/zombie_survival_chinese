@@ -6,9 +6,19 @@
 -- 存储所有活跃的提示信息
 local Hints = {}
 
--- 绘制所有point_worldhint实体的提示
+-- 绘制所有point_worldhint实体的提示（0.5s 缓存实体列表，避免每帧全图 FindByClass）
+local cachedPointWorldHints = {}
+local nextPointWorldHintRefresh = 0
 function GM:DrawPointWorldHints()
-	for _, ent in pairs(ents.FindByClass("point_worldhint")) do if ent:IsValid() and ent.DrawHint then ent:DrawHint() end end
+	local now = CurTime()
+	if now >= nextPointWorldHintRefresh then
+		nextPointWorldHintRefresh = now + 0.5
+		cachedPointWorldHints = ents.FindByClass("point_worldhint")
+	end
+
+	for _, ent in ipairs(cachedPointWorldHints) do
+		if ent:IsValid() and ent.DrawHint then ent:DrawHint() end
+	end
 end
 
 -- 添加一个新的世界提示
