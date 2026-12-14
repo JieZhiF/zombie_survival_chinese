@@ -340,7 +340,7 @@ function SWEP:DrawCooldowns()
             local rotation = CurTime() * 90
 
             surface.SetMaterial(cooldownIcon)
-            surface.SetDrawColor(ringColor)
+            surface.SetDrawColor(colCooldownRing)
             surface.DrawTexturedRectRotated(centerX, centerY, w, h, rotation)
         end
     end
