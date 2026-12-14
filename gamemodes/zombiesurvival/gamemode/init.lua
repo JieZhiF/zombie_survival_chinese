@@ -301,6 +301,7 @@ include("sv_profiling.lua")
 include("sv_sigils.lua")
 include("sv_concommands.lua")
 include("sv_quickremantle.lua")  -- 变体快速重组/购物余款换废料
+include("sv_weapon_customize.lua")  -- 武器配件改造鉴权、NWString 与玩家预设同步
 include("sv_devreload.lua")
 include("sv_debugmenu.lua")  -- 调试菜单服务端（!debugmenu 聊天指令 + 权限 + 状态同步）
 

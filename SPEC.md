@@ -114,6 +114,7 @@ AI 可以自动写草稿，但**落盘前必须问**。没问就写进 `docs/mem
 ### 2.2 加载与注册（以实测为准）
 
 - 顶层 `gamemode/*.lua` 由 `shared.lua` 里的 `loader.LoadDir(".")` 自动装载；`vgui/`（客户端 realm）和 `vault/` 同理。
+- **`vgui/` 加载时序陷阱**：`shared.lua` 在 `cl_init.lua` 第 22 行执行 `loader.LoadDir("vgui")`，早于 `cl_util.lua`（`BetterScreenScale`）、`cl_font.lua`（`ZSFont`）以及仍在 `cl_init.lua` 手工清单里的旧 `vgui/*.lua`（如 `dmodelpanelex.lua`）。新加入 `vgui/` 的文件**顶层禁止**局部捕获 `BetterScreenScale` / `ZSFont` 等后续全局，也**禁止**在顶层直接 `vgui.Register(..., "旧控件")` 继承 legacy-wired 控件；必须放到运行时回调或 `Init()` 懒注册里解析。
 - 手工 `AddCSLuaFile` / `include` 清单是历史双轨，被清单提及的文件会被识别为 legacy-wired 并让 loader 让位；**新文件不要再往清单里加**。
 - 显式例外只有两处：`loader.RootExceptions`（`mapeditor.lua`、`cl_dermaskin_b.lua`）和 `register_only` 目录（`sck`、`skillweb`、`itemstocks`、`noxapi`）。
 - 技能树不要加进 `skillweb/registry.lua`，改树文件，顺序固定：

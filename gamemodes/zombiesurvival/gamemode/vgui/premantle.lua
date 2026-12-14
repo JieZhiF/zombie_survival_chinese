@@ -6,8 +6,13 @@
 -- 区域地图（VGUI 四字段）
 -- [区域] 改造主窗口
 -- [位置] GM:OpenRemantlerMenu()
--- [作用] 顶部标题/底部废料栏 + 属性表(改造/饰品/弹药标签页)
+-- [作用] 顶部标题/底部废料栏 + 属性表(改造/武器改造/饰品/弹药标签页)
 -- [常改] 窗口尺寸、标签页内容、废料显示
+--
+-- [区域] 武器改造界面（ARC9 风格）
+-- [位置] vgui/pweaponcustomize.lua (ZSWeaponCustomizePanel)
+-- [作用] 3D 武器交互视口与悬浮槽位节点，支持更换瞄具/枪口/握把/护木/枪托/激光
+-- [常改] 槽位与配件列表见 sh_weapon_customize.lua
 --
 -- [区域] 3D 升级路径
 -- [位置] ZSRemantlePath / Init() / Paint() / OnMousePressed()
@@ -69,10 +74,11 @@ local function DismantleClick()
 
 end
 
--- 鼠标移出改造界面时自动关闭
+-- 鼠标移出改造界面时自动关闭（3D 视口拖拽旋转/平移期间不关闭）
 hook.Add("Think", "RemantlerMenuThink", function()
 	local pan = GAMEMODE.RemantlerInterface
 	if pan and pan:IsValid() and pan:IsVisible() then
+		if pan.m_CustDragging then return end
 		local mx, my = gui.MousePos()
 		local x, y = pan:GetPos()
 		if mx < x - 16 or my < y - 16 or mx > x + pan:GetWide() + 16 or my > y + pan:GetTall() + 16 then
@@ -549,6 +555,14 @@ hook.Add("ZS_OnRemantleConfirmed", "Premantle_OnRemantleConfirmed", function()
 
 	ri.m_DisaButton:SetDisabled(gtbl.NoDismantle)
 	ri.m_DisaButton:SetTextColor(gtbl.NoDismantle and COLOR_DARKGRAY or COLOR_WHITE)
+
+	if ri.CustomizePanel and ri.CustomizePanel:IsValid() then
+		timer.Simple(0.05, function()
+			if ri and ri:IsValid() and ri.CustomizePanel and ri.CustomizePanel:IsValid() then
+				ri.CustomizePanel:RefreshTarget()
+			end
+		end)
+	end
 end)
 
 -- ============================================================================
@@ -610,6 +624,9 @@ function GM:OpenRemantlerMenu(remantler)
 	if self.RemantlerInterface and self.RemantlerInterface:IsValid() and self.RemantlerInterface.m_WepClass == mytarget then
 		self.RemantlerInterface:SetVisible(true)
 		self.RemantlerInterface:CenterMouse()
+		if self.RemantlerInterface.CustomizePanel and self.RemantlerInterface.CustomizePanel:IsValid() then
+			self.RemantlerInterface.CustomizePanel:RefreshTarget()
+		end
 		return
 	end
 
@@ -700,6 +717,14 @@ function GM:OpenRemantlerMenu(remantler)
 	sheet.Panel:SetPos(0, tabhei + 2)
 	remantleframe.Paint = function(me, w, h) surface.SetDrawColor(31, 33, 35, 255) surface.DrawRect(0, 0, w, h) end
 	remantleframe:SetSize(wid - 8, boty - topy - 8 - topspace:GetTall())
+
+	-- 武器配件改造页面（ARC9 风格）
+	local customizeframe = vgui.Create("ZSWeaponCustomizePanel", remprop)
+	sheet = remprop:AddSheet(translate.Get("WeaponCustomize_Tab"), customizeframe, "icon16/wrench.png", false, false)
+	sheet.Panel:SetPos(0, tabhei + 2)
+	customizeframe:SetSize(wid - 8, boty - topy - 8 - topspace:GetTall() - tabhei - 2)
+	frame.CustomizePanel = customizeframe
+	customizeframe:RefreshTarget()
 
 	-- 饰品页面
 	local trinketsframe = vgui.Create("DPanel")

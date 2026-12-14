@@ -22,6 +22,8 @@ function SWEP:Initialize()
         self:CheckCustomIronSights()
         self:Anim_Initialize()
     end
+
+    self:SyncCustomizeState()
     
     self:ResetRecoilState()
         -- 初始化所有后坐力相关的变量，防止 Think 报错
@@ -81,4 +83,19 @@ function SWEP:ResetRecoilState(isReload)
 
 	-- [旧版摇摆已移除] CurrentSwayAngle/CurrentBobVector 不再使用（ARC9 系统见 cl_sway.lua）
 	self.Breath = 0
+end
+
+---同步并应用武器 NWString 配件改造状态（变更时增量刷新挂件与属性）
+function SWEP:SyncCustomizeState()
+	if not ZSWeaponCustomize or not self.GetNWString then return end
+
+	local raw = self:GetNWString("ZS_CustState", "")
+	if raw == (self._LastCustState or "") then return end
+
+	self._LastCustState = raw
+	local state = ZSWeaponCustomize.Deserialize(raw)
+	if SERVER then
+		self.ZSCustomizeState = state
+	end
+	ZSWeaponCustomize.ApplyToWeapon(self, state)
 end

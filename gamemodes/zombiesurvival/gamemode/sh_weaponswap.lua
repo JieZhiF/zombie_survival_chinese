@@ -81,13 +81,31 @@ end
 -- 发放新枪 → 清空旧枪弹匣退备弹 → 选中新枪 → 移除旧枪 → 更新备选武器 → 迁移 AmmoIfHas 弹药计数。
 -- 返回 newwep；发放失败（无效实体）返回 nil 且不做任何后续步骤。
 function ZSWeaponSwap.Swap(pl, oldclass, newclass, oldtbl)
+	local oldwep = pl:GetActiveWeapon()
+	local oldcust = oldwep and oldwep.ZSCustomizeState or nil
+
 	local newwep = pl:GiveEmptyWeapon(newclass)
 	if not newwep or not newwep:IsValid() then return nil end
 
-	pl:GetActiveWeapon():EmptyAll(true)
+	oldwep:EmptyAll(true)
 	pl:SelectWeapon(newclass)
 	pl:StripWeapon(oldclass)
 	pl:UpdateAltSelectedWeapon()
+
+	-- 延续兼容的武器配件改造状态（如升级品质时保留瞄具/握把/枪口）
+	if oldcust and ZSWeaponCustomize then
+		local carried = {}
+		for slotId, optId in pairs(oldcust) do
+			if ZSWeaponCustomize.ValidateChoice(newwep, slotId, optId) then
+				carried[slotId] = optId
+			end
+		end
+		if next(carried) ~= nil then
+			newwep.ZSCustomizeState = carried
+			newwep:SetNWString("ZS_CustState", ZSWeaponCustomize.Serialize(carried))
+			ZSWeaponCustomize.ApplyToWeapon(newwep, carried)
+		end
+	end
 
 	-- AmmoIfHas 类武器的弹药计数迁移（旧枪 -1 / 新枪 +1）
 	if oldtbl and oldtbl.AmmoIfHas then

@@ -8,6 +8,10 @@ function SWEP:Think()
 	local owner = self:GetOwner()
 	if not IsValid(owner) then return end
 
+	if self.SyncCustomizeState then
+		self:SyncCustomizeState()
+	end
+
 	-- [网络同步] 客户端检测 DT 布尔翻转并补记时间戳；首次同步仅建立基线，不视为翻转
 	local iron = self:GetIronsights()
 	if iron ~= self.m_bLastIronNet then

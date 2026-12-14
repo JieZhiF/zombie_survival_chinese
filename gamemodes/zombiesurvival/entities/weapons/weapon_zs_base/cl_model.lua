@@ -108,6 +108,10 @@ if CLIENT then
 	SWEP.vRenderOrder = nil
 	function SWEP:Anim_ViewModelDrawn()
 
+		if self.SyncCustomizeState then
+			self:SyncCustomizeState()
+		end
+
 		local vm = self:GetOwner():GetViewModel()
 		if not IsValid(vm) then return end
 
@@ -237,6 +241,10 @@ if CLIENT then
 
 	-- 绘制 SCK 世界模型挂件（WElements）；供 Anim_DrawWorldModel 与 TPIK 镜像路径共用
 	function SWEP:Anim_DrawWElements()
+
+		if self.SyncCustomizeState then
+			self:SyncCustomizeState()
+		end
 
 		if (not self.WElements) then return end
 

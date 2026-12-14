@@ -22,6 +22,10 @@ function SWEP:Deploy()
         end
     end
 
+    if self.SyncCustomizeState then
+        self:SyncCustomizeState()
+    end
+
     --self:CreateModels(self.VElements)
     return true
 end

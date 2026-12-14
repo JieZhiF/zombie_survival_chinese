@@ -6,6 +6,9 @@
 
 | 日期 | 主题 | 类别 |
 | --- | --- | --- |
+| 2026-12-15 | [武器重组机模块化配件改造架构与双端持久化契约](2026-12-15.md#weapon-customize-contract) | 重大改动 |
+| 2026-12-15 | [子视口 3D 槽位精确投影与 SCK 第三人称枪械水平对齐](2026-12-15.md#subviewport-3d-proj-and-align) | 复杂问题的解法 |
+| 2026-12-15 | [`vgui/` 自动装载早于 `cl_util`、`cl_font` 与 legacy-wired 旧控件](2026-12-15.md#vgui-load-order-before-cl-util) | AI 易错 |
 | 2026-12-14 | [积分商店 Worth 化、弹药滑动条契约与毛玻璃/关闭按钮陷阱](2026-12-14.md#pointsshop-ammo-slider-and-worth-blur) | 重大改动 |
 | 2026-12-14 | [VGUI 武器第三人称 `WElements` 预览与卡片禁 3D 契约](2026-12-14.md#welement-vgui-preview-and-card-no3d) | 复杂问题的解法 |
 | 2026-12-07 | [部署物与电视 `SetupPlayerVisibility(pl)` 按观看者/操控态隔离契约](2026-12-07.md#deployable-pvs-isolation) | 重大改动 |

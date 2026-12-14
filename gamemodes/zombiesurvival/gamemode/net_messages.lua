@@ -69,6 +69,7 @@ NET_MSG = {
 	NAILREMOVED = "zs_nailremoved",
 	-- 重铸/换职业类消息
 	REMANTLERCONTENT = "zs_remantlercontent",
+	WEAPON_CUSTOMIZE = "zs_weapon_customize", -- 武器改造配件同步（客户端 → 服务端鉴权后 NWString 广播）
 	CLASSUNLOCKSTATE = "zs_classunlockstate",
 	CHANGECLASS = "zs_changeclass",
 	CURRENTROUND = "zs_currentround",
