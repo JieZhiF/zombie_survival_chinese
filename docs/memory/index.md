@@ -6,6 +6,8 @@
 
 | 日期 | 主题 | 类别 |
 | --- | --- | --- |
+| 2026-12-14 | [积分商店 Worth 化、弹药滑动条契约与毛玻璃/关闭按钮陷阱](2026-12-14.md#pointsshop-ammo-slider-and-worth-blur) | 重大改动 |
+| 2026-12-14 | [VGUI 武器第三人称 `WElements` 预览与卡片禁 3D 契约](2026-12-14.md#welement-vgui-preview-and-card-no3d) | 复杂问题的解法 |
 | 2026-12-07 | [部署物与电视 `SetupPlayerVisibility(pl)` 按观看者/操控态隔离契约](2026-12-07.md#deployable-pvs-isolation) | 重大改动 |
 | 2026-12-07 | [多 Bot 定时器严禁用 `SteamID64()` 命名，且异步回调须预缓存 `EntIndex()`](2026-12-07.md#bot-timer-id-and-entindex-cache) | AI 易错 |
 | 2026-12-07 | [多监听者 `net.Receive` 必须转发到共享 `hook.Run`](2026-12-07.md#shared-net-receive-hook) | AI 易错 |

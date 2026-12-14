@@ -40,7 +40,9 @@ end
 concommand.Add("zs_pointsshopbuy", function(sender, command, arguments)
 	-- 验证发送者是否有效、已连接且是存活的人类玩家
 	if not (sender:IsValid() and sender:IsConnected() and sender:IsValidLivingHuman()) or #arguments == 0 then return end
-	local usescrap = arguments[2]
+	local arg2 = arguments[2]
+	local usescrap = arg2 == "scrap"
+	local requestedAmount = usescrap and arguments[3] or (tonumber(arg2) and arg2 or arguments[3])
 
 	-- 判断当前是否为"波中"阶段（前一半波次之内），用于延迟购买者技能的检查
 	local midwave = GAMEMODE:GetWave() < GAMEMODE:GetNumberOfWaves() / 2 or GAMEMODE:GetWave() == GAMEMODE:GetNumberOfWaves() / 2 and GAMEMODE:GetWaveActive() and CurTime() < GAMEMODE:GetWaveEnd() - (GAMEMODE:GetWaveEnd() - GAMEMODE:GetWaveStart()) / 2
@@ -107,8 +109,14 @@ concommand.Add("zs_pointsshopbuy", function(sender, command, arguments)
 		return
 	end
 
-	-- 计算最终价格（废料价格向上取整，点数价格考虑折扣）
-	cost = usescrap and math.ceil(GAMEMODE:PointsToScrap(cost)) or math.floor(cost * (sender.ArsenalDiscount or 1))
+	-- 计算最终价格（弹药按请求数目比例换算，其余物品沿用废料向上取整 / 点数折扣向下取整）
+	local purchaseAmount
+	local purchaseName = itemtab.Name
+	if itemtab.AmmoAmount then
+		purchaseAmount, cost, purchaseName = GAMEMODE:GetAmmoItemPurchaseInfo(itemtab, requestedAmount, sender.ArsenalDiscount, usescrap)
+	else
+		cost = usescrap and math.ceil(GAMEMODE:PointsToScrap(cost)) or math.floor(cost * (sender.ArsenalDiscount or 1))
+	end
 
 	-- 检查玩家货币是否足够
 	if points < cost then
@@ -118,7 +126,7 @@ concommand.Add("zs_pointsshopbuy", function(sender, command, arguments)
 
 	-- 根据物品类型执行购买逻辑：回调函数 / 库存物品 / 武器
 	if itemtab.Callback then
-		itemtab.Callback(sender)
+		itemtab.Callback(sender, purchaseAmount)
 	elseif itemtab.SWEP then
 		-- 非武器类物品（库存物品）
 		if string.sub(itemtab.SWEP, 1, 6) ~= "weapon" then
@@ -184,7 +192,7 @@ concommand.Add("zs_pointsshopbuy", function(sender, command, arguments)
 		sender:TakePoints(cost)
 		GAMEMODE:SendUISound(sender, 2)
 	end
-	sender:PrintTranslatedMessage(HUD_PRINTTALK, usescrap and "created_x_for_y_scrap" or "purchased_x_for_y_points", itemtab.Name, cost)
+	sender:PrintTranslatedMessage(HUD_PRINTTALK, usescrap and "created_x_for_y_scrap" or "purchased_x_for_y_points", purchaseName, cost)
 
 	-- 减少物品库存量
 	GAMEMODE:AddItemStocks(id, -1)

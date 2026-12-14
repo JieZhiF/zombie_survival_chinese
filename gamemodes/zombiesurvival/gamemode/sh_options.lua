@@ -587,21 +587,58 @@ local AMMO_TYPES = {
     { "scrap",          8,8,   14,"scrap",      "scrap",     "scrap", nil, nil, true },                              -- 废料（无数量显示，可制作）
     { "25mkit",         30, 30,  8, "Battery",    "medpower",  "medpower", "medical_desc", {5}, true },              -- 医疗药包（医疗子弹，可制作）
     { "nail",           2,  2,   1, "GaussEnergy","nail",      "nail",    "nail_desc", nil, true, true },            -- 钉子（可制作，经典模式不可用）
-
-    -- 十倍弹药包（x10，批量购买，价格更优惠）
-    { "pistolammo_x10",     200, 200,  52, "pistol",     "pistol",    "pistol" },                                   -- 手枪弹药 x10
-    { "shotgunammo_x10",    160, 160,  52, "buckshot",   "shotgun",   "shotgun" },                                   -- 霰弹枪弹药 x10
-    { "smgammo_x10",        450, 450,  52, "smg1",       "smg",       "smg" },                                       -- 冲锋枪弹药 x10
-    { "rifleammo_x10",      100,  100,  52, "357",        "rifle",     "rifle" },                                    -- 步枪弹药 x10
-    { "crossbowammo_x10",   100,  100,  52, "XBowBolt",   "bolts",     "bolts" },                                    -- 弩箭弹药 x10
-    { "assaultrifleammo_x10",450,450,  52, "ar2",        "assault",   "assault" },                                   -- 突击步枪弹药 x10
-    { "pulseammo_x10",      450, 450,  52, "pulse",      "pulse",     "pulse" },                                     -- 脉冲弹药 x10
-    { "impactmine_x10",     30,  30,   52, "impactmine", "explosive", "explosive" },                                 -- 冲击地雷 x10
-    { "chemical_x10",       200, 200,  52, "chemical",   "chemical",  "chemical" },                                  -- 化学弹药 x10
-    { "scrap_x5",       40, 40,  60, "scrap",   "scrap",  "scrap", nil, nil, true },                                 -- 废料 x5（可制作）
-    { "nail_x5",           10,  10,   6, "GaussEnergy","nail",      "nail",    "nail_desc", nil, true, true },       -- 钉子 x5（可制作，经典模式不可用）
-    { "25mkit_x10",         300, 300,  82, "Battery",    "medpower",  "medpower", "medical_desc", {5}, true },       -- 医疗药包 x10（可制作）
 }
+
+GM.AmmoPurchaseMaxMultiplier = 20
+
+-- ============================================================
+-- GM:GetAmmoItemPurchaseInfo() - 计算弹药条目的购买数量、换算价格与显示名称
+-- 保证客户端卡片/查看器与服务端扣费使用同一套向上取整规则，防止零点数漏洞
+-- @param item (table) 商店物品表
+-- @param amount (number|nil) 请求购买的子弹数目（缺省为基础包数量）
+-- @param discount (number|nil) 商店折扣倍率（如 0.9）
+-- @param usescrap (boolean|nil) 是否使用废料购买
+-- @return number|nil qty 合法化后的购买子弹数
+-- @return number|nil cost 换算后的点数或废料价格
+-- @return string|nil displayName 更新数量后的显示名称
+-- ============================================================
+---@param item table|nil
+---@param amount number|string|nil
+---@param discount number|nil
+---@param usescrap boolean|nil
+---@return number|nil
+---@return number|nil
+---@return string|nil
+function GM:GetAmmoItemPurchaseInfo(item, amount, discount, usescrap)
+    if not item or not item.AmmoAmount or item.AmmoAmount <= 0 then
+        return nil
+    end
+
+    local baseAmt = item.AmmoAmount
+    local maxAmt = item.MaxPurchaseAmount or (baseAmt * (self.AmmoPurchaseMaxMultiplier or 20))
+    local parsed = tonumber(amount)
+    if not parsed or parsed ~= parsed or parsed == math.huge or parsed == -math.huge then
+        parsed = baseAmt
+    end
+    local qty = math.Clamp(math.floor(parsed), 1, maxAmt)
+
+    local rawPrice = (item.Price or 0) * (qty / baseAmt)
+    local cost
+    if rawPrice <= 0 then
+        cost = 0
+    elseif usescrap then
+        cost = math.max(1, math.ceil(self:PointsToScrap(rawPrice)))
+    else
+        cost = math.max(1, math.ceil(rawPrice * (discount or 1)))
+    end
+
+    local displayName = item.Name
+    if item.AmmoNameKey and translate then
+        displayName = translate.Format("arsenal_ammo_entry", translate.Get("ammo_type_" .. item.AmmoNameKey), qty)
+    end
+
+    return qty, cost, displayName
+end
 
 -- ============================================================
 -- CreateAmmoGenerator() - 弹药商店生成器函数
@@ -642,11 +679,16 @@ local function CreateAmmoGenerator()
             name,               -- 显示名称
             desc,               -- 描述文本
             "ammo_"..model_suffix,  -- 显示模型路径（如 "ammo_pistol"）
-            function(pl)
-                -- 回调函数：当玩家购买弹药时，给予玩家指定类型和数量的弹药
-                pl:GiveAmmo(give_amt, ammo_type, true)
+            function(pl, amount)
+                -- 回调函数：按滑动条选定数目（缺省为基础数量）给予弹药
+                pl:GiveAmmo(amount or give_amt, ammo_type, true)
             end
         )
+
+        item.AmmoType = ammo_type
+        item.AmmoAmount = give_amt
+        item.AmmoNameKey = name_key
+        item.MaxPurchaseAmount = give_amt * (GAMEMODE.AmmoPurchaseMaxMultiplier or 20)
 
         -- 设置弹药的特殊属性标记
         if is_scrap then

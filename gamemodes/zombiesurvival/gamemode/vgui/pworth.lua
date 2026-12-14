@@ -21,7 +21,7 @@
 --
 -- [区域] 右侧详情查看器
 -- [位置] GAMEMODE:CreateItemInfoViewer() (parsenal.lua 定义)
--- [作用] 图标/属性条/描述，由 ZSWorthButton:OnCursorEntered 驱动
+-- [作用] 模型或图标/属性条/描述，由 ZSWorthButton:OnCursorEntered 驱动
 -- [常改] 查看器宽度、图标尺寸
 --
 -- [区域] 底部操作栏
@@ -40,7 +40,7 @@
 -- Worth 界面结构索引
 -- 左侧：MakepWorth() 内的 cartpanel/cartlist，显示已选择的购买物品
 -- 中间：MakepWorth() 内的 propertysheet/grid，显示分类标签和武器购买卡片
--- 右侧：由 parsenal.lua 的 CreateItemInfoViewer() 创建，显示图标、属性和描述
+-- 右侧：由 parsenal.lua 的 CreateItemInfoViewer() 创建，显示模型/图标、属性和描述
 -- 底部：Worth 数值、Checkout、Clear、Random 操作按钮
 -- 交互：ZSWorthButton:OnCursorEntered() 更新右侧详情，DoClick() 更新购物车和余额
 -- ============================================================================
@@ -470,13 +470,6 @@ function MakepWorth()
 			label:SetTextColor(kitbl[3] or color_white)
 			label:SizeToContents()
 			label:Center()
-		elseif tab.Model then
-			local mdlpanel = vgui.Create("DModelPanel", iconpanel)
-			mdlpanel:SetSize(iconpanel:GetSize())
-			mdlpanel:SetModel(tab.Model)
-			local mins, maxs = mdlpanel.Entity:GetRenderBounds()
-			mdlpanel:SetCamPos(mins:Distance(maxs) * Vector(0.75, 0.75, 0.5))
-			mdlpanel:SetLookAt((mins + maxs) / 2)
 		end
 
 		-- 价格标签
@@ -966,6 +959,7 @@ function PANEL:SetWorthID(id)
 	local screenscale = BetterScreenScale()
 
 	if not tab then
+		self.ModelFrame:Clear()
 		self.ModelFrame:SetVisible(false)
 		self.AmmoIcon:SetVisible(false)
 		self.ItemCounter:SetVisible(false)
@@ -994,18 +988,12 @@ function PANEL:SetWorthID(id)
 	end
 
 	if nottrinkets then
+		self.ModelFrame:Clear()
 		self.ModelFrame:SetVisible(true)
 		self.ModelFrame:SetPos(8 * screenscale, (self:GetTall() - self.ModelFrame:GetTall()) * 0.5)
 		local kitbl = killicon.Get(GAMEMODE.ZSInventoryItemData[tab.SWEP] and "weapon_zs_craftables" or tab.SWEP or tab.Model)
 		if kitbl then
 			GAMEMODE:AttachKillicon(kitbl, self, self.ModelFrame, tab.Category == ITEMCAT_AMMO, missing_skill)
-		elseif tab.Model then
-			local mdlpanel = vgui.Create("DModelPanel", self.ModelFrame)
-			mdlpanel:SetSize(self.ModelFrame:GetSize())
-			mdlpanel:SetModel(tab.Model)
-			local mins, maxs = mdlpanel.Entity:GetRenderBounds()
-			mdlpanel:SetCamPos(mins:Distance(maxs) * Vector(0.75, 0.75, 0.5))
-			mdlpanel:SetLookAt((mins + maxs) / 2)
 		end
 	end
 
