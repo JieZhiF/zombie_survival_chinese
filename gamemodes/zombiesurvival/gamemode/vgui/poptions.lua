@@ -355,7 +355,7 @@ function PANEL:PopulateOptionsData()
             local t = {}
             if not GAMEMODE or not GAMEMODE.Beats then return t end
             for setname in pairs(GAMEMODE.Beats) do
-            if setname ~= GAMEMODE.BeatSetHumanDefault then
+            if setname ~= GAMEMODE.BeatSetHumanDefault and setname ~= GAMEMODE.BeatSetZombieDefault then
             table.insert(t, { text = setname, value = setname })
             end
             end
@@ -380,7 +380,7 @@ function PANEL:PopulateOptionsData()
             local t = {}
             if not GAMEMODE or not GAMEMODE.Beats then return t end
             for setname in pairs(GAMEMODE.Beats) do
-            if setname ~= GAMEMODE.BeatSetZombieDefault then
+            if setname ~= GAMEMODE.BeatSetHumanDefault and setname ~= GAMEMODE.BeatSetZombieDefault then
             table.insert(t, { text = setname, value = setname })
             end
             end
