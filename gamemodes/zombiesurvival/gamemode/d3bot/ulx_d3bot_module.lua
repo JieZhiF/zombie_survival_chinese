@@ -796,3 +796,114 @@ if (ULib and ULib.bans) then
 	hook.Add("InitPostEntity", "D3bot_ULX_WrapSlots", wrapUlxSlots)
 	timer.Simple(0, wrapUlxSlots)
 end
+
+-- Register Simplified Chinese translations into ulx_zs_bundle's ulx.lang system (if present).
+local d3botUlxZhCN = {
+	["cat.D3bot"] = "D3bot 机器人",
+	["cat.Zombie Survival"] = "僵尸生存",
+	["cat.ZS ULX Commands"] = "ZS 僵尸生存指令",
+
+	["cmd_title.ulx human"] = "复活为人类 (!human)",
+	["cmd_help.ulx human"] = "若当前为僵尸，可使用此指令立即以默认装备复活为人类。",
+	["cmd_title.ulx killnests"] = "清除所有僵尸巢穴",
+	["cmd_help.ulx killnests"] = "移除地图上所有的僵尸巢穴。",
+	["cmd_title.ulx waveduration100h"] = "延长当前波次 100 小时",
+	["cmd_help.ulx waveduration100h"] = "将当前波次的结束时间延长至 100 小时后。",
+
+	["cmd_title.botmod"] = "调整僵尸机器人数量",
+	["cmd_help.botmod"] = "修改僵尸机器人数量公式的附加修正值。",
+	["cmd_title.spawnprop"] = "生成物理道具",
+	["cmd_help.spawnprop"] = "在准星指向位置生成指定的物理道具（支持模型路径或简称）。",
+	["cmd_title.getmodel"] = "获取目标实体模型",
+	["cmd_help.getmodel"] = "查看准星所指实体的编号、类名或模型路径。",
+	["cmd_title.remove"] = "准备移除目标实体",
+	["cmd_help.remove"] = "选中准星所指的可移除实体，需配合 ConfirmRemove 确认删除。",
+	["cmd_title.confirmremove"] = "确认移除实体",
+	["cmd_help.confirmremove"] = "确认删除上一步通过 Remove 选中的实体。",
+	["cmd_title.proplist"] = "列出可用道具简称",
+	["cmd_help.proplist"] = "列出 SpawnProp 支持的所有道具简称及其对应模型路径。",
+	["cmd_title.isextraprop"] = "检查是否为额外道具",
+	["cmd_help.isextraprop"] = "检查准星所指实体是否已标记为额外道具。",
+	["cmd_title.extraprop"] = "标记为额外道具",
+	["cmd_help.extraprop"] = "将准星所指实体标记为额外道具。",
+	["cmd_title.unextraprop"] = "取消额外道具标记",
+	["cmd_help.unextraprop"] = "取消准星所指实体的额外道具标记。",
+	["cmd_title.saveextraprops"] = "保存额外道具",
+	["cmd_help.saveextraprops"] = "将当前地图的额外道具配置保存到磁盘。",
+	["cmd_title.reloadextraprops"] = "重载额外道具",
+	["cmd_help.reloadextraprops"] = "从磁盘重新加载当前地图的额外道具配置。",
+	["cmd_title.forceclass"] = "强制僵尸机器人兵种",
+	["cmd_help.forceclass"] = "强制将所有僵尸机器人切换为指定的僵尸兵种。",
+
+	["cmd_title.d3bot viewmesh"] = "查看导航网格",
+	["cmd_help.d3bot viewmesh"] = "为目标玩家开启导航网格只读预览视图。",
+	["cmd_title.d3bot editmesh"] = "编辑导航网格",
+	["cmd_help.d3bot editmesh"] = "为目标玩家开启导航网格编辑视图。",
+	["cmd_title.d3bot viewmeshspec"] = "旁观查看导航网格",
+	["cmd_help.d3bot viewmeshspec"] = "为目标玩家开启旁观模式下的导航网格只读预览。",
+	["cmd_title.d3bot editmeshspec"] = "旁观编辑导航网格",
+	["cmd_help.d3bot editmeshspec"] = "为目标玩家开启旁观模式下的导航网格编辑视图。",
+	["cmd_title.d3bot hidemesh"] = "隐藏导航网格",
+	["cmd_help.d3bot hidemesh"] = "关闭目标玩家的导航网格显示。",
+	["cmd_title.d3bot savemesh"] = "保存导航网格草稿",
+	["cmd_help.d3bot savemesh"] = "将当前导航网格草稿保存到磁盘（含自动备份）。",
+	["cmd_title.d3bot publishmesh"] = "发布导航网格",
+	["cmd_help.d3bot publishmesh"] = "将导航网格草稿发布到在线机器人并刷新流场。",
+	["cmd_title.d3bot undomesh"] = "撤销网格编辑",
+	["cmd_help.d3bot undomesh"] = "撤销上一步导航网格草稿编辑操作。",
+	["cmd_title.d3bot redomesh"] = "重做网格编辑",
+	["cmd_help.d3bot redomesh"] = "重做上一步被撤销的导航网格草稿编辑操作。",
+	["cmd_title.d3bot reloadmesh"] = "重载导航网格",
+	["cmd_help.d3bot reloadmesh"] = "从磁盘重新加载当前地图的导航网格并刷新视图。",
+	["cmd_title.d3bot validatemesh"] = "校验导航网格",
+	["cmd_help.d3bot validatemesh"] = "校验当前导航网格草稿的连通性与参数错误并输出报告。",
+	["cmd_title.d3bot generatemesh"] = "自动生成导航网格",
+	["cmd_help.d3bot generatemesh"] = "从当前所处位置自动生成并转换地图导航网格。",
+	["cmd_title.d3bot refreshmeshview"] = "刷新网格视图",
+	["cmd_help.d3bot refreshmeshview"] = "向所有订阅玩家刷新导航网格显示。",
+	["cmd_title.d3bot setparam"] = "设置网格节点参数",
+	["cmd_help.d3bot setparam"] = "设置指定 ID 的导航网格节点或连线的参数值。",
+	["cmd_title.d3bot setmapparam"] = "设置地图导航参数",
+	["cmd_help.d3bot setmapparam"] = "设置当前地图的全局导航参数（如 BotMod 等）并保存。",
+	["cmd_title.d3bot viewpath"] = "查看节点间路径",
+	["cmd_help.d3bot viewpath"] = "为目标玩家可视化显示两个导航节点 ID 之间的最佳路径。",
+	["cmd_title.d3bot debugpath"] = "调试实体路径",
+	["cmd_help.d3bot debugpath"] = "调试显示目标玩家到准星所指（或指定编号）实体的导航路径。",
+	["cmd_title.d3bot resetpath"] = "清除路径显示",
+	["cmd_help.d3bot resetpath"] = "隐藏目标玩家身上的导航路径调试显示。",
+	["cmd_title.d3bot kickbot"] = "踢出指定机器人",
+	["cmd_help.d3bot kickbot"] = "按名称模糊匹配并踢出指定的机器人。",
+	["cmd_title.d3bot kickzombies"] = "踢出所有僵尸机器人",
+	["cmd_help.d3bot kickzombies"] = "踢出服务器中所有僵尸阵营的机器人。",
+	["cmd_title.d3bot kickallbots"] = "踢出所有机器人",
+	["cmd_help.d3bot kickallbots"] = "踢出服务器中所有阵营的机器人。",
+	["cmd_title.d3bot protectbot"] = "保护机器人",
+	["cmd_help.d3bot protectbot"] = "按名称匹配机器人，防止其被系统自动踢出。",
+	["cmd_title.d3bot unprotectbot"] = "取消保护机器人",
+	["cmd_help.d3bot unprotectbot"] = "按名称取消对机器人的防自动踢出保护。",
+	["cmd_title.d3bot listprotected"] = "列出受保护机器人",
+	["cmd_help.d3bot listprotected"] = "列出当前所有受防自动踢出保护的机器人。",
+	["cmd_title.d3bot control"] = "接管控制玩家/机器人",
+	["cmd_help.d3bot control"] = "初始化或重置 D3bot 对目标玩家或机器人的 AI 控制。",
+	["cmd_title.d3bot uncontrol"] = "解除 AI 控制",
+	["cmd_help.d3bot uncontrol"] = "解除 D3bot 对目标玩家或机器人的 AI 控制。",
+}
+
+local function registerD3botULXTranslations()
+	if not ulx or not ulx.lang or not ulx.lang.Translations then return false end
+	local zhCN = ulx.lang.Translations["zh-CN"]
+	if not zhCN then
+		zhCN = {}
+		ulx.lang.Translations["zh-CN"] = zhCN
+	end
+	for k, v in pairs(d3botUlxZhCN) do
+		if zhCN[k] == nil then
+			zhCN[k] = v
+		end
+	end
+	return true
+end
+
+if not registerD3botULXTranslations() then
+	hook.Add("InitPostEntity", "D3bot_ULX_RegisterZhCN", registerD3botULXTranslations)
+end

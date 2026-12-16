@@ -301,8 +301,8 @@ hook.Add("Think", "WeaponHUDOptimization", function()
 
         local ent = think_entities[think_index]
         if IsValid(ent) then
-            -- 如果实体是首次被处理，调用其数据更新函数
-            if not ent.IsInvItemHUD then
+            -- 如果实体是首次被处理，调用其数据更新函数（防止客户端实体刚同步/销毁时方法尚未就绪）
+            if not ent.IsInvItemHUD and isfunction(ent.UpdateItemData) then
                 ent:UpdateItemData()
             end
 
