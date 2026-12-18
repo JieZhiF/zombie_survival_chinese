@@ -620,7 +620,9 @@ function DIR.RequestAmbushSpot(bot)
 		if nav and nav.GetNearestNode then
 			local startNode = nav.GetNearestNode(botPos)
 			if startNode then
-				local visited = { [startNode] = true }
+				local keyFn = nav.GetNodeKey or function(x) return x end
+				local wave = (GAMEMODE and GAMEMODE.GetWave and GAMEMODE:GetWave()) or 0
+				local visited = { [keyFn(startNode)] = true }
 				local queue = { startNode }
 				local qHead = 1
 				while qHead <= #queue and #candidates < 24 do
@@ -631,12 +633,41 @@ function DIR.RequestAmbushSpot(bot)
 						for i = 1, #neighbors do
 							local entry = neighbors[i]
 							local n = entry and entry.node or entry
-							if n and not visited[n] then
-								visited[n] = true
-								local nPos = nav.GetNodePos(n)
-								if nPos and nPos:DistToSqr(botPos) <= 750 * 750 then
-									candidates[#candidates + 1] = nPos
-									queue[#queue + 1] = n
+							local link = entry and entry.link
+							local nKey = n and keyFn(n)
+							if n and nKey ~= nil and not visited[nKey] then
+								local passable = true
+								if nav.IsEdgeBlacklisted and nav.IsEdgeBlacklisted(cur, n) then
+									passable = false
+								elseif nav.IsNodeBlocked and nav.IsNodeBlocked(n, wave) then
+									passable = false
+								end
+								if passable then
+									local nParams = nav.GetNodeParams and nav.GetNodeParams(n)
+									if nParams and nParams.Climbing == "Needed" then
+										passable = false
+									end
+									local lParams = link and nav.GetLinkParams and nav.GetLinkParams(link)
+									if lParams then
+										if lParams.Climbing == "Needed" or lParams.Pouncing == "Needed" or lParams.CrabPouncing == "Needed" then
+											passable = false
+										elseif istable(link) and link.Nodes then
+											if (lParams.Direction == "Forward" and link.Nodes[1] ~= cur)
+												or (lParams.Direction == "Backward" and link.Nodes[2] ~= cur) then
+												passable = false
+											end
+										elseif lParams.Direction == "Backward" then
+											passable = false
+										end
+									end
+								end
+								if passable then
+									visited[nKey] = true
+									local nPos = nav.GetNodePos(n)
+									if nPos and nPos:DistToSqr(botPos) <= 750 * 750 then
+										candidates[#candidates + 1] = nPos
+										queue[#queue + 1] = n
+									end
 								end
 							end
 						end

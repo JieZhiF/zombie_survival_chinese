@@ -227,23 +227,35 @@ function HANDLER.ThinkFunction(bot)
 		return (meta and meta.ZombieDeathCost) or 0
 	end
 
+	if not mem.nextUpdateOffshoot or mem.nextUpdateOffshoot <= now then
+		mem.nextUpdateOffshoot = now + 0.5 + math.random() * 0.3
+		if bot.D3bot_UpdateAngsOffshoot then
+			bot:D3bot_UpdateAngsOffshoot(HANDLER.AngOffshoot)
+		end
+	end
+
 	local hasLegalTarget = HANDLER.CanBeTgt(bot, mem.TgtOrNil) or mem.PosTgtOrNil or mem.NodeTgtOrNil
 	if not hasLegalTarget then
 		if not mem.NextNoTargetRetry or mem.NextNoTargetRetry < now then
 			mem.NextNoTargetRetry = now + 2
 			HANDLER.RerollTarget(bot)
 			if HANDLER.CanBeTgt(bot, mem.TgtOrNil) then
-				bot:D3bot_UpdatePath(pathCostFunction, nil)
+				bot:D3bot_UpdatePath(pathCostFunction, nil, true)
 			end
 		end
-	elseif bot:D3bot_ShouldRecomputePath() then
-		bot:D3bot_UpdatePath(pathCostFunction, nil)
-		if not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
+	elseif bot:D3bot_ShouldRecomputePath() and (not mem.NextPathFailRetry or mem.NextPathFailRetry <= now) then
+		local pathResult = bot:D3bot_UpdatePath(pathCostFunction, nil, true)
+		if pathResult == "deferred" then
+			-- Per-tick A* budget reached; keep current path and retry on a subsequent Think
+		elseif not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
 			mem.ForceRecomputePath = true
+			mem.NextPathFailRetry = now + 1.0
 			if not mem.NextNoTargetRetry or mem.NextNoTargetRetry < now then
 				mem.NextNoTargetRetry = now + 2
 				HANDLER.RerollTarget(bot)
 			end
+		else
+			mem.NextPathFailRetry = nil
 		end
 	end
 end

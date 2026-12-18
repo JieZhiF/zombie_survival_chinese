@@ -233,9 +233,14 @@ check(UF.EvaluateStuckRecovery({
 }) == "none", "T3.3 关闭 StuckSuicideEnabled 时普通僵尸不自杀")
 
 check(UF.EvaluateStuckRecovery({
+	now = 116, stuckSince = 100, lastDamage = 114, isBoss = false, isBaby = false,
+	suicideEnabled = true, suicideSec = 15, attackingBarricade = true, stuckStage = 1,
+}) == "none", "T3.4 正在持续有效拆防线（4s 内有伤害）时不误触发卡死自杀")
+
+check(UF.EvaluateStuckRecovery({
 	now = 116, stuckSince = 100, lastDamage = 0, isBoss = false, isBaby = false,
 	suicideEnabled = true, suicideSec = 15, attackingBarricade = true, stuckStage = 1,
-}) == "none", "T3.4 正在持续拆防线时不误触发卡死自杀")
+}) == "suicide", "T3.4b 锁定不可达路障持续 >=15s 零伤害时正常触发卡死自杀脱困")
 
 check(UF.EvaluateStuckRecovery({
 	now = 132, stuckSince = 100, lastDamage = 0, isBoss = true, isBaby = false,
@@ -298,6 +303,26 @@ check(distFromHigh < math.huge and distFromHigh > 200, "T4.1 SourceNav FlowField
 D3bot.FlowField.RebuildNow({ highArea }, {})
 local distFromLow = D3bot.FlowField.GetDistToHuman(lowArea)
 check(distFromLow == math.huge, "T4.2 单向高台低处无法逆向上跳，距离为 math.huge")
+
+-- T4.2b: 真实 CNavLink Lua table 下 SourceNav FlowField 保留真实欧氏距离与 Params.Cost（防 istable(link) 边权坍缩为 1）
+do
+	local cLinkArea1 = makeValveArea(31, Vector(0, 0, 0))
+	local cLinkArea2 = makeValveArea(32, Vector(300, 0, 0))
+	cLinkArea2._meta.Params.Cost = 250
+	local fakeCNavLink = {
+		area_1 = cLinkArea1,
+		area_2 = cLinkArea2,
+		metaData = { Params = { Cost = 150 } },
+		GetMetaData = function(self) return self.metaData end,
+	}
+	cLinkArea1.SharesLink = function(_, other) return other == cLinkArea2 and fakeCNavLink or nil end
+	cLinkArea2.SharesLink = function(_, other) return other == cLinkArea1 and fakeCNavLink or nil end
+	cLinkArea1._adj[1] = cLinkArea2
+	cLinkArea2._inc[1] = cLinkArea1
+	D3bot.FlowField.RebuildNow({ cLinkArea2 }, {})
+	local distCNavLink = D3bot.FlowField.GetDistToHuman(cLinkArea1)
+	check(math.abs(distCNavLink - 700) < 1e-3, "T4.2b SourceNav CNavLink 表下流场精确累加欧氏距离(300)+AreaCost(250)+LinkCost(150)=700")
+end
 
 -- SourceNav A* 数值 Cost 与 MaxHeight 校验 & 阻塞缓存
 local sStart = makeValveArea(10, Vector(0, 0, 0))

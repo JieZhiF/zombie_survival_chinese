@@ -419,10 +419,19 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
+	if not mem.nextUpdateOffshoot or mem.nextUpdateOffshoot <= now then
+		mem.nextUpdateOffshoot = now + 0.5 + math.random() * 0.3
+		if bot.D3bot_UpdateAngsOffshoot then
+			bot:D3bot_UpdateAngsOffshoot(HANDLER.angOffshoot)
+		end
+	end
+
 	-- 2. Path recomputation using unified D3bot.NavGraph & D3bot.GetNodeMetadata
 	if bot:D3bot_ShouldRecomputePath() and (not mem.NextPathFailRetry or mem.NextPathFailRetry <= now) then
-		bot:D3bot_UpdatePath(survivorPathCostFunction, nil)
-		if not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
+		local pathResult = bot:D3bot_UpdatePath(survivorPathCostFunction, nil, true)
+		if pathResult == "deferred" then
+			-- Per-tick A* budget reached; retry next Think
+		elseif not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
 			mem.ForceRecomputePath = true
 			mem.NextPathFailRetry = now + 1.0
 		else

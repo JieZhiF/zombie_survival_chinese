@@ -522,17 +522,17 @@ return function(lib)
 		return cursoredItemOrNil
 	end
 
-	local WALL_TRACE_Z_OFFSET = 20
+	local WALL_TRACE_Z_OFFSET = 28
 	local WALL_TRACE_Z_HIGH = 34
 	local WALL_CHECK_MAX_DIST_SQR = 4096 * 4096
 	local WALL_FALLBACK_RADIUS_MIN = 768
 	local WALL_CANDIDATE_MAX_CHECKS = 256
 
-	---Returns (blocked: boolean, startSolid: boolean) using dual-height (waist + crouch-top) brush-only traces.
+	---Returns (blocked: boolean, startSolid: boolean) using dual-height (step-safe 28u + crouch-ceiling 34u) brush-only traces.
 	local function checkBrushWallBetween(ax, ay, az, bx, by, bz)
 		if not (util and util.TraceLine and Vector) then return false, false end
 		local dx, dy, dz = bx - ax, by - ay, bz - az
-		if (dx * dx + dy * dy) <= 16 and mathAbs(dz) <= 24 then
+		if (dx * dx + dy * dy) <= 14 * 14 and mathAbs(dz) <= 36 then
 			return false, false
 		end
 		local mask = MASK_SOLID_BRUSHONLY or 16395

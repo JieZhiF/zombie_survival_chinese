@@ -70,7 +70,7 @@ ZS_TEST.register("debugmenu/registry: 每条选项字段合法", function()
 		end
 
 		local kind = opt.kind
-		if kind ~= "bool" and kind ~= "int" and kind ~= "string" and kind ~= "action" then
+		if kind ~= "bool" and kind ~= "int" and kind ~= "float" and kind ~= "string" and kind ~= "action" then
 			problems[#problems + 1] = tag .. " kind=" .. tostring(kind)
 		end
 
@@ -107,9 +107,9 @@ ZS_TEST.register("debugmenu/registry: 每条选项字段合法", function()
 			problems[#problems + 1] = tag .. " 缺 desc（中英双语）"
 		end
 
-		if kind == "int" then
+		if kind == "int" or kind == "float" then
 			if type(opt.min) ~= "number" or type(opt.max) ~= "number" then
-				problems[#problems + 1] = tag .. " int 项缺 min/max"
+				problems[#problems + 1] = tag .. " " .. kind .. " 项缺 min/max"
 			elseif opt.min > opt.max then
 				problems[#problems + 1] = tag .. " min > max"
 			end
@@ -230,7 +230,7 @@ ZS_TEST.register("debugmenu/registry: 每个 int 项的 default 在 [min,max] �
 
 	local problems = {}
 	for _, opt in ipairs(R.Options) do
-		if opt.kind == "int" and type(opt.min) == "number" and type(opt.max) == "number" then
+		if (opt.kind == "int" or opt.kind == "float") and type(opt.min) == "number" and type(opt.max) == "number" then
 			local d = tonumber(opt.default)
 			if not d then
 				problems[#problems + 1] = tostring(opt.id) .. " default 非数字"

@@ -30,6 +30,7 @@ end)
 
 ZS_TEST.register("debot/config: 新增策略 ConVar 与调试菜单同步且无 DEbot v2 残留", function()
 	local cvarsExpected = {
+		"d3bot_flowfield_interval",
 		"d3bot_blacklist_ttl",
 		"d3bot_stuck_suicide",
 		"d3bot_stuck_suicide_sec",

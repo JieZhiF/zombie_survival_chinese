@@ -257,11 +257,12 @@ end
 
 function meta:D3bot_GetOffshoot(offshootFactor)
 	local mem = self.D3bot_Mem
-	if not mem then return angle_zero end
+	local off = mem and mem.AngsOffshoot
+	if not off then return angle_zero end
 	local factor = offshootFactor or 1
-	if factor == 1 then return mem.AngsOffshoot end
+	if factor == 1 then return off end
 	if factor == 0 then return angle_zero end
-	return mem.AngsOffshoot * factor
+	return Angle((off.p or off.pitch or 0) * factor, (off.y or off.yaw or 0) * factor, (off.r or off.roll or 0) * factor)
 end
 
 local function isBarricadeOrBreakableTarget(ent, wc)
@@ -684,6 +685,8 @@ function meta:D3bot_SetPath(path, noReset)
 	mem.RemainingNodes = path
 	mem.PathEndPos = self:D3bot_CurrentPathEndPos()
 	mem.PathTarget = mem.TgtOrNil
+	local now = CurTime and CurTime() or 0
+	mem.NextPeriodicRecompute = now + 2.0 + math.random() * 0.6
 end
 
 function meta:D3bot_CurrentPathEndPos()
@@ -809,6 +812,22 @@ local function getCachedNearestNode(holder, pos, nav, mapNavMesh, bypassCache)
 	return node
 end
 
+local function pointToSegmentDistSqr(p, a, b)
+	local abx, aby, abz = b.x - a.x, b.y - a.y, b.z - a.z
+	local lenSqr = abx * abx + aby * aby + abz * abz
+	if lenSqr < 1 then return p:DistToSqr(a) end
+	local t = ((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / lenSqr
+	if t < 0 then
+		t = 0
+	elseif t > 1 then
+		t = 1
+	end
+	local dx = p.x - (a.x + abx * t)
+	local dy = p.y - (a.y + aby * t)
+	local dz = p.z - (a.z + abz * t)
+	return dx * dx + dy * dy + dz * dz
+end
+
 function meta:D3bot_ShouldRecomputePath()
 	local mem = self.D3bot_Mem
 	if not mem then return false end
@@ -822,6 +841,42 @@ function meta:D3bot_ShouldRecomputePath()
 	local now = CurTime and CurTime() or 0
 	if now < (mem.NextPathRecompute or 0) then
 		return false
+	end
+
+	-- Phase-jittered periodic safety refresh (2.0-2.6s) so knocked-back / displaced bots recover without tick spikes
+	if mem.NextPeriodicRecompute and now >= mem.NextPeriodicRecompute then
+		return true
+	end
+
+	-- Self-deviation check: segment-distance lateral drift (>280u) or non-vertical ledge fall (dz > 78u)
+	local botPos = self:GetPos()
+	local nav = getNav()
+	local isFlying = D3bot.ClassTraits and D3bot.ClassTraits.HasTrait and self.GetZombieClass and D3bot.ClassTraits.HasTrait(self, "wisp_fly")
+	if botPos and mem.NextNodeOrNil and not mem.pouncing and not isFlying then
+		local onLadder = self.GetMoveType and MOVETYPE_LADDER ~= nil and self:GetMoveType() == MOVETYPE_LADDER
+		local nextPos = (nav and nav.GetNodePos and nav.GetNodePos(mem.NextNodeOrNil)) or mem.NextNodeOrNil.Pos
+		if nextPos and not onLadder then
+			local curNode = mem.NodeOrNil
+			local nextParams = (nav and nav.GetNodeParams and nav.GetNodeParams(mem.NextNodeOrNil)) or mem.NextNodeOrNil.Params
+			local link = (curNode and nav and nav.GetLink) and (nav.GetLink(mem.NextNodeOrNil, curNode) or nav.GetLink(curNode, mem.NextNodeOrNil))
+				or (curNode and curNode.LinkByLinkedNode and curNode.LinkByLinkedNode[mem.NextNodeOrNil])
+				or nil
+			local linkParams = link and ((nav and nav.GetLinkParams and nav.GetLinkParams(link)) or link.Params) or nil
+			local wep = self.GetActiveWeapon and self:GetActiveWeapon() or nil
+			local canVertical = (nextParams and nextParams.Climbing == "Needed")
+				or (linkParams and (linkParams.Climbing == "Needed" or linkParams.Pouncing == "Needed" or linkParams.CrabPouncing == "Needed"))
+				or (IsValid(wep) and (wep.GetClimbing ~= nil or wep.PounceVelocity ~= nil))
+			if not canVertical and (nextPos.z - botPos.z) > 78 then
+				return true
+			end
+			local curClosest = curNode and ((nav and nav.GetClosestPoint and nav.GetClosestPoint(curNode, botPos)) or curNode.Pos)
+			local nextClosest = (nav and nav.GetClosestPoint and nav.GetClosestPoint(mem.NextNodeOrNil, botPos)) or nextPos
+			local devSqr = (curClosest and nextClosest) and pointToSegmentDistSqr(botPos, curClosest, nextClosest)
+				or (nextClosest and botPos:DistToSqr(nextClosest) or 0)
+			if devSqr > 280 * 280 then
+				return true
+			end
+		end
 	end
 
 	local handler = D3bot.GetPlayerHandler and D3bot.GetPlayerHandler(self)
@@ -920,7 +975,7 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 		and not abilities.Crab and not abilities.Pounce and not abilities.Climb
 		and (abilities.Height or 36) <= 36 and (abilities.Width or 32) <= 32 and (abilities.Jump or 70) >= 65
 		and IsValid(mem.TgtOrNil) and mem.TgtOrNil:IsPlayer() and mem.TgtOrNil:Team() == TEAM_HUMAN then
-		path = flowField.ExtractPathToHuman(startNode, 64, tgtNode)
+		path = flowField.ExtractPathToHuman(startNode, 128, tgtNode)
 	end
 
 	if not path then
@@ -936,6 +991,7 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 
 	local now = CurTime and CurTime() or 0
 	mem.ForceRecomputePath = nil
+	mem.LastPathComputeTime = now
 	if not path then
 		mem.NodeOrNil, mem.NextNodeOrNil, mem.RemainingNodes, mem.PathEndPos = nil, nil, {}, nil
 		return false
@@ -969,12 +1025,6 @@ function meta:D3bot_UpdatePathProgress()
 			end
 			if linkParams and linkParams.Path == "Ladder" then
 				isVerticalTransition = true
-			else
-				local curPos = (nav and nav.GetNodePos and nav.GetNodePos(curNode)) or curNode.Pos
-				local nextPos = (nav and nav.GetNodePos and nav.GetNodePos(nextNode)) or nextNode.Pos
-				if curPos and nextPos and math.abs(nextPos.z - curPos.z) > 48 then
-					isVerticalTransition = true
-				end
 			end
 		end
 
@@ -988,7 +1038,7 @@ function meta:D3bot_UpdatePathProgress()
 			inside = false
 		end
 
-		-- Prevent advancing through a thin solid brush wall into a node on the other side (both D3botNav and SourceNav)
+		-- Prevent advancing through a thin solid brush wall into a node on the other side (28u/34u traces clear stairs safely)
 		if inside and D3bot.IsBrushWallBetween then
 			local closestPt = (nav and nav.GetClosestPoint and nav.GetClosestPoint(nextNode, pos))
 				or (nextNode.GetClosestPointOnArea and nextNode:GetClosestPointOnArea(pos))
@@ -1047,8 +1097,8 @@ function meta:D3bot_CheckStuck()
 	if not posList then return false, false end
 
 	local pos_1, pos_2, pos_4, pos_10 = posList[1], posList[2], posList[4], posList[10]
-	local minorStuck = (pos_1 ~= nil and pos_2 ~= nil and pos_1:DistToSqr(pos_2) < 16 * 16)
-		or (pos_1 ~= nil and pos_4 ~= nil and pos_1:DistToSqr(pos_4) < 48 * 48)
+	local minorStuck = (pos_1 ~= nil and pos_2 ~= nil and pos_1:DistToSqr(pos_2) < 8 * 8)
+		or (pos_1 ~= nil and pos_4 ~= nil and pos_1:DistToSqr(pos_4) < 32 * 32)
 	local preMajorStuck = (pos_1 ~= nil and pos_10 ~= nil and pos_1:DistToSqr(pos_10) < 300 * 300)
 	local majorStuck = false
 

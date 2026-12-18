@@ -13,10 +13,10 @@
 --     {
 --       id       = "唯一ID",
 --       realm    = "client" | "server",   -- 该 ConVar 属于哪一端
---       kind     = "bool" | "int",        -- 取值类型
+--       kind     = "bool" | "int" | "float", -- 取值类型
 --       cvar     = "控制台变量名",
 --       default  = "默认值（字符串）",
---       min/max  = 数字（仅 kind == "int" 时需要）,
+--       min/max  = 数字（仅 kind == "int" | "float" 时需要）,
 --       category = 分类ID（见 ZS_DEBUG.Categories）,
 --       name     = { zh = "中文名", en = "English name" },
 --       desc     = { zh = "中文描述", en = "English description" },
@@ -346,6 +346,10 @@ ZS_OPTION_DESCRIPTORS = {
 	["d3bot_scenario_profile_sec"] = {
 		kind = "int", label = "Option_D3botScenarioProfileSec",
 		debug = { realm = "server", kind = "int", default = "10", min = 0, max = 60 },
+	},
+	["d3bot_flowfield_interval"] = {
+		kind = "float", label = "Option_D3botFlowFieldInterval", min = 0.3, max = 5.0, decimals = 1,
+		debug = { realm = "server", kind = "float", default = "1.0", min = 0.3, max = 5.0, decimals = 1 },
 	},
 	["d3bot_blacklist_ttl"] = {
 		kind = "int", label = "Option_D3botBlacklistTTL",
@@ -815,6 +819,18 @@ ZS_DEBUG.Options = {
 	},
 
 	{
+		id = "d3bot_flowfield_interval",
+		key = "d3bot_flowfield_interval",
+		category = "system",
+		name = { zh = "DEbot 流场基础刷新周期 (s)", en = "DEbot FlowField refresh interval (s)" },
+		desc = {
+			zh = "FlowField 反向 Dijkstra 距离场的基础刷新周期（0.3–5.0s）；人类跨节点移动最快 0.5s 响应，全员原地守点自动延长至 2.5 倍周期。",
+			en = "Base FlowField refresh interval (0.3-5.0s); reacts in >=0.5s when humans change nodes and relaxes to 2.5x while stationary.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
 		id = "d3bot_blacklist_ttl",
 		key = "d3bot_blacklist_ttl",
 		category = "system",
@@ -1016,6 +1032,7 @@ for _, opt in ipairs(ZS_DEBUG.Options) do
 			opt.default = dbg.default
 			opt.min = dbg.min
 			opt.max = dbg.max
+			opt.decimals = dbg.decimals
 			opt.enum = dbg.enum
 		end
 	end
@@ -1145,6 +1162,17 @@ function ZS_DEBUG.ClampValue(opt, raw)
 		if opt.max then num = math.min(num, opt.max) end
 
 		return tostring(math.floor(num + 0.5))
+	end
+
+	if opt.kind == "float" then
+		local num = tonumber(str)
+		if not num then return nil end
+
+		if opt.min then num = math.max(num, opt.min) end
+		if opt.max then num = math.min(num, opt.max) end
+
+		local dec = math.max(0, math.floor(tonumber(opt.decimals) or 1))
+		return string.format("%." .. tostring(dec) .. "f", num)
 	end
 
 	return str

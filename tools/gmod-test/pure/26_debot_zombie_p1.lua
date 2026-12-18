@@ -390,7 +390,7 @@ do
 	-- 1) Empty trace (not tr.Hit) must NEVER penalize the edge
 	traceHullFn = function() return { Hit = false, HitWorld = false } end
 	bot1.D3bot_Mem.HindranceSince = curTime - 2
-	bot1.D3bot_Mem.SidestepCount = 2
+	bot1.D3bot_Mem.SidestepCount = 3
 	bot1.D3bot_Mem.SidestepUntil = curTime - 0.1
 	D3bot.Basics.ApplyObstacleAvoidance(bot1, bot1.D3bot_Mem, {}, true, nA, nB)
 	check(bot1:D3bot_GetEdgePenalty(nA, nB) == 0, "P1-NAV-04.1 未命中实体(not tr.Hit)绝不施加边惩罚")
@@ -398,7 +398,7 @@ do
 	-- 2) Solid world wall hit -> per-bot soft penalty (+1500), NOT global BlacklistedLinks
 	traceHullFn = function() return { Hit = true, HitWorld = true } end
 	bot1.D3bot_Mem.HindranceSince = curTime - 2
-	bot1.D3bot_Mem.SidestepCount = 2
+	bot1.D3bot_Mem.SidestepCount = 3
 	bot1.D3bot_Mem.SidestepUntil = curTime - 0.1
 	D3bot.Basics.ApplyObstacleAvoidance(bot1, bot1.D3bot_Mem, {}, true, nA, nB)
 	check(bot1:D3bot_GetEdgePenalty(nA, nB) == 1500, "P1-NAV-04.2 撞实心墙对当前 Bot 施加 +1500 个人软代价")

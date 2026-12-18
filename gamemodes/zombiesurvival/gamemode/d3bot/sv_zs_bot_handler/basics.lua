@@ -124,7 +124,23 @@ local function isBreakableObstacle(ent)
 	if ent.IsBarricadeObject then return true end
 	if ent.IsNailed and ent:IsNailed() then return true end
 	local className = ent:GetClass()
-	if className == "prop_physics" or className == "prop_physics_multiplayer" or className == "prop_creepernest" then
+	if className == "prop_physics"
+		or className == "prop_physics_multiplayer"
+		or className == "prop_creepernest" then
+		return true
+	end
+	if className == "func_breakable"
+		or className == "func_breakable_surf"
+		or className == "func_physbox"
+		or className == "func_physbox_multiplayer" then
+		if ent.GetInternalVariable then
+			local td = ent:GetInternalVariable("m_takedamage")
+			if td ~= nil and tonumber(td) == 0 then return false end
+		end
+		if ent.GetKeyValues then
+			local kv = ent:GetKeyValues()
+			if kv and kv.damagefilter == "invul" then return false end
+		end
 		return true
 	end
 	return false
@@ -406,7 +422,6 @@ function D3bot.Basics.UpdateStuckRecovery(bot, mem, actions, facesHindrance, maj
 	end
 
 	local botPos = bot:GetPos()
-	local attackingBarricade = IsValid(mem.BarricadeAttackEntity) and (mem.BarricadeLockUntil or 0) > now
 	local recentDamage = bot.D3bot_LastDamage and (now - bot.D3bot_LastDamage <= 4)
 
 	if majorStuck or (facesHindrance and not recentDamage) then
@@ -458,7 +473,6 @@ function D3bot.Basics.UpdateStuckRecovery(bot, mem, actions, facesHindrance, maj
 	stuckState.isBaby = opts.isBaby == true
 	stuckState.suicideEnabled = D3bot.StuckSuicideEnabled ~= false
 	stuckState.suicideSec = D3bot.StuckSuicideSec or 15
-	stuckState.attackingBarricade = attackingBarricade
 	stuckState.lastWarpAt = vol.LastBossWarpAt or -999
 	stuckState.stuckStage = vol.StuckStage or 0
 
@@ -611,9 +625,9 @@ function D3bot.Basics.ApplyObstacleAvoidance(bot, mem, actions, facesHindrance, 
 
 	if not mem.SidestepUntil or now >= mem.SidestepUntil then
 		mem.SidestepCount = (mem.SidestepCount or 0) + 1
-		if mem.SidestepCount > 2 then
+		if mem.SidestepCount > 3 then
 			if nodeOrNil and nextNodeOrNil and forwardTraceShouldPenalize(bot, nodeOrNil, nextNodeOrNil) then
-				-- Per-bot soft path cost penalty (+1500) instead of globally blacklisting the edge for the entire team!
+				-- Per-bot soft path cost penalty (+1500) so long detours still override a blocked shortcut
 				if bot.D3bot_AddEdgePenalty then
 					bot:D3bot_AddEdgePenalty(nodeOrNil, nextNodeOrNil, 1500)
 				end
@@ -628,12 +642,14 @@ function D3bot.Basics.ApplyObstacleAvoidance(bot, mem, actions, facesHindrance, 
 		mem.SidestepSign = (mem.SidestepCount % 2 == 1) and 1 or -1
 	end
 
+	-- Phases 1-2 slide diagonally forward past doorframes/pillars; phase 3 steps diagonally back out of 90-deg concave pockets
+	local fwd = (mem.SidestepCount == 3) and (-maxSpeed * 0.35) or (maxSpeed * 0.35)
 	local side = (mem.SidestepSign < 0 and 1 or -1) * maxSpeed
 	actions.MoveLeft = mem.SidestepSign > 0
 	actions.MoveRight = mem.SidestepSign < 0
-	actions.MoveForward = false
-	actions.MoveBackward = false
-	return true, 0, side
+	actions.MoveForward = fwd > 0
+	actions.MoveBackward = fwd < 0
+	return true, fwd, side
 end
 
 -- Backwards-compatible alias
@@ -787,7 +803,19 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 			movementVector:Normalize()
 		end
 		movementVector:Mul(speed)
-		local yawRad = mathRad(-mem.Angs.yaw)
+		-- Gentle zero-alloc offshoot jitter inside wide node areas helps slide past corners; disabled off-mesh, in crouch ducts, and on narrow beams
+		local offshootYaw = 0
+		if not opts.shouldClimb and not opts.attackBarricade and not opts.facesTgt then
+			local narrowNode = (duckParam == "Always" or duckToParam == "Always")
+				or (nodeParams and tonumber(nodeParams.MaxWidth) and tonumber(nodeParams.MaxWidth) <= 48)
+				or (nodeOrNil and nodeOrNil.GetSizeX and nodeOrNil.GetSizeY and math.min(nodeOrNil:GetSizeX(), nodeOrNil:GetSizeY()) < 56)
+			local insideCurNode = (nodeOrNil ~= nil) and (not narrowNode) and nodeContainsPos(nodeOrNil, origin, nil)
+			if insideCurNode then
+				local off = mem.AngsOffshoot
+				offshootYaw = (off and (off.yaw or off.y) or 0) * 0.35
+			end
+		end
+		local yawRad = mathRad(offshootYaw - mem.Angs.yaw)
 		local c, s = mathCos(yawRad), mathSin(yawRad)
 		local vx, vy = movementVector.x, movementVector.y
 		movementVector.x = vx * c - vy * s
@@ -921,9 +949,10 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 				end
 			end
 		else
-			-- Restrict air-ducking to active jump/vault arcs (no crouch-spamming when stepping down stairs/ramps!)
+			-- Duck across jump/vault arcs, upward motion, or step-ups to clear ledges without crouch-spamming when walking down stairs
 			local velZ = bot:GetVelocity().z
-			if mem.LastJumpAt and (now - mem.LastJumpAt) <= 0.75 and velZ > -120 then
+			local recentJump = mem.LastJumpAt and (now - mem.LastJumpAt) <= 1.1
+			if (recentJump and velZ > -260) or velZ > 40 or (verticalDelta > 12 and velZ > -220) then
 				actions.Duck = true
 			end
 		end
@@ -990,15 +1019,18 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 
 	local facingDoor = false
 	if facesHindrance then
-		-- 撞到墙/矮墙/障碍物时立刻失效视线与直行缓存，并强制沿导航点绕行 2s（防止隔矮墙/窗台循环顶墙）
-		if mem.CanSeeTargetCache then
-			mem.CanSeeTargetCache.ValidUntil = 0
-		end
-		if mem.CanWalkDirectlyCache then
-			mem.CanWalkDirectlyCache.ValidUntil = 0
-		end
-		if nextNodeOrNil then
-			mem.ForceFollowNavUntil = now + 2.0
+		-- 持续受阻 >=0.45s 才失效直行缓存并短时回退导航点，避免单帧蹭到斜坡/队友就扭头折返
+		local hinderedDur = mem.lastNoHindrance and (now - mem.lastNoHindrance) or 0
+		if hinderedDur >= 0.45 then
+			if mem.CanSeeTargetCache then
+				mem.CanSeeTargetCache.ValidUntil = 0
+			end
+			if mem.CanWalkDirectlyCache then
+				mem.CanWalkDirectlyCache.ValidUntil = 0
+			end
+			if nextNodeOrNil then
+				mem.ForceFollowNavUntil = now + 1.2
+			end
 		end
 		local moveDir = movePos - origin
 		moveDir.z = 0

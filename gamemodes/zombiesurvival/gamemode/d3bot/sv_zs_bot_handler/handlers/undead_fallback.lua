@@ -589,10 +589,11 @@ function HANDLER.EvaluateStuckRecovery(state)
 	end
 
 	-- Regular zombie: stage 1 retarget/repath, stage 2 gentle suicide & SmartSpawn.
+	-- Effective barricade attacks already reset stuck via `lastDmg <= 4s` above; do not let unreachable barricade locks suppress suicide forever.
 	if stage < 1 and elapsed >= 6 then
 		return "retarget"
 	end
-	if state.suicideEnabled ~= false and not state.attackingBarricade and elapsed >= suicideSec then
+	if state.suicideEnabled ~= false and elapsed >= suicideSec then
 		return "suicide"
 	end
 	return "none"
@@ -1073,7 +1074,15 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
-	-- 4. Pathfinding via unified D3bot.NavGraph & D3bot.GetLinkMetadata (reusable callback)
+	-- 4. Periodic offshoot refresh (activates gentle corner-sliding jitter in basics.lua)
+	if not mem.nextUpdateOffshoot or mem.nextUpdateOffshoot <= now then
+		mem.nextUpdateOffshoot = now + 0.5 + math.random() * 0.3
+		if bot.D3bot_UpdateAngsOffshoot then
+			bot:D3bot_UpdateAngsOffshoot(HANDLER.AngOffshoot)
+		end
+	end
+
+	-- 5. Pathfinding via unified D3bot.NavGraph & D3bot.GetLinkMetadata (reusable callback)
 	local pathCostFn = mem.ConsidersPathLethality and lethalPathCostFunction or nil
 
 	local hasLegalTarget = HANDLER.CanBeTgt(bot, mem.TgtOrNil) or mem.PosTgtOrNil or mem.NodeTgtOrNil

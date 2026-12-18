@@ -70,6 +70,7 @@ D3bot.DebugAI = false
 D3bot.SmartSpawnEnabled = true
 
 -- Navigation recovery & tactical target-splitting defaults
+D3bot.FlowFieldInterval = 1.0					-- Base FlowField refresh interval in seconds (0.3-5.0; seed changes trigger faster at 0.5s).
 D3bot.LinkBlacklistTTL = 25						-- Seconds before a blacklisted nav edge expires automatically.
 D3bot.StuckSuicideEnabled = true				-- Allow regular zombies to suicide & respawn after prolonged majorStuck.
 D3bot.StuckSuicideSec = 15						-- Seconds of prolonged majorStuck before fallback recovery triggers.
@@ -87,6 +88,7 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 	local cvDebugAI = CreateConVar("d3bot_debug_ai", D3bot.DebugAI and "1" or "0", FCVAR_ARCHIVE, "在服务端控制台输出 DEbot 详细 AI 诊断日志")
 	local cvZombiesMod = CreateConVar("d3bot_zombies_mod", tostring(D3bot.ZombiesCountAddition or 0), cvarFlags, "在基础僵尸数量公式上额外增减的僵尸机器人数量修正")
 	local cvSchedulerBudget = CreateConVar("d3bot_scheduler_budget_ms", "1.5", FCVAR_ARCHIVE, "D3bot.Scheduler 时间片协程每帧最大 CPU 预算（毫秒）")
+	local cvFlowFieldInterval = CreateConVar("d3bot_flowfield_interval", string.format("%.1f", D3bot.FlowFieldInterval or 1.0), cvarFlags, "FlowField 流场基础刷新周期（秒，0.3-5.0；人类跨节点移动时最快 0.5s 触发）")
 	local cvBlacklistTTL = CreateConVar("d3bot_blacklist_ttl", tostring(D3bot.LinkBlacklistTTL or 25), cvarFlags, "黑名单导航边自动解封的过期时间（秒，5-300）")
 	local cvStuckSuicide = CreateConVar("d3bot_stuck_suicide", D3bot.StuckSuicideEnabled and "1" or "0", cvarFlags, "允许普通僵尸在长时间严重卡死脱困失败后自动自杀重刷")
 	local cvStuckSuicideSec = CreateConVar("d3bot_stuck_suicide_sec", tostring(D3bot.StuckSuicideSec or 15), cvarFlags, "僵尸严重卡死触发自杀重刷或 Boss 拉回的基础超时秒数（5-120）")
@@ -104,6 +106,7 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 		end
 		D3bot.DebugAI = cvDebugAI:GetBool()
 		D3bot.ZombiesCountAddition = cvZombiesMod:GetInt()
+		D3bot.FlowFieldInterval = math.Clamp(cvFlowFieldInterval:GetFloat(), 0.3, 5.0)
 		D3bot.LinkBlacklistTTL = math.Clamp(cvBlacklistTTL:GetInt(), 5, 300)
 		D3bot.StuckSuicideEnabled = cvStuckSuicide:GetBool()
 		D3bot.StuckSuicideSec = math.Clamp(cvStuckSuicideSec:GetInt(), 5, 120)
@@ -148,6 +151,10 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 		if D3bot.Scheduler then
 			D3bot.Scheduler.MaxBudgetMs = math.Clamp(tonumber(newVal) or 1.5, 0.2, 10.0)
 		end
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_flowfield_interval", function(_, _, newVal)
+		D3bot.FlowFieldInterval = math.Clamp(tonumber(newVal) or 1.0, 0.3, 5.0)
 	end, "D3bot_ConfigSync")
 
 	cvars.AddChangeCallback("d3bot_blacklist_ttl", function(_, _, newVal)

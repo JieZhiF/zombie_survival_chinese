@@ -224,17 +224,20 @@ local function startBuildSpotSearch(bot, mem)
 		local candidates = {}
 		local visited = {}
 		if nav and nav.GetNearestNode and nav.GetNeighbors then
+			local keyFn = nav.GetNodeKey or function(x) return x end
 			local seeds = {}
 			for i = 1, math.min(3, #humans) do
 				local n = nav.GetNearestNode(humans[i]:GetPos())
-				if n and not visited[n] then
-					visited[n] = true
+				local nKey = n and keyFn(n)
+				if n and nKey ~= nil and not visited[nKey] then
+					visited[nKey] = true
 					seeds[#seeds + 1] = n
 				end
 			end
 			local botNode = nav.GetNearestNode(botPos)
-			if botNode and not visited[botNode] then
-				visited[botNode] = true
+			local botKey = botNode and keyFn(botNode)
+			if botNode and botKey ~= nil and not visited[botKey] then
+				visited[botKey] = true
 				seeds[#seeds + 1] = botNode
 			end
 
@@ -259,8 +262,9 @@ local function startBuildSpotSearch(bot, mem)
 					for i = 1, #neighbors do
 						local entry = neighbors[i]
 						local nxt = entry and entry.node or entry
-						if nxt and not visited[nxt] and #seeds < 120 then
-							visited[nxt] = true
+						local nxtKey = nxt and keyFn(nxt)
+						if nxt and nxtKey ~= nil and not visited[nxtKey] and #seeds < 120 then
+							visited[nxtKey] = true
 							seeds[#seeds + 1] = nxt
 						end
 					end
@@ -797,12 +801,19 @@ function HANDLER.ThinkFunction(bot)
 		selectPostBuildClass(bot)
 	end
 
+	if not mem.nextUpdateOffshoot or mem.nextUpdateOffshoot <= now then
+		mem.nextUpdateOffshoot = now + 0.5 + math.random() * 0.3
+		if bot.D3bot_UpdateAngsOffshoot then
+			bot:D3bot_UpdateAngsOffshoot(45)
+		end
+	end
+
 	local fallback = D3bot.Handlers.Undead_Fallback
 	if not HANDLER.CanBeTgt(bot, mem.TgtOrNil) then
 		HANDLER.RerollTarget(bot)
 	end
 	if bot:D3bot_ShouldRecomputePath() then
-		bot:D3bot_UpdatePath(nil, nil)
+		bot:D3bot_UpdatePath(nil, nil, true)
 	end
 	if fallback and not mem.TgtOrNil then
 		fallback.RerollTarget(bot)

@@ -272,7 +272,15 @@ function NavGraph.ContainsPos(node, pos, margin)
 		return node:GetContains(pos, margin)
 	end
 	if node.Contains then
-		return node:Contains(pos)
+		if not node:Contains(pos) then return false end
+		if margin ~= nil then
+			local cp = (node.GetClosestPointOnArea and node:GetClosestPointOnArea(pos))
+				or (node.GetCenter and node:GetCenter())
+			if cp and math.abs(pos.z - cp.z) > margin then
+				return false
+			end
+		end
+		return true
 	end
 	return false
 end

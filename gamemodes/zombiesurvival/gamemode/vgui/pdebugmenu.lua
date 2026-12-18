@@ -16,7 +16,7 @@
 --
 -- [区域] BuildRow
 -- [位置] 单个调试项卡片
--- [作用] 按 kind 生成控件：bool→勾选框、int→滑条、int+enum→下拉、action→执行按钮；
+-- [作用] 按 kind 生成控件：bool→勾选框、int/float→滑条、int+enum→下拉、action→执行按钮；
 --        下方固定显示描述文本、端标记、ConVar 名（点击复制）与来源文件
 -- [常改] HEADER_H / META_H / ROW_GAP 间距
 --
@@ -370,6 +370,43 @@ local function BuildRow(canvas, opt, width, y)
 				ZS_DEBUG.SetServerValue(opt, tostring(num))
 			else
 				ZS_DEBUG.SetClientValue(opt, tostring(num))
+			end
+		end
+
+		updateValue = function()
+			local v = tonumber(ZS_DEBUG.GetCurrentValue(opt) or opt.default) or 0
+			bInternal = true
+			slider:SetValue(v)
+			bInternal = false
+		end
+
+		nameX = controlX + 216 * scale
+
+	elseif opt.kind == "float" then
+		local dec = math.max(0, math.floor(tonumber(opt.decimals) or 1))
+		local fmt = "%." .. tostring(dec) .. "f"
+		local slider = vgui.Create("DNumSlider", row)
+		slider:SetPos(controlX - 14 * scale, -2 * scale)
+		slider:SetSize(220 * scale, 30 * scale)
+		slider:SetText("")
+		slider:SetMin(opt.min or 0)
+		slider:SetMax(opt.max or 5)
+		slider:SetDecimals(dec)
+		slider:SetValue(tonumber(ZS_DEBUG.GetCurrentValue(opt) or opt.default) or 0)
+
+		local bInternal = false
+		slider.OnValueChanged = function(self, val)
+			if bInternal then return end
+
+			local num = tonumber(val) or 0
+			if opt.min then num = math.max(num, opt.min) end
+			if opt.max then num = math.min(num, opt.max) end
+			local formatted = string.format(fmt, num)
+
+			if opt.realm == "server" then
+				ZS_DEBUG.SetServerValue(opt, formatted)
+			else
+				ZS_DEBUG.SetClientValue(opt, formatted)
 			end
 		end
 
