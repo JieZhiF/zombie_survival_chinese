@@ -424,6 +424,7 @@ function PANEL:PopulateOptionsData()
             { key = "violence_hblood" },
             { key = "violence_hgibs" },
             { key = "r_lod" },
+            { key = "zs_weapon_fx_mode" },
         },
         Other = {
             { key = "zs_thirdpersonknockdown" },

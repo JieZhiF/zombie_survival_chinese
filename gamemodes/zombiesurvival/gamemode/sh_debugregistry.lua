@@ -196,6 +196,12 @@ ZS_OPTION_DESCRIPTORS = {
 		kind = "checkbox", label = "Option_ShowOwnShadow" },
 	["mat_reduceparticles"] = {
 		kind = "checkbox", label = "Option_ReduceEffects" },
+	["zs_weapon_fx_mode"] = {
+		kind = "combo", label = "Option_WeaponFXMode", choices = {
+			{ text = "Option_WeaponFXMode_ARC9", value = 0 },
+			{ text = "Option_WeaponFXMode_Vanilla", value = 1 },
+			{ text = "Option_WeaponFXMode_Disabled", value = 2 },
+		} },
 	["r_WaterDrawReflection"] = {
 		kind = "checkbox", label = "Option_ShowWaterReflection" },
 	["r_WaterDrawRefraction"] = {

@@ -472,6 +472,14 @@ function SWEP:SpawnMuzzleFX()
 	-- 视模型枪口天然偏离（开镜 FOV 缩放下更明显），正是"开镜开枪火焰错位"的
 	-- 根源——ARC9 原版并无该分支。第三人称视角下视模型已隐藏，仍交由上面的
 	-- 服务器广播负责
+	-- [效果模式门禁] 0=ARC9（默认），1=原版（交由 FireAnimationEvent 放行引擎 5001~5003），2=禁用
+	local fxMode = GAMEMODE and GAMEMODE.WeaponFXMode
+	if not isnumber(fxMode) and GetConVar then
+		local cv = GetConVar("zs_weapon_fx_mode")
+		fxMode = cv and cv:GetInt() or 0
+	end
+	if fxMode == 1 or fxMode == 2 then return end
+
 	if owner:ShouldDrawLocalPlayer() then return end
 
 	local vm = owner:GetViewModel()
@@ -483,41 +491,51 @@ function SWEP:SpawnMuzzleFX()
 	ed:SetEntity(vm)
 	ed:SetScale(1)
 
-	-- [QCA 优先] 武器声明 QCAs.muzzle 时，第一人称枪口焰也改走数据锚点：
-	-- 锚点换算到视模型系（wm=false），位置/朝向由作者控制，同时决定动态光位置。
-	-- 特效端以世界坐标一次性生成（不走附件），因此模型没有 muzzle 附件也能
-	-- 精确对齐；未声明 QCA 时维持原行为：挂 QC 附件（PATTACH_POINT_FOLLOW）
-	-- 必须看 declared：GetQCA 在骨骼缺失时会回退模型根坐标，若只看返回值非空，
-	-- 每一把没声明 QCA 的枪都会误入 QCA 路径、枪口焰跑到枪根
-	local qpos, qang, qdeclared
-	if self.GetQCAForFX then
-		-- FX 版本会按 ViewModelFlip 修正 roll（镜像视模型下特效翻滚角才对）
-		qpos, qang, qdeclared = self:GetQCAForFX("muzzle", false)
-	elseif self.GetQCA then
-		qpos, qang, qdeclared = self:GetQCA("muzzle", false)
-	end
+	-- [QCA 分流] 区分「武器显式声明 QCAs.muzzle」与「仅命中 MODEL_ANCHORS」：
+	--   * 仅命中 MODEL_ANCHORS（含 CS:S 24 模型如 AUG）且视模型有可用附件时，
+	--     直接走 PATTACH_POINT_FOLLOW 挂接视模型附件——粒子在 ViewModelFOV 通道
+	--     内渲染，腰射/开镜/晃动/不同主视角 FOV 全程精准锁定枪口像素（ARC9 同款）；
+	--   * 显式声明 QCAs.muzzle 或视模型无可用附件时，走 Origin 世界坐标路径，
+	--     并对视模型坐标先做 ZSFormatViewModelAttachment(..., true) 消除 FOV 压缩。
+	local hasCustomQCA = self.HasCustomMuzzleQCA and self:HasCustomMuzzleQCA()
+	local hasVMAtt = self.m_fxMuzzleAtt and self.m_fxMuzzleAtt > 0
+		and vm:GetAttachment(self.m_fxMuzzleAtt) ~= nil
 
-	-- 方向守卫：锚点若落在眼位后方（多半是兜底值或朝向填反），同样不可信
-	if qdeclared and isvector(qpos) then
-		local eyePos = owner:GetShootPos()
-		if qpos:DistToSqr(eyePos) > MUZZLE_MAX_DIST_SQR
-			or (qpos - eyePos):Dot(owner:EyeAngles():Forward()) < 0 then
-			qdeclared = false
+	if hasCustomQCA or not hasVMAtt then
+		local qpos, qang, qdeclared
+		if self.GetQCAForFX then
+			-- FX 版本会按 ViewModelFlip 修正 roll（镜像视模型下特效翻滚角才对）
+			qpos, qang, qdeclared = self:GetQCAForFX("muzzle", false)
+		elseif self.GetQCA then
+			qpos, qang, qdeclared = self:GetQCA("muzzle", false)
 		end
-	end
 
-	if qdeclared and isvector(qpos) then
-		ed:SetOrigin(qpos)
-		ed:SetAngles(qang or owner:EyeAngles())
-		ed:SetAttachment(0) -- 明确告知特效端：位置以 Origin 为准，不走附件
-	elseif not self.m_fxMuzzleAtt or self.m_fxMuzzleAtt <= 0
-		or not vm:GetAttachment(self.m_fxMuzzleAtt) then
-		-- 模型连一个附件都没有的极端情况：退化为位置直传（曳光锚点同源；
-		-- 兜底点贴近眼位时沿视线前推——与服务器广播分支的相机规避同款，
-		-- 防止特效落进主视角近裁剪面整体不可见）
-		local pos, ang = ResolveMuzzlePos(self, owner)
-		ed:SetOrigin(pos)
-		ed:SetAngles(ang)
+		-- 方向守卫：锚点若落在眼位后方（多半是兜底值或朝向填反），同样不可信
+		if qdeclared and isvector(qpos) then
+			local eyePos = owner:GetShootPos()
+			if qpos:DistToSqr(eyePos) > MUZZLE_MAX_DIST_SQR
+				or (qpos - eyePos):Dot(owner:EyeAngles():Forward()) < 0 then
+				qdeclared = false
+			end
+		end
+
+		if qdeclared and isvector(qpos) then
+			if ZSFormatViewModelAttachment then
+				qpos = ZSFormatViewModelAttachment(qpos, true)
+			end
+			ed:SetOrigin(qpos)
+			ed:SetAngles(qang or owner:EyeAngles())
+			ed:SetAttachment(0) -- 明确告知特效端：位置以 Origin 为准，不走附件
+		elseif not hasVMAtt then
+			-- 模型连一个附件都没有的极端情况：退化为位置直传（曳光锚点同源；
+			-- 兜底点贴近眼位时沿视线前推——与服务器广播分支的相机规避同款，
+			-- 防止特效落进主视角近裁剪面整体不可见）
+			local pos, ang = ResolveMuzzlePos(self, owner)
+			ed:SetOrigin(pos)
+			ed:SetAngles(ang)
+		else
+			ed:SetAttachment(self.m_fxMuzzleAtt)
+		end
 	else
 		ed:SetAttachment(self.m_fxMuzzleAtt)
 	end

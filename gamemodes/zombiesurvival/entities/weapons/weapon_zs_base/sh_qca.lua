@@ -458,6 +458,56 @@ local function ApplyMuzzleFlip(wep, ang)
 	return ang
 end
 
+-- ==== ZSFormatViewModelAttachment - 视模型空间 ↔ 主世界相机空间 FOV 换算 ====
+-- 算法与 ARC9.FormatViewModelAttachment 一致（wiki 标准公式）：
+--   bFrom = true  ：ViewModel 空间（fovviewmodel）→ 主世界空间（fov）
+--   bFrom = false ：主世界空间（fov）→ ViewModel 空间（fovviewmodel）
+-- 缺少 render.GetViewSetup() 或 FOV 非法时安全返回原坐标，避免 NaN。
+if CLIENT then
+	function ZSFormatViewModelAttachment(vOrigin, bFrom)
+		if not isvector(vOrigin) then return vOrigin end
+		if not (render and render.GetViewSetup) then return vOrigin end
+
+		local view = render.GetViewSetup()
+		if not istable(view) or not isvector(view.origin) or not isangle(view.angles) then
+			return vOrigin
+		end
+
+		local vmFOV = tonumber(view.fovviewmodel_unscaled or view.fovviewmodel)
+		local worldFOV = tonumber(view.fov_unscaled or view.fov)
+		if not vmFOV or not worldFOV or vmFOV <= 0 or worldFOV <= 0 or vmFOV >= 179 or worldFOV >= 179 then
+			return vOrigin
+		end
+
+		local nViewX = math.tan(vmFOV * math.pi / 360)
+		local nWorldX = math.tan(worldFOV * math.pi / 360)
+		if nViewX == 0 or nWorldX == 0 then return vOrigin end
+
+		local vEyePos = Vector(view.origin.x, view.origin.y, view.origin.z)
+		local aEyesRot = view.angles
+		local vOffset = vOrigin - vEyePos
+		local vForward = aEyesRot:Forward()
+		local vRight = aEyesRot:Right()
+		local vUp = aEyesRot:Up()
+
+		local nFactor = bFrom and (nWorldX / nViewX) or (nViewX / nWorldX)
+		vRight:Mul(vRight:Dot(vOffset) * nFactor)
+		vUp:Mul(vUp:Dot(vOffset) * nFactor)
+		vForward:Mul(vForward:Dot(vOffset))
+
+		vEyePos:Add(vRight)
+		vEyePos:Add(vUp)
+		vEyePos:Add(vForward)
+		return vEyePos
+	end
+end
+
+-- ==== HasCustomMuzzleQCA - 判断是否显式声明了武器级 QCAs.muzzle ====
+-- 区分「武器自身覆写 QCA」与「仅命中 MODEL_ANCHORS 模型表」。
+function SWEP:HasCustomMuzzleQCA()
+	return istable(self.QCAs) and self.QCAs.muzzle ~= nil
+end
+
 -- ==== GetQCAForFX - 特效专用 QCA（含 flip 修正）====
 -- 与 GetQCA 相同，但把 ang 按 ViewModelFlip 修正后再返回。
 -- 枪口焰 / 曳光等**视觉**消费方用这个；纯位置判定仍可用 GetQCA。
@@ -548,6 +598,69 @@ function SWEP:GetSafeTracerOrigin()
 	end
 	if (pos - eyePos):Dot(eyeAng:Forward()) < 0 then
 		return nil, nil, "rejected(在身后):" .. tostring(src)
+	end
+
+	return pos, ang, src
+end
+
+-- ==== GetFirstPersonTracerOrigin - 本地第一人称曳光起点（主世界空间）====
+-- 优先级：显式武器级 QCAs.muzzle → 视模型附件（muzzle → muzzle_flash → 1）
+--         → 模型级 MODEL_ANCHORS → 返回 nil（由调用方回退 data:GetStart()）。
+-- 通过合理性守卫后经 ZSFormatViewModelAttachment(..., true) 换算到主世界 FOV 空间，
+-- 避免 ViewModelFOV 与 WorldFOV 差异导致曳光弹起点向准星偏移。
+function SWEP:GetFirstPersonTracerOrigin()
+	if not CLIENT then return nil end
+
+	local owner = self:GetOwner()
+	if not IsValid(owner) then return nil end
+	local vm = owner:GetViewModel()
+	if not IsValid(vm) then return nil end
+
+	local pos, ang, src
+
+	if self:HasCustomMuzzleQCA() then
+		local qpos, qang, declared = self:GetQCAForFX("muzzle", false)
+		if declared and isvector(qpos) then
+			pos, ang, src = qpos, qang, "vm:QCA:muzzle"
+		end
+	end
+
+	if not pos then
+		for _, name in ipairs(TRACER_ATT_NAMES) do
+			local apos, aang = ReadAttachment(vm, vm:LookupAttachment(name))
+			if apos then
+				pos, ang, src = apos, aang, "vm:attachment:" .. name
+				break
+			end
+		end
+	end
+	if not pos then
+		local apos, aang = ReadAttachment(vm, 1)
+		if apos then
+			pos, ang, src = apos, aang, "vm:attachment:1(无名)"
+		end
+	end
+
+	if not pos then
+		local qpos, qang, declared = self:GetQCAForFX("muzzle", false)
+		if declared and isvector(qpos) then
+			pos, ang, src = qpos, qang, "vm:MODEL_ANCHORS:muzzle"
+		end
+	end
+
+	if not isvector(pos) then return nil, nil, "vm:missing" end
+
+	local eyePos = owner:GetShootPos()
+	local eyeAng = owner:EyeAngles()
+	if pos:DistToSqr(eyePos) > MUZZLE_MAX_DIST_SQR then
+		return nil, nil, "rejected(过远):" .. tostring(src)
+	end
+	if (pos - eyePos):Dot(eyeAng:Forward()) < 0 then
+		return nil, nil, "rejected(在身后):" .. tostring(src)
+	end
+
+	if ZSFormatViewModelAttachment then
+		pos = ZSFormatViewModelAttachment(pos, true)
 	end
 
 	return pos, ang, src

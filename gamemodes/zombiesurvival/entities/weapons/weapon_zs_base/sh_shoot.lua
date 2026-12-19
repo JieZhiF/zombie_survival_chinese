@@ -140,6 +140,17 @@ function SWEP:FireAnimationEvent(pos, ang, event, name)
     if self.m_bFrameworkFire
         and self.MuzzleFlashEffect ~= false
         and event >= 5001 and event <= 5003 then
+        -- 仅客户端选择「原版(1)」时放行引擎序列火光；「ARC9(0)」与「禁用(2)」均屏蔽
+        if CLIENT then
+            local fxMode = GAMEMODE and GAMEMODE.WeaponFXMode
+            if not isnumber(fxMode) and GetConVar then
+                local cv = GetConVar("zs_weapon_fx_mode")
+                fxMode = cv and cv:GetInt() or 0
+            end
+            if fxMode == 1 then
+                return
+            end
+        end
         return true
     end
 end
@@ -169,15 +180,17 @@ function SWEP:GetCone()
 	local basecone = self.ConeMin
 	local conedelta = self.ConeMax - basecone
 
-	local orphic = not owner.Orphic and 1 or self:GetIronsights() and 0.9 or 1.1
+	local ironsights = self:GetIronsights()
+	local orphic = not owner.Orphic and 1 or ironsights and 0.9 or 1.1
+	local ironsightConeMul = ironsights and 0.8 or 1
 	local tiervalid = (self.Tier or 1) <= 3
 	local spreadmul = (owner.AimSpreadMul or 1) - ((tiervalid and owner:HasTrinket("refinedsub")) and 0.27 or 0)
 
 	if owner.TrueWooism then
-		return (basecone + conedelta * 0.5 ^ self.ConeRamp) * spreadmul * orphic
+		return (basecone + conedelta * 0.5 ^ self.ConeRamp) * spreadmul * orphic * ironsightConeMul
 	end
 
-	if not owner:OnGround() or self.ConeMax == basecone then return self.ConeMax end
+	if not owner:OnGround() or self.ConeMax == basecone then return self.ConeMax * ironsightConeMul end
 
 	local multiplier = math.min(owner:GetVelocity():Length() / self.WalkSpeed, 1) * 0.5
 
@@ -186,9 +199,9 @@ function SWEP:GetCone()
 	multiplier = multiplier + ironsightdiff
 
 	if not owner:Crouching() then multiplier = multiplier + 0.25 end
-	if not self:GetIronsights() then multiplier = multiplier + ironsightmul end
+	if not ironsights then multiplier = multiplier + ironsightmul end
 
-	return (basecone + conedelta * (self.FixedAccuracy and 0.6 or multiplier) ^ self.ConeRamp) * spreadmul * orphic
+	return (basecone + conedelta * (self.FixedAccuracy and 0.6 or multiplier) ^ self.ConeRamp) * spreadmul * orphic * ironsightConeMul
 end
 
 

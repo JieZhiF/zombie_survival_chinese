@@ -296,18 +296,31 @@ function meta:FireBulletsLua(src, dir, spread, num, damage, attacker, force_mul,
 					util.Effect("Impact", effectdata)
 				end
 
-				-- 生成曳光弹效果
+				-- 生成曳光弹效果（0=ARC9，1=原版，2=禁用）
 				if use_tracer then
-					if self:IsPlayer() and E_IsValid(self:GetActiveWeapon()) then
-						effectdata:SetFlags( 0x0003 ) --TRACER_FLAG_USEATTACHMENT + TRACER_FLAG_WHIZ
-						effectdata:SetEntity(self:GetActiveWeapon())
-						effectdata:SetAttachment(1)
-					else
-						effectdata:SetEntity(self)
-						effectdata:SetFlags( 0x0001 ) -- TRACER_FLAG_WHIZ
+					local tracer_effect = tracer or "Tracer"
+					if CLIENT then
+						local fxMode = (GAMEMODE and GAMEMODE.WeaponFXMode) or 0
+						if fxMode == 1 then
+							if tracer_effect == "zs_tracer" then
+								tracer_effect = "Tracer"
+							end
+						elseif fxMode == 2 then
+							tracer_effect = nil
+						end
 					end
-					effectdata:SetScale(5000) -- Tracer travel speed
-					util.Effect(tracer or "Tracer", effectdata)
+					if tracer_effect then
+						if self:IsPlayer() and E_IsValid(self:GetActiveWeapon()) then
+							effectdata:SetFlags( 0x0003 ) --TRACER_FLAG_USEATTACHMENT + TRACER_FLAG_WHIZ
+							effectdata:SetEntity(self:GetActiveWeapon())
+							effectdata:SetAttachment(1)
+						else
+							effectdata:SetEntity(self)
+							effectdata:SetFlags( 0x0001 ) -- TRACER_FLAG_WHIZ
+						end
+						effectdata:SetScale(5000) -- Tracer travel speed
+						util.Effect(tracer_effect, effectdata)
+					end
 				end
 			end
 		end

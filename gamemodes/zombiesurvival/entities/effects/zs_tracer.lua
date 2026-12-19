@@ -30,29 +30,85 @@ local tracer = safeMat("arc9/tracer", "vgui/white")
 local smoke = safeMat("effects/fas_smoke_beam", "vgui/white")
 local smoker, smoked = Color(155, 155, 155, 155), Color(155, 155, 155, 0)
 
+local cvWeaponFXMode
+local function GetWeaponFXMode()
+	if CLIENT and GAMEMODE and isnumber(GAMEMODE.WeaponFXMode) then
+		return GAMEMODE.WeaponFXMode
+	end
+	if not cvWeaponFXMode and GetConVar then
+		cvWeaponFXMode = GetConVar("zs_weapon_fx_mode")
+	end
+	return cvWeaponFXMode and cvWeaponFXMode:GetInt() or 0
+end
+
 function EFFECT:Init(data)
+	-- [实体池防御] 特效 CSEnt 会被引擎回收复用，必须显式重置所有实例字段
+	self.StartPos = nil
+	self.EndPos = nil
+	self.Dir = nil
+	self.LifeTime = 0
+	self.StartTime = 0
+	self.DieTime = 0
+	self.Cancelled = false
+	self.Weapon = nil
+
+	local fxMode = GetWeaponFXMode()
+	if fxMode == 1 then
+		-- 原版模式：远端/服务端广播的 zs_tracer 在本地转发为引擎默认 Tracer，
+		-- 与本地预测替换路径（obj_entity_extend.lua）保持一致，且不会重入
+		if util and util.Effect then
+			util.Effect("Tracer", data)
+		end
+		self.Cancelled = true
+		return
+	elseif fxMode == 2 then
+		self.Cancelled = true
+		return
+	end
+
 	local hit = data:GetOrigin()
 	local wep = data:GetEntity()
 
-	if not IsValid(wep) then return end
+	if not IsValid(wep) or not isvector(hit) then
+		self.Cancelled = true
+		return
+	end
 
-	-- 起点：武器实体优先走基座锚点解析（防御非 Vector 返回），非武器实体
-	-- （引擎可能传玩家）回退引擎传入的枪口点。
-	-- 优先 GetSafeTracerOrigin：它与枪口焰共用同一套合理性守卫，两边拿到
-	-- 同一个锚点；守卫判为不可信时退回 FireBulletsLua 传的 src。
-	if wep.GetSafeTracerOrigin then
+	-- 起点解析（必须用局部变量，避免原型 EFFECT.StartPos = Vector(0,0,0) 吞掉兜底）：
+	--   * 本地第一人称优先走视模型起点并做 FOV 换算（GetFirstPersonTracerOrigin）
+	--   * 其他视角走基座世界模型守卫起点（GetSafeTracerOrigin / GetTracerOrigin）
+	--   * 以上均不可信或缺失时，可靠回退 FireBulletsLua 传的 data:GetStart()
+	local start = nil
+	local owner = wep.GetOwner and wep:GetOwner()
+	local isFirstPerson = CLIENT and IsValid(owner) and owner == LocalPlayer()
+		and not (owner.ShouldDrawLocalPlayer and owner:ShouldDrawLocalPlayer())
+
+	if isFirstPerson and wep.GetFirstPersonTracerOrigin then
+		local o = wep:GetFirstPersonTracerOrigin()
+		if isvector(o) then start = o end
+	elseif wep.GetSafeTracerOrigin then
 		local o = wep:GetSafeTracerOrigin()
-		if isvector(o) then self.StartPos = o end
+		if isvector(o) then start = o end
 	elseif wep.GetTracerOrigin then
 		local o = wep:GetTracerOrigin()
-		if isvector(o) then self.StartPos = o end
+		if isvector(o) then start = o end
 	end
-	if not isvector(self.StartPos) then
-		self.StartPos = data:GetStart()
+
+	if not isvector(start) then
+		start = data:GetStart()
 	end
-	local start = self.StartPos
+	if not isvector(start) then
+		self.Cancelled = true
+		return
+	end
 
 	local diff = hit - start
+	if diff:LengthSqr() < 1e-4 then
+		self.Cancelled = true
+		return
+	end
+
+	self.StartPos = start
 	self.Dir = diff:GetNormalized()
 
 	-- 弹着点方向上做一次快速检测，命中天空盒时把终点外推，曳光穿入天空（ARC9 同款）
@@ -72,9 +128,10 @@ function EFFECT:Init(data)
 		self.Speed = wep.TracerSpeed or self.Speed
 	end
 
-	self.LifeTime = (hit - start):Length() / self.Speed
+	local dist = (hit - start):Length()
+	self.LifeTime = (self.Speed > 0) and (dist / self.Speed) or 0
 	self.StartTime = UnPredictedCurTime()
-	self.DieTime = UnPredictedCurTime() + math.max(self.LifeTime, self.LifeTime2)
+	self.DieTime = self.StartTime + math.max(self.LifeTime, self.LifeTime2)
 
 	-- 武器可直通覆写视觉参数
 	self.Color = wep.TracerColor or self.Color
@@ -98,12 +155,18 @@ end
 
 function EFFECT:Render()
 	if self.Cancelled or (IsValid(self.Weapon) and self.Weapon.TracerCancelled) then self.Cancelled = true return end
-	if not self.Dir then self.Cancelled = true return end
+	if GetWeaponFXMode() ~= 0 then self.Cancelled = true return end
+	if not self.Dir or not self.StartPos or not self.EndPos then self.Cancelled = true return end
 
-	local d = (UnPredictedCurTime() - self.StartTime) / self.LifeTime
-	local d2 = (UnPredictedCurTime() - self.StartTime) / self.LifeTime2
-	local startpos = self.StartPos + (d * 0.1 * (self.EndPos - self.StartPos))
-	local endpos = self.StartPos + (d * (self.EndPos - self.StartPos))
+	local elapsed = UnPredictedCurTime() - self.StartTime
+	local rawD = (self.LifeTime > 0) and (elapsed / self.LifeTime) or 1
+	local d = math.Clamp(rawD, 0, 1)
+	local d2 = math.Clamp((self.LifeTime2 > 0) and (elapsed / self.LifeTime2) or 1, 0, 1)
+
+	local path = self.EndPos - self.StartPos
+	local startpos = self.StartPos + (d * 0.1 * path)
+	local endpos = self.StartPos + (d * path)
+
 	-- [临时测试] 原式 log(dist²-256²) 在 256 单位内是 log(负数)=NaN，近距直接不画。
 	-- 这里改成 2*log(max(dist,256))：远距观感基本一致，近距不会变 NaN。
 	local eyeDist = math.sqrt(EyePos():DistToSqr(endpos))
@@ -112,20 +175,32 @@ function EFFECT:Render()
 	local col = self.Color
 	local col2 = LerpColor(d2, smoker, smoked)
 
-	-- 光斑头：视线与弹道夹角越小越大（模拟过曝星芒）
-	local vel = self.Dir * self.Speed - LocalPlayer():GetVelocity()
-	local dot = math.abs(EyeAngles():Forward():Dot(vel:GetNormalized()))
-	local headsize = size * dot * 2
+	-- 光斑头：仅在弹头尚未到达终点时绘制（命中后不再飞过目标或停在墙面发光）
+	if rawD < 1 then
+		local lp = LocalPlayer()
+		local lpVel = IsValid(lp) and lp:GetVelocity() or vector_origin
+		local vel = self.Dir * self.Speed - lpVel
+		local dot = math.abs(EyeAngles():Forward():Dot(vel:GetNormalized()))
+		local headsize = size * dot * 2
 
-	render.SetMaterial(head)
-	render.DrawSprite(endpos, headsize, headsize, col)
+		render.SetMaterial(head)
+		render.DrawSprite(endpos, headsize, headsize, col)
+	end
 
-	-- 高亮短尾迹 + 渐消烟带（后段随时间淡出）
-	-- ARC9/PolyArms 原式：尾部长度 = Speed/25（5000 时 ≈200 单位）
-	local tail = self.Dir * math.min(self.Speed / 25, 512, (endpos - startpos):Length() - 64)
-	render.SetMaterial(tracer)
-	render.DrawBeam(endpos, endpos - tail, size * 0.75, 1, 0, col)
+	-- 尾迹长度钳制到 [0, segLen]，防止近距 < 64 单位时出现负值反向穿出终点
+	local segLen = (endpos - startpos):Length()
+	local tailLen = math.max(0, math.min(self.Speed / 25, 512, segLen))
 
-	render.SetMaterial(smoke)
-	render.DrawBeam(endpos - tail, startpos, size * d2, 0, 1, col2)
+	if rawD < 1 and tailLen > 0 then
+		local tail = self.Dir * tailLen
+		render.SetMaterial(tracer)
+		render.DrawBeam(endpos, endpos - tail, size * 0.75, 1, 0, col)
+
+		render.SetMaterial(smoke)
+		render.DrawBeam(endpos - tail, startpos, size * d2, 0, 1, col2)
+	else
+		-- 命中后仅保留停在终点处的渐消烟带，绝不穿过目标飞到墙上
+		render.SetMaterial(smoke)
+		render.DrawBeam(endpos, startpos, size * d2, 0, 1, col2)
+	end
 end

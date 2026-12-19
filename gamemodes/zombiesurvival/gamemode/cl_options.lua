@@ -167,6 +167,9 @@ CreateClientConVar("zs_nailplacer_ghostmode", "1", true, true) -- 钉子放置�
 -- 禁用武器瞄准镜功能
 RegisterClientConVar("zs_disablescopes", "0", "DisableScopes", "禁用武器瞄准镜功能", "bool")
 
+-- 曳光弹与枪口火焰模式：0 = ARC9（默认），1 = 原版，2 = 禁用
+RegisterClientConVar("zs_weapon_fx_mode", "0", "WeaponFXMode", "曳光弹与枪口火焰模式（0=ARC9 1=原版 2=禁用）", "int", function(v) return math.Clamp(math.floor((tonumber(v) or 0) + 0.5), 0, 2) end)
+
 -- 一键解锁功能开关
 RegisterClientConVar("zs_one_click_unlock", "1", "OneClickUnlock", "一键解锁功能开关", "bool")
 

@@ -23,16 +23,36 @@ function EFFECT:Init(data)
 
 	local att = data:GetAttachment() or 0
 
+	-- [效果模式门禁] 0=ARC9（默认），1=原版，2=禁用：非 ARC9 模式一律不生成 PCF 枪口焰
+	if CLIENT then
+		local fxMode = GAMEMODE and GAMEMODE.WeaponFXMode
+		if not isnumber(fxMode) and GetConVar then
+			local cv = GetConVar("zs_weapon_fx_mode")
+			fxMode = cv and cv:GetInt() or 0
+		end
+		if fxMode == 1 or fxMode == 2 then
+			self.DieTime = 0
+			self:Remove()
+			return
+		end
+	end
+
 	-- [本地第一人称去重] 本视角的视模型特效已由武器端直接挂接（对齐最准，
 	-- 开镜全程不错位），广播份一律拦下防双焰；广播份只服务于远端观察者与
 	-- 本地第三人称视角。广播携带实体仅作归属标识，位置走 Origin 坐标
 	-- （不依赖世界模型骨骼状态）
+	local owner
+	local isFirstPersonVM = false
 	if CLIENT and IsValid(ent) then
-		local owner = ent.GetOwner and ent:GetOwner()
-		if IsValid(owner) and owner == LocalPlayer()
-			and ent ~= owner:GetViewModel()
-			and not owner:ShouldDrawLocalPlayer() then
-			self:Remove() return
+		owner = ent.GetOwner and ent:GetOwner()
+		if IsValid(owner) and owner == LocalPlayer() then
+			local vm = owner.GetViewModel and owner:GetViewModel()
+			local thirdPerson = owner:ShouldDrawLocalPlayer()
+			if ent == vm and not thirdPerson then
+				isFirstPersonVM = true
+			elseif ent ~= vm and not thirdPerson then
+				self:Remove() return
+			end
 		end
 	end
 
@@ -106,7 +126,13 @@ function EFFECT:Init(data)
 	if not lightOff then
 		local light = DynamicLight(self:EntIndex())
 		if light then
-			light.Pos = self.Pos
+			local lightPos = self.Pos
+			-- 第一人称挂接视模型附件时，pa.Pos 仍在 ViewModelFOV 空间内，
+			-- 动态光在主世界空间照明，需换算一次以免光斑偏移
+			if isFirstPersonVM and att > 0 and ZSFormatViewModelAttachment then
+				lightPos = ZSFormatViewModelAttachment(lightPos, true)
+			end
+			light.Pos = lightPos
 			if istable(cfg) then
 				light.r, light.g, light.b = cfg.r, cfg.g, cfg.b
 				light.Brightness = cfg.Brightness
