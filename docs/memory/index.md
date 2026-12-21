@@ -6,6 +6,9 @@
 
 | 日期 | 主题 | 类别 |
 | --- | --- | --- |
+| 2026-12-21 | [VitePress 文档站双受众架构与全量游戏数据自动扫描契约](2026-12-21.md#docs-dual-audience-and-gamedata-scanner) | 重大改动 |
+| 2026-12-21 | [VitePress / Vue 3 静默陷阱：Mermaid 换行折叠、scoped CSS 覆写 `.dark`、非根 `base` 前缀与 `history.state`](2026-12-21.md#vitepress-vue-mermaid-dark-base-pitfalls) | AI 易错 |
+| 2026-12-21 | [Lua 静态数据扫描的继承链、攻击来源优先级与译文对齐契约](2026-12-21.md#gamedata-scanner-inheritance-and-attack-precedence) | 复杂问题的解法 |
 | 2026-12-15 | [武器重组机模块化配件改造架构与双端持久化契约](2026-12-15.md#weapon-customize-contract) | 重大改动 |
 | 2026-12-15 | [子视口 3D 槽位精确投影与 SCK 第三人称枪械水平对齐](2026-12-15.md#subviewport-3d-proj-and-align) | 复杂问题的解法 |
 | 2026-12-15 | [`vgui/` 自动装载早于 `cl_util`、`cl_font` 与 legacy-wired 旧控件](2026-12-15.md#vgui-load-order-before-cl-util) | AI 易错 |

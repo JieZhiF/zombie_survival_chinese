@@ -24,8 +24,17 @@ function loadMermaid(): Promise<MermaidApi> {
   return mermaidPromise
 }
 
+function decodeMermaidSource(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
 /**
- * 渲染页面上的 ```mermaid 块；保存源码以支持深浅色切换时无损重绘。
+ * 渲染页面上的 ```mermaid 块；从 data-mermaid-src（encodeURIComponent 编码）解码还原完整换行源码，
+ * 支持深浅色切换时无损重绘。
  */
 async function renderMermaid(force = false) {
   if (typeof document === 'undefined') return
@@ -37,10 +46,13 @@ async function renderMermaid(force = false) {
   const toRender: Element[] = []
 
   for (const node of allNodes) {
-    let src = node.getAttribute('data-mermaid-src')
-    if (!src) {
+    const rawAttr = node.getAttribute('data-mermaid-src')
+    let src: string
+    if (rawAttr) {
+      src = decodeMermaidSource(rawAttr)
+    } else {
       src = node.textContent || ''
-      node.setAttribute('data-mermaid-src', src)
+      node.setAttribute('data-mermaid-src', encodeURIComponent(src))
     }
     const renderedTheme = node.getAttribute('data-mermaid-theme')
     const processed = node.hasAttribute('data-processed')

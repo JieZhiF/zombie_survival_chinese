@@ -1,6 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { withBase } from 'vitepress'
+import { useData, withBase } from 'vitepress'
+
+const { site } = useData()
+
+function stripBase(rawPath: string, base: string): string {
+  const path = rawPath || '/'
+  const normBase = base && base !== '/' ? (base.endsWith('/') ? base : `${base}/`) : '/'
+  if (normBase === '/') return path.startsWith('/') ? path : `/${path}`
+  const baseNoSlash = normBase.slice(0, -1)
+  if (path === baseNoSlash || path === normBase) return '/'
+  if (path.startsWith(normBase)) return `/${path.slice(normBase.length)}`
+  return path.startsWith('/') ? path : `/${path}`
+}
 
 const props = defineProps<{
   audience: 'player' | 'dev'
@@ -36,7 +48,7 @@ const DEV_TO_PLAYER: CrossLink[] = [
 ]
 
 const banner = computed(() => {
-  const cleanPath = props.path.replace(/\.html$/, '')
+  const cleanPath = stripBase(props.path || '/', site.value.base || '/').replace(/\.html$/, '')
   if (props.audience === 'player') {
     const matched = PLAYER_TO_DEV.find((item) => cleanPath.startsWith(item.match))
     return {

@@ -125,12 +125,13 @@ export default defineConfig({
   markdown: {
     image: { lazyLoading: true },
     config(md) {
-      // ```mermaid 围栏 → <div class="mermaid">，由主题里的客户端脚本渲染
+      // ```mermaid 围栏 → <div class="mermaid" data-mermaid-src="...">，规避 Vue 模板空白折叠与插值破坏
       const fence = md.renderer.rules.fence
       md.renderer.rules.fence = (tokens, idx, options, env, self) => {
         const token = tokens[idx]
         if (token.info.trim() === 'mermaid') {
-          return `<div class="mermaid">${md.utils.escapeHtml(token.content)}</div>\n`
+          const encoded = encodeURIComponent(token.content)
+          return `<div class="mermaid" data-mermaid-src="${encoded}"></div>\n`
         }
         return fence ? fence(tokens, idx, options, env, self) : ''
       }
