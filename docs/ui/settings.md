@@ -48,7 +48,7 @@ flowchart LR
 | 改范围 / 步进 / 选项 | 描述符的 `min` / `max` / `decimals` / `choices` |
 | 改文案 | 描述符 `label` 指向的 `Option_*` 键，中英各一条 |
 | 新 ConVar | `cl_options.lua` 用 `RegisterClientConVar`（保存 + 回调）；不要再手写 `CreateClientConVar` |
-| 名片子页 | `poptions.lua` 的 `OptionsData.NameCard`（组合框是 `adapter`，见[名片系统](/features/namecards)） |
+| 名片子页 | `poptions.lua` 的 `OptionsData.NameCard`（组合框是 `adapter`，见[名片系统](/ui/namecards)） |
 | 字体 | `ZSFont`（`cl_font.lua`）与 `OpenRealtimeFontEditor()` |
 
 ## 坑

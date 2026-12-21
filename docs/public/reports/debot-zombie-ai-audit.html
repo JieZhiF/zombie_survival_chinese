@@ -1,0 +1,1803 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DEbot (d3bot) 僵尸阵营 AI 智商深度审查报告 — zombie_survival_change</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --bg-elev: #111827;
+    --bg-card: #161f30;
+    --bg-code: #0d1320;
+    --border: #25324a;
+    --border-strong: #344769;
+    --text: #e5edf8;
+    --text-muted: #93a4be;
+    --text-dim: #64748b;
+    --p0: #ef4444;
+    --p0-bg: rgba(239, 68, 68, 0.13);
+    --p1: #f59e0b;
+    --p1-bg: rgba(245, 158, 11, 0.13);
+    --p2: #38bdf8;
+    --p2-bg: rgba(56, 189, 248, 0.13);
+    --ok: #10b981;
+    --ok-bg: rgba(16, 185, 129, 0.13);
+    --accent: #6366f1;
+    --accent-soft: rgba(99, 102, 241, 0.15);
+    --purple: #a855f7;
+    --radius: 12px;
+    --font-sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+
+  /* Layout */
+  .layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: var(--bg-elev);
+    border-right: 1px solid var(--border);
+    padding: 22px 16px;
+  }
+  .brand {
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 0.3px;
+    margin-bottom: 4px;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    margin-bottom: 18px;
+    word-break: break-all;
+  }
+  .nav-group {
+    margin-bottom: 16px;
+  }
+  .nav-group-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--text-dim);
+    margin: 0 0 8px 8px;
+  }
+  .nav-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 13px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .nav-link:hover {
+    background: var(--bg-card);
+    color: #fff;
+  }
+  .nav-badge {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    padding: 1px 6px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.06);
+    color: var(--text-muted);
+  }
+
+  .main {
+    padding: 28px 36px 80px;
+    max-width: 1320px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  /* Hero */
+  .hero {
+    background: linear-gradient(135deg, #131c2e 0%, #171f38 55%, #1d1831 100%);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    padding: 26px 28px;
+    margin-bottom: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::after {
+    content: "";
+    position: absolute;
+    right: -60px;
+    top: -60px;
+    width: 240px;
+    height: 240px;
+    background: radial-gradient(circle, rgba(239,68,68,0.18), transparent 70%);
+    pointer-events: none;
+  }
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-family: var(--font-mono);
+    color: #fca5a5;
+    background: rgba(239,68,68,0.12);
+    border: 1px solid rgba(239,68,68,0.28);
+    padding: 3px 10px;
+    border-radius: 99px;
+    margin-bottom: 12px;
+  }
+  .hero h1 {
+    margin: 0 0 8px;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.2px;
+    color: #fff;
+  }
+  .hero p {
+    margin: 0;
+    color: var(--text-muted);
+    max-width: 900px;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 16px;
+    font-size: 12px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+  }
+  .meta-row span {
+    background: rgba(0,0,0,0.28);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 26px;
+  }
+  .kpi {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .kpi-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .kpi-val {
+    font-size: 26px;
+    font-weight: 800;
+    font-family: var(--font-mono);
+    line-height: 1.15;
+  }
+  .kpi-sub {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 4px;
+  }
+  .kpi.p0 .kpi-val { color: var(--p0); }
+  .kpi.p1 .kpi-val { color: var(--p1); }
+  .kpi.p2 .kpi-val { color: var(--p2); }
+  .kpi.ok .kpi-val { color: var(--ok); }
+  .kpi.purple .kpi-val { color: var(--purple); }
+
+  /* Sections */
+  section {
+    margin-bottom: 36px;
+    scroll-margin-top: 20px;
+  }
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+  .sec-head h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: #fff;
+  }
+  .sec-head .sec-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* Executive Summary Verdict Box */
+  .verdict-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .verdict-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .verdict-card h3 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .verdict-card ul {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--text-muted);
+  }
+  .verdict-card li { margin-bottom: 5px; }
+  .verdict-card strong { color: var(--text); }
+
+  /* Diagram Box */
+  .diagram-box {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    margin-bottom: 18px;
+    overflow-x: auto;
+  }
+  .diagram-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 12px;
+  }
+
+  /* Controls */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 16px;
+  }
+  .btn-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .filter-btn {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 5px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    transition: all 0.15s;
+  }
+  .filter-btn:hover { border-color: var(--border-strong); color: #fff; }
+  .filter-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .search-input {
+    margin-left: auto;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    min-width: 240px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+
+  /* Issue Cards */
+  .issue-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .issue-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--border-strong);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    transition: border-color 0.15s;
+  }
+  .issue-card[data-sev="P0"] { border-left-color: var(--p0); }
+  .issue-card[data-sev="P1"] { border-left-color: var(--p1); }
+  .issue-card[data-sev="P2"] { border-left-color: var(--p2); }
+  .issue-card.hidden { display: none; }
+
+  .issue-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+  .pill.p0 { background: var(--p0-bg); color: #fca5a5; border: 1px solid rgba(239,68,68,0.35); }
+  .pill.p1 { background: var(--p1-bg); color: #fcd34d; border: 1px solid rgba(245,158,11,0.35); }
+  .pill.p2 { background: var(--p2-bg); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.35); }
+  .pill.ok { background: var(--ok-bg); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.35); }
+  .pill.cat { background: var(--accent-soft); color: #c7d2fe; border: 1px solid rgba(99,102,241,0.35); }
+  .pill.id { background: rgba(255,255,255,0.06); color: var(--text-muted); }
+
+  .issue-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+    margin: 0;
+  }
+  .issue-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .issue-block {
+    background: rgba(11, 15, 23, 0.55);
+    border: 1px solid rgba(37, 50, 74, 0.7);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .issue-block-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-bottom: 4px;
+  }
+  .issue-block p, .issue-block ul {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .issue-block ul { padding-left: 16px; }
+  .issue-block li { margin-bottom: 3px; }
+  .issue-fix {
+    margin-top: 10px;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: #d1fae5;
+  }
+  .issue-fix strong { color: #6ee7b7; }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: var(--bg-code);
+    border: 1px solid rgba(52, 71, 105, 0.65);
+    color: #93c5fd;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  pre {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    color: #cbd5e1;
+  }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-card);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  th, td {
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: var(--bg-elev);
+    color: var(--text-muted);
+    font-weight: 700;
+    position: sticky;
+    top: 0;
+    white-space: nowrap;
+  }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  tr.hidden { display: none; }
+
+  .status-bad { color: #fca5a5; font-weight: 700; }
+  .status-warn { color: #fcd34d; font-weight: 700; }
+  .status-mid { color: #7dd3fc; font-weight: 600; }
+  .status-ok { color: #6ee7b7; font-weight: 600; }
+  .status-dim { color: var(--text-dim); }
+
+  /* Scenario Cards */
+  .scenario-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .scenario-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .scenario-card h3 {
+    margin: 0 0 8px;
+    font-size: 14.5px;
+    color: #fff;
+  }
+  .scenario-step {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    margin: 6px 0;
+  }
+  .scenario-step strong { color: var(--text); }
+
+  /* Roadmap */
+  .roadmap-phase {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin-bottom: 12px;
+  }
+  .roadmap-phase h3 {
+    margin: 0 0 10px;
+    font-size: 15px;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .roadmap-phase ol {
+    margin: 0;
+    padding-left: 20px;
+    color: var(--text-muted);
+  }
+  .roadmap-phase li { margin-bottom: 6px; }
+  .roadmap-phase li strong { color: var(--text); }
+
+  .count-note {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    margin-left: 8px;
+  }
+
+  @media (max-width: 1080px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .verdict-grid, .issue-grid, .scenario-grid { grid-template-columns: 1fr; }
+    .main { padding: 18px 16px 60px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">DEbot 僵尸 AI 审查报告</div>
+    <div class="brand-sub">zombie_survival_change / d3bot</div>
+
+    <div class="nav-group">
+      <div class="nav-group-title">总览</div>
+      <a class="nav-link" href="#overview"><span>执行摘要与核心结论</span><span class="nav-badge">总评</span></a>
+      <a class="nav-link" href="#diagrams"><span>失败链路与时序图解</span><span class="nav-badge">2 图</span></a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-group-title">四大核心缺陷审查</div>
+      <a class="nav-link" href="#issues"><span>全量问题明细（可筛选）</span><span class="nav-badge">24 项</span></a>
+      <a class="nav-link" href="#nav-summary"><span>1. 导航、薄墙与脱困</span><span class="nav-badge">6 项</span></a>
+      <a class="nav-link" href="#cade-summary"><span>2. 防线、门体与部署物</span><span class="nav-badge">5 项</span></a>
+      <a class="nav-link" href="#class-summary"><span>3. 僵尸种类与专属技能</span><span class="nav-badge">7 项</span></a>
+      <a class="nav-link" href="#decision-summary"><span>4. 决策更新与异常观感</span><span class="nav-badge">6 项</span></a>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-group-title">全职业与全场景核验</div>
+      <a class="nav-link" href="#class-matrix"><span>75 僵尸职业 AI 适配矩阵</span><span class="nav-badge">75 职业</span></a>
+      <a class="nav-link" href="#scenarios"><span>对局极端场景推演</span><span class="nav-badge">6 场景</span></a>
+      <a class="nav-link" href="#roadmap"><span>按优先级改造路线图</span><span class="nav-badge">P0–P2</span></a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- HERO -->
+    <div class="hero" id="overview">
+      <div class="hero-eyebrow">ZOMBIE AI INTELLIGENCE AUDIT · ZERO PERFORMANCE CONSTRAINTS</div>
+      <h1>DEbot (d3bot) 僵尸阵营智商深度审查报告</h1>
+      <p>
+        面向 <code>zombie_survival_change</code> 内置机器人 <code>gamemode/d3bot/</code> 的僵尸阵营纯智商审查。
+        不考虑性能开销，围绕<strong>隔薄墙/复杂地形导航</strong>、<strong>防线/门体目标切换与破坏</strong>、<strong>全部 75 个僵尸职业与 71 把专属武器适配</strong>、以及<strong>决策更新及时性与人类视角观感自然度</strong>四大维度，逐行对照源码完成全盘核验。
+      </p>
+      <div class="meta-row">
+        <span>审查范围: gamemode/d3bot/ (20,822 行) + 75 僵尸职业 + 71 SWEP</span>
+        <span>审查基准: 100% 一手源码核验</span>
+        <span>审查日期: 2026-12-07</span>
+        <span style="color:#4ade80;border-color:rgba(74,222,128,.45);background:rgba(34,197,94,.12);">修复状态: 24/24 全部已修复（10 P0 + 11 P1 + 3 P2）· LuaJIT 单测 204/204 PASS</span>
+      </div>
+    </div>
+
+    <!-- KPI -->
+    <div class="kpi-grid">
+      <div class="kpi p0">
+        <div class="kpi-label">P0 致命缺陷 / 机制反噬</div>
+        <div class="kpi-val">10</div>
+        <div class="kpi-sub">隔墙/穿墙锁防线、倒地空挥、多 Boss 技能反噬瘫痪</div>
+      </div>
+      <div class="kpi p1">
+        <div class="kpi-label">P1 高危智商短板</div>
+        <div class="kpi-val">11</div>
+        <div class="kpi-sub">决策滞后、拉黑唯一通道、肉虫/头蟹/爬墙缺陷</div>
+      </div>
+      <div class="kpi p2">
+        <div class="kpi-label">P2 策略与细节问题</div>
+        <div class="kpi-val">3</div>
+        <div class="kpi-sub">配兵权重失真、死亡热力不衰减、选点扎堆/乌鸦挂机</div>
+      </div>
+      <div class="kpi purple">
+        <div class="kpi-label">高危失配僵尸职业</div>
+        <div class="kpi-val">23 / 75</div>
+        <div class="kpi-sub">7 个严重反噬/瘫痪 · 16 个核心技能完全遗漏或错配</div>
+      </div>
+      <div class="kpi ok">
+        <div class="kpi-label">核心架构基础评价</div>
+        <div class="kpi-val">中上</div>
+        <div class="kpi-sub">双轨 NavGraph/FlowField/ClassTraits 骨架完整，但战术细节断层严重</div>
+      </div>
+    </div>
+
+    <!-- EXECUTIVE VERDICT -->
+    <div class="verdict-grid">
+      <div class="verdict-card">
+        <h3><span class="pill p0">核心痛点 A</span> 导航与防线：“看着聪明，实战容易顶墙/锁错/抽搐”</h3>
+        <ul>
+          <li><strong>薄墙问题只修了一半</strong>：<code>1_navmesh.lua</code> 虽加了 <code>z+20</code> 刷子射线检测，但 <strong>SourceNav 完全跳过</strong>；且存在 <code>320u</code> 截断、<code>12</code> 候选耗尽回退原跨墙节点、以及<strong>“隔矮墙/玻璃/栅栏眼高可见 → 放弃寻路直线顶墙死锁”</strong>四大漏网之鱼。</li>
+          <li><strong>防线检测竟能穿实心墙</strong>：<code>D3bot_FindBarricadeEntity</code> 全部 trace 设了 <code>ignoreworld = true</code>，隔着薄墙能锁定墙背面的木板狂挥空气，同时免疫卡死脱困。</li>
+          <li><strong>神盾板隐身 & 未上钉杂物无解</strong>：<code>WorldCache</code> 完全漏掉 <code>prop_aegisboard</code>；未上钉沙发/箱子堵门时既不锁定拆毁也不拉黑导航边，全队原地鬼畜横移。</li>
+          <li><strong>拆障启动慢且站位脱节</strong>：撞墙后需等 <code>D3bot_LastDamage &gt; 1.5s</code> 才扫防线；<code>WalkAttackAuto</code> 覆写 <code>attackPos</code> 却未改 <code>movePos</code>，常出现<strong>脸朝防线挥空气、脚往人类方向滑步</strong>。</li>
+        </ul>
+      </div>
+      <div class="verdict-card">
+        <h3><span class="pill p0">核心痛点 B</span> 职业适配与决策：“75 职业大半被当成白板近战，多 Boss 自我反噬”</h3>
+        <ul>
+          <li><strong>多职业出现灾难级“智商反噬”</strong>：<code>Wil O' Wisp</code>/<code>Cool Wisp</code> 因空中恒按 <code>IN_DUCK</code> 贴地摩擦；<code>Chem Burster</code> 撞墙/蹭队友即 <code>IN_ATTACK</code> 原地自爆；<code>Death</code> 22Hz 连按 <code>R</code> 秒取消自己传送；<code>humantraitor</code> 误归伪装 trait，千里之外放空 120s CD 大招；<code>Giga Gore/Shadow Child</code> 因 <code>D3bot_BabyCount</code> 永不自增，撞防线时永久禁拳。</li>
+          <li><strong>关键按键与职业机制大面积缺失</strong>：<code>ActionsToButtons</code> 缺少 <code>IN_SPEED</code>（所有护盾/隐身/钻地/装死全灭）；<code>Charger</code> 永不冲锋；<code>Poison/Wild Poison/Vile Bloated/Frigid Revenant/Poison&amp;Barbed Headcrab</code> 全员不吐远程弹；<code>Puke Pus</code> 硬冲 100u 才吐。</li>
+          <li><strong>倒地空挥 & 决策迟钝</strong>：把已死亡不可命中的 <code>ZSDowned</code> 倒地人类当攻击目标，围着布娃娃空挥且 <code>250u</code> 锁定无视活人；周边扫描冻结 <code>4.5s</code>、每帧随机 <code>0~0.4s</code> 提前量致视角抽搐、<code>facesHindrance</code> 导致起步/爬坡/挤人狂抓空气。</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- DIAGRAMS -->
+    <section id="diagrams">
+      <div class="sec-head">
+        <h2>关键失败链路图解</h2>
+        <span class="sec-sub">直观展示“隔薄墙/矮墙顶死”与“决策更新迟钝/视角抽搐”的真实代码执行环路</span>
+      </div>
+
+      <div class="diagram-box">
+        <div class="diagram-title">图 1：薄墙 / 矮墙 / 隔墙防线场景下的三重死锁环路（均来自一手代码路径）</div>
+        <svg viewBox="0 0 1120 300" width="100%" style="max-width:1120px;height:auto;display:block;margin:0 auto;" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#f87171"/>
+            </marker>
+            <marker id="arrAmb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+            </marker>
+          </defs>
+          <!-- Row 1: Low wall / window LOS trap -->
+          <rect x="10" y="15" width="210" height="72" rx="8" fill="#1b263b" stroke="#f87171" stroke-width="1.5"/>
+          <text x="115" y="38" fill="#fca5a5" font-size="12" font-weight="700" text-anchor="middle">路径 A：隔矮墙/玻璃/铁网</text>
+          <text x="115" y="57" fill="#cbd5e1" font-size="11" text-anchor="middle">EyePos 越过 40u 墙看见人类</text>
+          <text x="115" y="74" fill="#94a3b8" font-size="10" text-anchor="middle">D3bot_CanSeeTarget() == true</text>
+
+          <line x1="220" y1="51" x2="275" y2="51" stroke="#f87171" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="280" y="15" width="235" height="72" rx="8" fill="#1b263b" stroke="#344769"/>
+          <text x="397" y="38" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">WalkAttackAuto 放弃导航点</text>
+          <text x="397" y="57" fill="#cbd5e1" font-size="11" text-anchor="middle">basics.lua:831 跳过 Walk(nextNode)</text>
+          <text x="397" y="74" fill="#94a3b8" font-size="10" text-anchor="middle">改为直线朝人类脚底冲锋</text>
+
+          <line x1="515" y1="51" x2="570" y2="51" stroke="#f87171" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="575" y="15" width="245" height="72" rx="8" fill="#1b263b" stroke="#344769"/>
+          <text x="697" y="38" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">撞墙触发 facesHindrance</text>
+          <text x="697" y="57" fill="#cbd5e1" font-size="11" text-anchor="middle">basics.lua:692 清空视线缓存</text>
+          <text x="697" y="74" fill="#94a3b8" font-size="10" text-anchor="middle">下帧重测 EyePos 仍返回 true！</text>
+
+          <line x1="820" y1="51" x2="875" y2="51" stroke="#f87171" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="880" y="15" width="225" height="72" rx="8" fill="#2d161e" stroke="#ef4444" stroke-width="1.5"/>
+          <text x="992" y="38" fill="#fca5a5" font-size="12" font-weight="700" text-anchor="middle">结果：永久顶矮墙抽搐</text>
+          <text x="992" y="57" fill="#fecaca" font-size="11" text-anchor="middle">绝不绕门 + 误拉黑正常边</text>
+          <text x="992" y="74" fill="#fca5a5" font-size="10" text-anchor="middle">15s 后原地莫名自杀</text>
+
+          <!-- Row 2: Thin wall + ignoreworld barricade lock -->
+          <rect x="10" y="114" width="210" height="72" rx="8" fill="#1b263b" stroke="#f87171" stroke-width="1.5"/>
+          <text x="115" y="137" fill="#fca5a5" font-size="12" font-weight="700" text-anchor="middle">路径 B：薄墙背面贴有防线</text>
+          <text x="115" y="156" fill="#cbd5e1" font-size="11" text-anchor="middle">僵尸贴薄墙受阻 (facesHindrance)</text>
+          <text x="115" y="173" fill="#94a3b8" font-size="10" text-anchor="middle">调用 D3bot_FindBarricadeEntity</text>
+
+          <line x1="220" y1="150" x2="275" y2="150" stroke="#f87171" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="280" y="114" width="235" height="72" rx="8" fill="#1b263b" stroke="#344769"/>
+          <text x="397" y="137" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">ignoreworld = true 穿透墙壁</text>
+          <text x="397" y="156" fill="#cbd5e1" font-size="11" text-anchor="middle">sv_extend_player.lua:208, 292</text>
+          <text x="397" y="173" fill="#94a3b8" font-size="10" text-anchor="middle">命中墙另一侧 73u 内防线木板</text>
+
+          <line x1="515" y1="150" x2="570" y2="150" stroke="#f87171" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="575" y="114" width="245" height="72" rx="8" fill="#1b263b" stroke="#344769"/>
+          <text x="697" y="137" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">锁定墙后木板并免疫卡死自杀</text>
+          <text x="697" y="156" fill="#cbd5e1" font-size="11" text-anchor="middle">BarricadeLockUntil = now + 3s</text>
+          <text x="697" y="173" fill="#94a3b8" font-size="10" text-anchor="middle">attackingBarricade=true 屏蔽自杀</text>
+
+          <line x1="820" y1="150" x2="875" y2="150" stroke="#f87171" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="880" y="114" width="225" height="72" rx="8" fill="#2d161e" stroke="#ef4444" stroke-width="1.5"/>
+          <text x="992" y="137" fill="#fca5a5" font-size="12" font-weight="700" text-anchor="middle">结果：隔实心墙永久狂抓</text>
+          <text x="992" y="156" fill="#fecaca" font-size="11" text-anchor="middle">近战全被墙挡住零伤害</text>
+          <text x="992" y="173" fill="#fca5a5" font-size="10" text-anchor="middle">每 3s 续锁，整局卡死</text>
+
+          <!-- Row 3: SourceNav / dense nodes / path end -->
+          <rect x="10" y="213" width="210" height="72" rx="8" fill="#1b263b" stroke="#fbbf24" stroke-width="1.5"/>
+          <text x="115" y="236" fill="#fcd34d" font-size="12" font-weight="700" text-anchor="middle">路径 C：SourceNav 或节点密/疏</text>
+          <text x="115" y="255" fill="#cbd5e1" font-size="11" text-anchor="middle">SourceNav 跳过墙检 / &gt;320u 跳过</text>
+          <text x="115" y="272" fill="#94a3b8" font-size="10" text-anchor="middle">12 个候选全在墙对面 → 回退错点</text>
+
+          <line x1="220" y1="249" x2="275" y2="249" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrAmb)"/>
+
+          <rect x="280" y="213" width="235" height="72" rx="8" fill="#1b263b" stroke="#344769"/>
+          <text x="397" y="236" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">startNode == tgtNode 或路径耗尽</text>
+          <text x="397" y="255" fill="#cbd5e1" font-size="11" text-anchor="middle">D3bot_SetPath 置 NextNode = nil</text>
+          <text x="397" y="272" fill="#94a3b8" font-size="10" text-anchor="middle">basics.lua:831 因 nil 穿透进攻击态</text>
+
+          <line x1="515" y1="249" x2="570" y2="249" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrAmb)"/>
+
+          <rect x="575" y="213" width="245" height="72" rx="8" fill="#1b263b" stroke="#344769"/>
+          <text x="697" y="236" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">看不见目标却直线撞墙空挥</text>
+          <text x="697" y="255" fill="#cbd5e1" font-size="11" text-anchor="middle">仅因 NextNodeOrNil 为 nil</text>
+          <text x="697" y="272" fill="#94a3b8" font-size="10" text-anchor="middle">且重算受 0.6~1.0s 冷却压制</text>
+
+          <line x1="820" y1="249" x2="875" y2="249" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrAmb)"/>
+
+          <rect x="880" y="213" width="225" height="72" rx="8" fill="#2c2212" stroke="#f59e0b" stroke-width="1.5"/>
+          <text x="992" y="236" fill="#fcd34d" font-size="12" font-weight="700" text-anchor="middle">结果：贴薄墙面对面干抓</text>
+          <text x="992" y="255" fill="#fde68a" font-size="11" text-anchor="middle">双方隔一层薄墙“互相凝视”</text>
+          <text x="992" y="272" fill="#fcd34d" font-size="10" text-anchor="middle">直到人类走开或僵尸自杀</text>
+        </svg>
+      </div>
+
+      <div class="diagram-box">
+        <div class="diagram-title">图 2：决策更新延迟叠加图（为何玩家感觉僵尸“反应慢半拍、不回头、不换路”）</div>
+        <svg viewBox="0 0 1120 175" width="100%" style="max-width:1120px;height:auto;display:block;margin:0 auto;" xmlns="http://www.w3.org/2000/svg">
+          <rect x="10" y="18" width="1100" height="24" rx="4" fill="#141d2e"/>
+          <text x="20" y="34" fill="#94a3b8" font-size="11" font-family="monospace">0.0s</text>
+          <text x="230" y="34" fill="#94a3b8" font-size="11" font-family="monospace">1.0s</text>
+          <text x="450" y="34" fill="#94a3b8" font-size="11" font-family="monospace">2.0s</text>
+          <text x="720" y="34" fill="#94a3b8" font-size="11" font-family="monospace">4.5s</text>
+          <text x="1020" y="34" fill="#94a3b8" font-size="11" font-family="monospace">15.0s+</text>
+
+          <!-- Bar 1 -->
+          <rect x="10" y="52" width="180" height="24" rx="5" fill="#0284c7" opacity="0.85"/>
+          <text x="18" y="68" fill="#fff" font-size="11" font-weight="600">路径重算冷却 0.6~1.0s</text>
+          <rect x="196" y="52" width="180" height="24" rx="5" fill="#d97706" opacity="0.85"/>
+          <text x="204" y="68" fill="#fff" font-size="11" font-weight="600">目标存活校验 0.9~1.1s</text>
+          <rect x="382" y="52" width="230" height="24" rx="5" fill="#b45309" opacity="0.85"/>
+          <text x="390" y="68" fill="#fff" font-size="11" font-weight="600">FlowField 刷新 2.0s / 无目标重试 2.0s</text>
+
+          <!-- Bar 2 -->
+          <rect x="10" y="88" width="290" height="24" rx="5" fill="#dc2626" opacity="0.85"/>
+          <text x="18" y="104" fill="#fff" font-size="11" font-weight="600">击碎前一块板后：等 LastDamage &gt; 1.5s 才扫下一块</text>
+          <rect x="308" y="88" width="445" height="24" rx="5" fill="#991b1b" opacity="0.9"/>
+          <text x="316" y="104" fill="#fff" font-size="11" font-weight="600">锁新目标后周边 500u 扫描彻底冻结 4.5s（头蟹 5.0s）</text>
+
+          <!-- Bar 3 -->
+          <rect x="10" y="124" width="380" height="24" rx="5" fill="#7c3aed" opacity="0.85"/>
+          <text x="18" y="140" fill="#fff" font-size="11" font-weight="600">250u 隧道锁死：贴脸被打也不回头（含倒地布娃娃）</text>
+          <rect x="398" y="124" width="712" height="24" rx="5" fill="#475569" opacity="0.85"/>
+          <text x="406" y="140" fill="#fff" font-size="11" font-weight="600">卡死判定滞后：6s retarget → 15s 普通自杀 / 16s MajorStuck / 30s Boss 原地最近点 Warp</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ISSUES SECTION -->
+    <section id="issues">
+      <div class="sec-head">
+        <h2>全量审查问题明细 <span class="count-note" id="issueCountNote">显示 24 / 24 项</span></h2>
+        <span class="sec-sub">支持按严重级别、审查维度与关键字实时过滤</span>
+      </div>
+
+      <div class="toolbar">
+        <div class="btn-group" id="sevFilters">
+          <button class="filter-btn active" data-sev="ALL">全部级别 (24)</button>
+          <button class="filter-btn" data-sev="P0">P0 致命 (10)</button>
+          <button class="filter-btn" data-sev="P1">P1 高危 (11)</button>
+          <button class="filter-btn" data-sev="P2">P2 中危 (3)</button>
+        </div>
+        <div class="btn-group" id="catFilters">
+          <button class="filter-btn active" data-cat="ALL">全部维度</button>
+          <button class="filter-btn" data-cat="nav">导航与薄墙 (6)</button>
+          <button class="filter-btn" data-cat="cade">防线与门体 (5)</button>
+          <button class="filter-btn" data-cat="class">职业与技能 (7)</button>
+          <button class="filter-btn" data-cat="decision">决策与观感 (6)</button>
+        </div>
+        <input class="search-input" id="issueSearch" type="text" placeholder="搜索文件名、职业名或现象（如 薄墙 / Shade / 倒地）...">
+      </div>
+
+      <div class="issue-list" id="issueList">
+
+        <!-- ==================== 1. NAV ==================== -->
+        <div id="nav-summary"></div>
+
+        <article class="issue-card" data-sev="P0" data-cat="nav">
+          <div class="issue-top">
+            <span class="pill id">NAV-01</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">导航与薄墙</span>
+            <h3 class="issue-title">隔矮墙 / 窗台 / 玻璃 / 铁网“视线直追死锁”，彻底放弃 NavMesh 绕行</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>sv_extend_player.lua:148-157</code> 的 <code>D3bot_CanSeeTarget</code> 仅从 <code>self:EyePos()</code> 向 <code>attackPos</code> 做 <code>±15</code> 盒体射线。若人类与僵尸隔着 36~48u 矮墙、窗台、栏杆或镂空铁网，眼高射线越过障碍返回 <code>true</code>。随后 <code>basics.lua:831</code>（<code>elseif not bot:D3bot_CanSeeTargetCached() and nextNodeOrNil</code>）直接放弃 <code>nextNodeOrNil</code> 改走直线追人。撞墙触发 <code>facesHindrance</code> 清空缓存（<code>basics.lua:691-693</code>）后，下帧重测依然返回 <code>true</code>，死锁无法解除。
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                人类只要站在齐腰高的窗户、柜台、阳台护栏或桥面栏杆后面，僵尸群就会集体放弃旁边的门和楼梯，全部挤在矮墙/玻璃窗前面疯狂顶墙、左右鬼畜抽搐并挥空气，直至 15 秒后成片自杀。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>将“视觉可见（<code>CanSee</code>）”与“地面可直达（<code>CanWalkDirectlyTo</code>）”拆分为两个函数。<code>WalkAttackAuto</code> 放弃导航点改走直线前，必须追加<strong>贴地脚部/膝盖高度 <code>TraceHull</code>（含台阶高度 18u 容差与防坠落脚下地板检测）</strong>，且发生 <code>facesHindrance</code> 时强制锁定沿导航网格行走至少 <code>2.0s</code>（<code>ForceFollowNavUntil</code>），禁止下帧立即切回直线直追。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P0" data-cat="nav">
+          <div class="issue-top">
+            <span class="pill id">NAV-02</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">导航与薄墙</span>
+            <h3 class="issue-title">薄墙/薄楼板导航存在 4 处漏网盲区：SourceNav 无防护、320u 截断、12 候选回退、无 NextNode 穿透</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><strong>SourceNav 完全裸奔</strong>：<code>sv_navgraph.lua:206-210</code> 直接调 <code>navmesh.GetNearestNavArea(pos)</code> 无薄墙检查；<code>sv_extend_player.lua:740</code> 显式跳过 SourceNav 的跨墙推进拦截。</li>
+                <li><strong>单高射线 + 320u 截断 + 12 候选回退</strong>：<code>1_navmesh.lua:525-545, 682, 752-761</code> 仅在 <code>z+20</code> 测细射线（半高窗/低门槛误判）；最近节点 <code>&gt;320u</code> 跳过墙检；若墙对面密布 12+ 节点，前 12 个全被拒后 L761 直接回退返回跨墙错节点。</li>
+                <li><strong>路径耗尽穿透直撞</strong>：<code>basics.lua:831</code> 仅在 <code>nextNodeOrNil ~= nil</code> 时才走导航。当薄墙两侧被归为同节点（<code>startNode == tgtNode</code>）或走到终点节点但依然隔墙看不见目标时，代码直接落入 L839 贴墙直走空挥。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                在 <code>.nav</code>（SourceNav）地图、大房间稀疏路网或小格密集房间的薄墙/多层木板房中，人类紧贴墙内侧时，墙外僵尸会把目标解析到自己同侧或墙面节点，导致路径为空并隔着墙与人类面对面贴墙空抓。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 取消 <code>320u</code> 截断与 <code>12</code> 候选硬上限（不考虑性能开销，遍历搜索半径内候选直至找到同侧无墙节点，同时改用 <code>z+18</code> 与 <code>z+52</code> 双高度 <code>TraceHull</code>）；(2) SourceNav 的 <code>GetNearestNode</code> 与 <code>UpdatePathProgress</code> 同样接入刷子墙校验，发现跨墙时遍历 <code>navmesh.Find(pos, 512, 128, 128)</code> 选同侧可见 <code>CNavArea</code>；(3) <code>WalkAttackAuto</code> 当 <code>not CanSeeTarget</code> 且 <code>nextNodeOrNil == nil</code> 时，绝不直线走向隔墙目标，应立即强制无视冷却重算路径或选备选可达节点。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P0" data-cat="nav">
+          <div class="issue-top">
+            <span class="pill id">NAV-03</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">导航与薄墙</span>
+            <h3 class="issue-title">FlowField 无视体型（高/宽）与跳跃力，导致大体型 Boss 被导入矮管道卡死；A* 全程忽略 HullWidth</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>sv_flowfield.lua:158-159, 181</code> 硬编码假设所有僵尸蹲高 <code>36u</code>、跳高 <code>70u</code>、宽度无限制。而 <code>sv_extend_player.lua:667-672</code> 允许所有非爬墙/非飞扑/非头蟹僵尸（包括 <strong>The Tickle Monster</strong> 蹲高 <code>48u</code>、<strong>Titan/Titan2/Titan3</strong> 缩放 <code>1.45×</code> 蹲高 <code>52u</code>、<strong>Giga Child</strong> <code>1.3×</code> 蹲高 <code>47u</code>、<strong>Doom/Extinction Crab</strong> <code>3×</code> 宽 <code>96u</code>、<strong>Ass Kicker/Shit Slapper</strong> <code>1.75×</code>）直接走 FlowField！更致命的是 <code>sv_extend_player.lua:653</code> 虽然传入了 <code>abilities.Width</code>，但 <code>sv_path.lua</code> 的 D3botNav 与 SourceNav A* 均<strong>从未检查 <code>Width</code></strong>。
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                高大 Boss（长手怪、泰坦、末日头蟹、巨婴）被 FlowField 义无反顾地导进 <code>MaxHeight=40</code> 的通风管道或窄门洞，卡死在管道入口蹲着不动，直到 30 秒触发最近点 Warp 原地闪现，再次往管道里钻。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 既然不考虑性能开销，对任何 <code>CrouchHeight &gt; 36</code>、<code>HullWidth &gt; 32</code> 或 <code>JumpPower &lt; 180</code> 的非标准体型僵尸<strong>禁用共享 FlowField</strong>，全部走带真实体型参数的个人 A* 寻路；(2) 为导航节点/边补充最小通行宽度校验（或在运行时对窄边自动探测宽体通道），确保大体型 Boss 绕走大门。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="nav">
+          <div class="issue-top">
+            <span class="pill id">NAV-04</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">导航与薄墙</span>
+            <h3 class="issue-title">黑名单边机制误杀唯一通道：看着空气/踩矮台阶就会将正常走廊全局拉黑 25 秒</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>basics.lua:386-397</code> 连续受阻仅 1.2s（0.4s + 2×0.4s 横移）即调用 <code>forwardTraceShouldBlacklist(bot)</code>（<code>L314-325</code>）。该函数仅沿<strong>当前准星 <code>bot:GetAimVector()</code></strong> 打 80u 细射线，且<strong><code>if not tr.Hit then return true end</code></strong>！只要僵尸被脚下 20u 矮台阶、门框边缘、斜坡或同队矮僵尸（头蟹/爬行者）卡住脚部，眼高射线打空（<code>not tr.Hit</code>），立即全局拉黑当前导航边 25 秒并清空全图 <code>FlowField</code>。
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                一只僵尸在必经走廊拐角被队友挤住或绊到脚下小台阶 1.2 秒，立刻导致通往人类据点的唯一主干道被全局拉黑 25 秒，后续所有僵尸瞬间丢失路径在门口原地转圈或集体发呆。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 将黑名单改为<strong>单 Bot 私有临时惩罚代价（如 +1500 cost，不彻底封死边）</strong>而非全局硬封锁，防止唯一通路断链；(2) 判定不可通行应沿 <code>node → nextNode</code> 方向用真实 <code>bot:GetHull()</code> 做完整盒体检测，且 <code>not tr.Hit</code> 或命中玩家/队友时<strong>严禁拉黑</strong>。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="nav">
+          <div class="issue-top">
+            <span class="pill id">NAV-05</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">导航与薄墙</span>
+            <h3 class="issue-title">低矮障碍不自动跳跃、跳跃键被 50% 随机吞掉、梯顶强停 0.5s 易弹回摔落</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><code>basics.lua:668-670</code>：<code>if math.random(1, 2) == 1 ... then actions.Jump = false end</code>，每帧随机吞掉一半跳跃输入，极易错过精确跳台点。</li>
+                <li><code>basics.lua:634-641</code>：自动起跳仅当目标脚高高于自身 <code>16~72u</code>；若人类在同一平地但中间横着 32u 高桌子/低箱子/护栏（<code>dz == 0</code>），僵尸永不起跳翻越。</li>
+                <li><code>basics.lua:613-618</code>：离开梯子边瞬间按 <code>Use + Jump</code> 并锁死移动 <code>0.5s</code>（<code>BlockMovementUntil</code>），在梯顶极易反向弹出坠井；且 SourceNav 未生成 <code>Path="Ladder"</code> 参数，梯顶衔接完全缺失。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                僵尸被地上一张齐膝矮桌或 24u 高箱子彻底挡住不会翻过去；需要助跑跳箱子的点反复起跳失败；爬到梯子顶端时莫名向后一跳摔回梯底循环爬梯。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 取消无差别 50% 吞跳，改为“上帧已按 <code>IN_JUMP</code> 则本帧松开 1 帧”的确定性边沿触发；(2) 受阻时做膝高（<code>z+20</code>）与胸高（<code>z+52</code>）双射线：若脚下有障碍而上方通畅，立即自动起跳+空中收腿（<code>Jump + Duck</code>）翻越；(3) 梯顶上岸改为检测脚下前方平地后按 <code>Forward</code> 滑上平台，禁止在梯顶无脑 <code>Jump + Use + 停顿 0.5s</code>。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="nav">
+          <div class="issue-top">
+            <span class="pill id">NAV-06</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">导航与薄墙</span>
+            <h3 class="issue-title">卡死脱困存在死区：微速抖动无限清零计时、Boss 原地最近节点闪现、头蟹/肉虫缺失分级脱困</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><code>undead_fallback.lua:468-471</code>：只要某 1 帧不满足 <code>facesHindrance</code> 且水平速度瞬间 <code>&gt; 40 u/s</code>，立即清空 <code>vol.StuckSince</code>。卡在门框/杂物里反复左右横移抖动时速度常瞬时破 40，永远重置计时。</li>
+                <li><code>undead_fallback.lua:325-347</code>：<code>tryWarpBossToNavNode</code> 仅把 Boss 拉到 <code>nav.GetNearestNode(bot:GetPos())</code>——若 Boss 本就卡在该节点旁的狭口/防线处，原地微距传送毫无意义。</li>
+                <li><code>undead_headcrab.lua:71-73</code> 直接 <code>majorStuck → bot:Kill()</code>；<code>undead_fleshcreeper.lua</code> 完全丢弃 <code>minorStuck, majorStuck</code>。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                僵尸在杂物堆里鬼畜摩擦一整局不脱困；大型 Boss 卡死后每 20 秒在原地闪烁瞬移 1 米又继续卡；头蟹稍微被门卡住就直接莫名暴毙；肉虫卡在建筑角落后一直到回合结束都不动。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>改用“<strong>滑动时间窗净位移</strong>（如过去 4 秒内相对锚点位移 <code>&lt; 64u</code> 且无有效伤害）”替代瞬时速度判定；Boss 脱困改为传送至<strong>距离当前位置 120~400u 且体形 <code>TraceHull</code> 完全宽松的邻近通畅节点</strong>；将统一分级脱困（换路/跳跃翻越 → 换目标 → 拉回/重刷）下沉为全部 undead Handler 共享组件。
+          </div>
+        </article>
+
+        <!-- ==================== 2. BARRICADE ==================== -->
+        <div id="cade-summary"></div>
+
+        <article class="issue-card" data-sev="P0" data-cat="cade">
+          <div class="issue-top">
+            <span class="pill id">CADE-01</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">防线与门体</span>
+            <h3 class="issue-title">D3bot_FindBarricadeEntity 全程 ignoreworld = true，导致僵尸“穿实心墙锁定并攻击墙后防线”</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>sv_extend_player.lua:204-209, 268-276, 285-293</code> 中的全部防线探测射线与盒体均硬编码 <code>ignoreworld = true</code>！当僵尸在薄墙外侧贴墙受阻（或沿墙绕路）时，73~83u 探测射线会直接穿过实心砖墙，命中墙背面的防线木板并写入 <code>mem.BarricadeAttackEntity</code> + <code>BarricadeLockUntil = now + 3s</code>。随后 <code>undead_fallback.lua:464</code> 判定 <code>attackingBarricade = true</code>，还会直接屏蔽卡死脱困！
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                人类在薄墙内侧钉防线，外面的僵尸直接贴着毫无开口的实心水泥墙疯狂挥爪，怎么都打不到里面的木板，但因为系统误以为它在“积极拆防线”，僵尸会一直抓墙到天荒地老。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>立即移除 <code>D3bot_FindBarricadeEntity</code> 中的 <code>ignoreworld = true</code>！实体探测必须被世界墙体正常遮挡（<code>MASK_SOLID</code>，仅过滤玩家），只有真正未被实心墙隔断、且近战 <code>MeleeReach</code> 可触及的防线才允许锁定攻击。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P0" data-cat="cade">
+          <div class="issue-top">
+            <span class="pill id">CADE-02</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">防线与门体</span>
+            <h3 class="issue-title">WorldCache 漏追踪神盾板 prop_aegisboard，且未上钉杂物堵门陷入“既不拆也不绕”死局</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><code>sv_zs_worldcache.lua:12-17, 691-699</code> 的 <code>PROP_CLASSES</code> 与 <code>TRACKED_EXACT_CLASSES</code> 漏写了 <code>prop_aegisboard</code>（神盾木板：无钉子、自带 450 HP 且 <code>IsBarricadeObject = true</code>），导致 <code>GetBarricades()</code>、<code>IsNearBarricade()</code>、门后路障兜底扫描全员看不见神盾板。</li>
+                <li><code>sv_extend_player.lua:175-190</code> 的 <code>isBarricadeOrBreakableTarget</code> 不包含未上钉 <code>prop_physics</code>；但 <code>basics.lua:126</code> 的 <code>isBreakableObstacle</code> 却包含它。结果：未上钉大沙发/贩卖机卡门时，僵尸<strong>既不锁定挥爪推开/打碎它，又因 <code>basics.lua:126</code> 返回 true 而拒绝拉黑绕路</strong>！</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                人类只用神盾板封门或随手把两张未上钉大沙发卡在门口，僵尸大军就集体瘫痪在门口左右抽搐不拆也不绕；肉虫还会把巢直接建在神盾板防线正脸上。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 将 <code>prop_aegisboard</code> 加入 <code>sv_zs_worldcache.lua</code> 的 <code>PROP_CLASSES</code> 与 <code>TRACKED_EXACT_CLASSES</code>；(2) 统一防线/挡路物理实体判定：当 <code>prop_physics</code> 挡在僵尸前进路径上超过 0.3s 时，主动对其挥爪推开或击碎（同时结合 <code>Attack</code> 物理冲量），不再出现判定口径打架。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="cade">
+          <div class="issue-top">
+            <span class="pill id">CADE-03</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">防线与门体</span>
+            <h3 class="issue-title">防线切换滞后 1.5s + 仅沿 EyeAngles 扫描 + 锁定防线时“脸打木板、脚往人滑步”</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><strong>1.5s 盲区</strong>：<code>undead_fallback.lua:390</code> 要求 <code>now - D3bot_LastDamage &gt; 1.5</code> 才允许扫描防线。打碎外层木板后（刚刷新 <code>LastDamage</code>），面对第二层防线必须干等 1.5 秒才肯重新锁定。</li>
+                <li><strong>瞄向与移向撕裂</strong>：<code>basics.lua:847</code> 在防线覆盖 <code>attackPos</code>（L851-868）之前就写死了 <code>movePos = attackPos</code>（人类坐标）！锁定防线后，视角转向木板 <code>BarricadeAttackPos</code>，但移动向量仍朝人类走且带减速，若防线在 50~108u 处（超出真实 <code>MeleeReach=48</code>），僵尸会停在打不到的位置面向木板空挥，脚还横向滑步。</li>
+                <li><strong>扫描方向错误</strong>：<code>sv_extend_player.lua:199</code> 沿 <code>EyeAngles()</code> 扫描而非前进方向 <code>moveDir</code>，抬头看二楼人类时完全扫不到脚下腰部的防线木板。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                攻破多层防线时僵尸一卡一顿；抬头盯住高台人类时脚下被矮板挡住却不知道低头拆板；站在防线斜侧面边横着滑步边对着 80u 外的木板空气挥爪。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 沿 <code>moveDir</code> + <code>targetDir</code> 组合多高度（脚/腰/眼）实时预判前方防线，在接近至 <code>MeleeReach + 24</code> 前即提前切目标，打碎一层后 <code>0.1s</code> 内无缝切下一层；(2) 锁定防线时同步将 <code>movePos</code> 设为防线最近表面点，<strong>直到距离 <code>&lt;= weapon.MeleeReach - 4</code> 才停步挥爪</strong>，绝不在射程外空挥。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="cade">
+          <div class="issue-top">
+            <span class="pill id">CADE-04</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">防线与门体</span>
+            <h3 class="issue-title">开门交互 0.6s 脉冲易“开了又亲手关上”；Headcrab 与 FleshCreeper 缺失主动防线扫描</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>basics.lua:305-308</code> 对未上钉门每 0.6s 脉冲一次 <code>IN_USE</code>，不检查门的当前开关状态（<code>m_eDoorState</code> / 门轴角度变化）：若门向僵尸方向摆动顶住僵尸导致 <code>facesHindrance</code> 持续，0.6s 后僵尸再按 E 把刚开的门又关上。另外 <code>undead_headcrab.lua</code> 与 <code>undead_fleshcreeper.lua</code> 的 <code>UpdateBotCmdFunction</code> 均未调用 <code>D3bot_FindBarricadeEntity</code>，被防线挡路时只能盲撞。
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                僵尸在普通房门前反复“推开→撞到门板→又把门关上”表演开门杀；头蟹与肉虫撞到人类防线时完全不会主动拆木板。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>记录门实体按 E 后的角度变化（<code>door:GetAngles()</code>），若门正在开启则暂时后退半步让开门扇旋转空间，禁止在门已开启状态下再次发 <code>IN_USE</code>；将防线主动扫描接入共享基础层，使 Headcrab 与 Flesh Creeper（战斗态）也能正确应对防线。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P2" data-cat="cade">
+          <div class="issue-top">
+            <span class="pill id">CADE-05</span>
+            <span class="pill p2">P2 中危</span>
+            <span class="pill cat">防线与门体</span>
+            <h3 class="issue-title">低拆物伤职业与高拆物伤职业分工失灵；选角权重未读取本服 CLASS.Attack 档案</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>weapon_zs_zombie/shared.lua:1, 68-89</code> 已将僵尸攻击数据迁移至职业表 <code>CLASS.Attack</code>（<code>damage</code> / <code>damage_vs_props</code> / <code>reach</code>），但 <code>sv_zs_classtraits.lua:152-157</code> 仍只读 <code>weapons.GetStored(swepName).MeleeDamage / MeleeDamageVsProps</code>（不仅读不到 <code>CLASS.Attack</code>，而且 <code>GetStored</code> 未展开基类继承）。同时 <code>OnDeathFunction</code> 永远硬编码 <code>bot:D3bot_RerollClass("balanced")</code>（<code>undead_fallback.lua:800</code>），从不根据场上是否有防线动态切换到 <code>"barricade"</code> 拆墙模式！
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                人类筑起厚防线时，僵尸不会针对性增派 <code>Charger</code>、<code>Poison Zombie</code>、<code>Gore Blaster</code>、<code>Noxious Ghoul</code> 等拆墙职业，而是盲目按静态默认权重随机刷兵。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong><code>buildClassInfo</code> 优先解析 <code>cls.Attack</code>（或调用 <code>ZSZombieAttack.Resolve</code>）获取真实对人与对物 DPS；在 <code>OnDeathFunction</code> 中检测 <code>WorldCache.GetBarricades()</code> 数量或上条命是否死于防线前，动态在 <code>"barricade"</code> / <code>"chase"</code> / <code>"balanced"</code> 间切换选角模式。
+          </div>
+        </article>
+
+        <!-- ==================== 3. CLASS ==================== -->
+        <div id="class-summary"></div>
+
+        <article class="issue-card" data-sev="P0" data-cat="class">
+          <div class="issue-top">
+            <span class="pill id">CLS-01</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">职业与技能</span>
+            <h3 class="issue-title">Wil O' Wisp &amp; Cool Wisp（3D 飞行鬼火 Boss）全程死按下降键贴地摩擦 + 100u 空炸空气</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>boss_willowisp/shared.lua:62-97</code> 中，鬼火每帧调用 <code>SetGroundEntity(NULL)</code> 实现 3D 飞行，<code>IN_JUMP</code> 垂直上升、<code>IN_DUCK</code> 垂直俯冲。但 <code>d3bot</code> 无飞行 Handler，落入 <code>basics.lua:626-644</code>：因 <code>bot:IsOnGround()</code> 恒为 <code>false</code>，L643 <strong>每帧强置 <code>actions.Duck = true</code></strong>！同时 <code>WalkAttackAuto</code>（<code>basics.lua:840</code>）按默认 <code>75+25=100u</code> 触发 <code>IN_ATTACK</code>，而 <code>Cool Wisp</code> 冰爆半径仅 <strong>57u</strong>、<code>Wil O' Wisp</code> 仅 <strong>64u</strong>（3~4s CD）。
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                本应凌空飞越防线突袭二楼的鬼火 Boss 像扫地机器人一样死死贴着地板滑行，上不了任何高台，靠近人类 99u 就原地空放 3 秒 CD 的自爆波，一下也炸不到人。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>新增专属 <code>undead_wisp.lua</code> 飞行 Handler：禁用 <code>IsOnGround → Duck</code> 逻辑，直接以 3D 向量控制俯仰角 + <code>IN_JUMP</code>（目标高于自身） / <code>IN_DUCK</code>（目标低于自身）立体绕障飞行，并仅在 3D 距离 <code>&lt;= 52u</code>（且多名人类聚集时更优）才触发 <code>IN_ATTACK</code> 爆破。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P0" data-cat="class">
+          <div class="issue-top">
+            <span class="pill id">CLS-02</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">职业与技能</span>
+            <h3 class="issue-title">四大核心职业“机制级反噬”：爆裂者撞墙自爆、死神秒取消传送、叛徒放空大招、巨婴撞墙永禁拳</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><strong>Chem Burster</strong>（<code>weapon_zs_burster.lua:17-45</code>）：左键为不可逆 2.1s 蓄力自爆；<code>basics.lua:709,711</code> 遇 <code>facesHindrance</code> 即按 <code>Attack</code>，蹭一下墙/队友就在空走廊自爆。</li>
+                <li><strong>Death</strong>（<code>weapon_zs_deathscythe.lua:45-54</code>）：再按 <code>Reload</code> 直接取消 15s 传送；<code>undead_fallback.lua:266-268</code> 在 <code>&lt;200u</code> 内以 ~22Hz 狂按 <code>Reload</code>，0.05s 就把刚锁定的传送秒取消，且从不在 1500u 远程使用。</li>
+                <li><strong>humantraitor</strong>（<code>sv_zs_classtraits.lua:137</code>）：错配 <code>traits.disguise</code>，<code>undead_fallback.lua:225</code> 在距目标 <code>&gt;220u</code> 时自动按 <code>Reload</code>，把 120s CD 的“穿心剑”大招（6s 无敌+300u AOE）全放空在走廊。</li>
+                <li><strong>Giga Gore / Shadow Child</strong>（<code>undead_fallback.lua:121-128</code>）：全库从未自增 <code>D3bot_BabyCount</code>，<code>canThrowBaby</code> 恒真；撞防线（<code>facesHindrance</code>）时强设 <code>actions.Attack = false</code> 改为扔娃，且因 L258 排除 <code>boss_special</code> 永不按 <code>Reload</code> 释放 150u 群体击倒哭嚎！</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                W6 自爆兵出门拐角就莫名自杀；死神贴脸反复闪现 0.05 秒传送特效却从不抓人；叛徒在出生点刚走两步就开无敌大招空转 6 秒；巨婴站在防线前只知道往墙上丢娃娃就是不挥拳拆墙。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) <code>Chem Burster</code> 严禁由 <code>facesHindrance</code> 触发 <code>Attack</code>，仅当距可见人类/防线核心 <code>&lt;= 260u</code>（配合 +70% 冲锋速度在 2.1s 内冲进人群，爆炸半径 84u）才启动蓄力，蓄力期间全速直冲；(2) <code>Death</code> 检测 <code>not wep:IsTeleporting()</code> 才在 300~1400u 对可见人类单次点按 <code>Reload</code>，传送期间禁止再按 <code>R</code>；(3) <code>humantraitor</code> 移除 <code>disguise</code>，仅在距人类 <code>&lt;= 300u</code> 且被集火或人群密集时按 <code>Reload</code> 开穿心剑；(4) 修复 <code>Giga Child</code> 拆防线保留 <code>Attack</code>，中距才按 <code>Attack2</code> 扔娃，150u 内有人类时按 <code>Reload</code> 哭嚎击倒。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P0" data-cat="class">
+          <div class="issue-top">
+            <span class="pill id">CLS-03</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">职业与技能</span>
+            <h3 class="issue-title">ActionsToButtons 缺失 IN_SPEED 且无客户端按键通道：全阵营护盾、隐身、钻地、装死、铁甲盾全军覆没</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>basics.lua:90-105</code> 的 <code>ActionsToButtons</code> 仅映射了 WASD/Attack/Attack2/Reload/Duck/Jump/Use/Zoom，<strong>完全没有 <code>IN_SPEED</code></strong>！而 <code>gamemode/init.lua:4132-4151</code> 规定亡灵 <code>AltUse</code> 统一由 <code>IN_SPEED</code> 触发。同时 <code>Iron Armor</code> 的蜂窝盾依赖客户端监听 <code>KEY_G</code> 发 <code>zs_ironarmor_skill</code>（<code>ironarmor.lua:84-89</code>），Bot 无客户端无法触发。
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                <code>Shade</code> / <code>Frost Shade</code> / <code>噩梦屠夫</code> 顶着密集枪火从不开 350 HP 暗影盾；<code>Wraith</code> / <code>Tormented Wraith</code> 全程奔跑显形从不按 Shift 潜行；<code>Headcrab</code> 残血在泥地上不会钻地回血；<code>Iron Armor</code> 永远不开绿盾；20+ 僵尸永不装死骗枪。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>在 <code>ActionsToButtons</code> 中增加 <code>actions.AltUse and IN_SPEED or 0</code>，并为高价值技能编写触发条件：暗影系/噩梦屠夫在接近火力线或受集火时自动举盾接近（噩梦屠夫举盾移速仍有 175！）；幽灵系在中距进入人类视野锥时按 Shift 控速隐身靠近；头蟹残血且 <code>wep:CanBurrow()</code> 时钻地回血；为 <code>Iron Armor</code> 在服务端暴露技能触发接口供 Bot 遇枪火时开启 3s 减伤盾。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P0" data-cat="class">
+          <div class="issue-top">
+            <span class="pill id">CLS-04</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">职业与技能</span>
+            <h3 class="issue-title">10+ 远程/突进职业核心技能完全遗漏，且远程职业全部缺乏“视线校验、抛物线抬枪与射程保持”</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><strong>完全遗漏技能（从未触发）</strong>：<code>Charger</code>（漏配冲锋 <code>Attack2</code>）、<code>Poison Zombie</code>（9发毒肉）、<code>Wild Poison Zombie</code>（13发毒肉）、<code>Vile Bloated Zombie</code>（4连毒肉）、<code>Frigid Revenant</code>（3发冰肉）、<code>Poison Headcrab</code>（毒痰）、<code>Barbed Headcrab</code>（射刺）、<code>Tormented Wraith</code>（右键快爪）、<code>噩梦屠夫</code>（远距钩爪错配成 200u 贴脸释放）。</li>
+                <li><strong>已有 trait 但用法畸形</strong>：<code>ghoul_poison</code>（<code>L113</code>）与 <code>shade_throw</code>（<code>L158</code>）均<strong>不检查视线</strong>，隔墙狂喷毒/砸石头；<code>Puke Pus</code> 无 <code>ranged</code> 硬走至 100u 才开喷；<code>Bonemesh</code> / <code>Doom Crab</code> / <code>Extinction Crab</code> 只在 <code>&lt;200u</code> 贴脸放远程（Doom Crab 贴脸放右键会自锁 16 移速 1.875s 白挨打！）；<code>Devourer</code> 不瞄准 <code>GrappleTarget</code>；<code>The Grave Digger</code> 纯近战被错配 <code>undertaker_dart</code> 瞎吼。</li>
+                <li><strong>全阵营无抛物线抬角</strong>：低速抛射体（如 <code>Elder Ghoul</code> 350 u/s、<code>Poison Zombie</code> 380 u/s）直瞄水平射出，中远距全砸地板。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                剧毒僵尸、狂野剧毒、冲锋者、毒头蟹沦为只会慢慢走近贴脸抓的笨蛋；阴影 Boss 隔着墙不停造石头往墙上砸、往自己脚底扔石头，还一头扎进人类霰弹枪口；食尸鬼隔墙吐痰；守墓人边追人边每隔 1.5 秒吼一嗓子。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>重构 <code>sv_zs_classtraits.lua</code> 为<strong>面向本服 75 职业的精确能力配置表</strong>（清除 <code>Zombine</code>/<code>Tank</code>/<code>Roshan</code> 等幽灵规则），引入统一的<strong>远程弹道模块</strong>：复用已有 <code>D3bot.GetTrajectories</code> 计算重力抛物线仰角，要求目标可见（或已知防线暴露面），为 <code>Shade</code>/<code>Frost Shade</code>/<code>Puke Pus</code>/<code>Poison</code> 系提供最佳交战距离保持（中距输出而非贴脸送头），并允许 <code>Shade</code> 优先用 <code>Attack2</code> 抓走人类身旁的无钉物理道具/正搬运木板！
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="class">
+          <div class="issue-top">
+            <span class="pill id">CLS-05</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">职业与技能</span>
+            <h3 class="issue-title">Flesh Creeper（肉虫）停在 56u 外修不了巢、拆友巢无超时死循环、撤退直撞墙且不用大跳</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><strong>距离阈值打架</strong>：<code>undead_fleshcreeper.lua:452</code> 在 <code>&lt;= 56u</code> 即停步按右键；但 <code>weapon_zs_fleshcreeper/init.lua:106</code> 的 <code>BuildingThink</code> 仅沿水平前向测 <strong>32u</strong>！停在 48~56u 时根本够不到巢穴，反去建新巢触发 <code>too_close_to_another_nest</code> 永久原地罚站。</li>
+                <li><strong>拆巢死循环</strong>：<code>STATE_DESTROYING_NEST</code>（<code>L579-590</code>）无超时；若目标巢归属 768u 内另一存活肉虫，<code>prop_creepernest/init.lua:71</code> 免疫伤害，Bot 将永无止境地砍这个无敌巢。</li>
+                <li><strong>撤退绕过导航</strong>：<code>L489</code> 撤退直接 <code>Walk(bot, vol.BackoffPos)</code> 走直线而不走 <code>NextNodeOrNil</code>，一受击就直撞身后墙壁；且从未调用武器 <code>IN_RELOAD</code> 的 350u 高跳（<code>weapon_zs_fleshcreeper/shared.lua:133</code>）。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                肉虫站在残血巢穴两步外对着空气按右键建不出也修不了；或者围着队友的旧巢砍到回合结束；被打撤退时直接顶着墙角跑。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>将 <code>STATE_BUILDING/REPAIRING</code> 停步距离收紧至 <code>&lt;= 28u</code>（建新巢则站定在 <code>BuildPosition - forward * 28</code> 处面向目标点）；为 <code>STATE_DESTROYING_NEST</code> 增加 12s 超时与 <code>OnTakeDamage</code> 保护预检（跳过 768u 内有主巢穴）；撤退改为沿 <code>NextNodeOrNil</code> 导航并在空旷逃生时触发 <code>IN_RELOAD</code> 大跳。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="class">
+          <div class="issue-top">
+            <span class="pill id">CLS-06</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">职业与技能</span>
+            <h3 class="issue-title">Headcrab 每 3~8s 原地罚站 1s 盲目撞墙扑击；毒/刺头蟹前摇与 PounceAuto 时序冲突</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>undead_headcrab.lua:52-69</code> 每 3~8 秒触发 <code>PounceActive</code>，强制 <code>forwardSpeed = 0</code> 静止 1 秒并按 <code>Attack</code>，<strong>不检查前方是否有墙、悬崖或人类</strong>。同时 <code>sv_extend_player.lua:83</code> 的 <code>D3bot_CanPounceToPos</code> 写死初速 <code>400</code> 且不限制最小仰角，与真实 <code>weapon_zs_headcrab</code>（初速 <code>450</code>, <code>vel.z &gt;= 0.45</code> 即 ≥26.7°）及 <code>weapon_zs_poisonheadcrab</code>（初速 <code>470</code>, <code>0.9s</code> 定身前摇）严重不符；<code>PounceAuto</code> 仅设 <code>pouncingTimer = 0.9~1.1s</code>，毒头蟹刚蓄力完还没落地状态就被清掉。
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                头蟹走着走着突然急刹车停在空走廊里发呆 1 秒，然后一头猛撞在面前墙上或跳进深坑；毒头蟹和刺头蟹全程不会远程吐毒/射刺，扑击弧线也总算偏。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>删除无条件周期盲扑逻辑，仅在 <code>CanSeeTarget</code> 且 <code>D3bot_CanPounceToPos</code> 使用各头蟹真实初速（450/470）、最小仰角（<code>vel.z &gt;= 0.45</code>）和前摇时长算通抛物线时才扑击；为 <code>Poison Headcrab</code> / <code>Barbed Headcrab</code> 加入 200~750u 视线内 <code>IN_ATTACK2</code> 远程吐毒/射刺。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="class">
+          <div class="issue-top">
+            <span class="pill id">CLS-07</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">职业与技能</span>
+            <h3 class="issue-title">爬墙能力形同虚设、飞扑转向未到位就歪扑、中局拆解/弹射变身不更新体型参数</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><strong>爬墙过度依赖手工标注</strong>：<code>basics.lua:646-658</code> 仅当节点标了 <code>Climbing == "Needed"</code> 才爬墙，从不在人类位于高处且 <code>weapon:GetClimbSurface()</code> 命中可爬墙面时动态触发；且 <code>Agile Dead</code>/<code>Classic</code>/<code>Super</code> 要求空中 <code>vel^2 &lt; 40000</code> 才贴墙，高速起跳必失败。</li>
+                <li><strong>飞扑歪角</strong>：<code>basics.lua:1016-1020</code> 仅给 <code>0.2s</code>（13 帧 × lerp 0.125）就锁死 <code>pounceLockedAng</code> 发射，若此前背对方向，角还没转过来就斜着飞扑撞墙。</li>
+                <li><strong>中局变身体型滞后</strong>：<code>Zombie/Fast Zombie</code> 拆解为 <code>Torso/Legs</code> 或 <code>Slingshot</code> 弹射变身为 <code>Slingshot Torso</code> 时未重新触发 <code>D3bot_InitializeOrReset</code>，<code>mem.Height/CrouchHeight/HandlerCache</code> 仍保留旧职业数据。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                快僵/撕裂者在普通地图中几乎从不主动爬墙突袭高台；飞扑时经常突然原地定身然后斜 45 度扑到旁边柱子上；被截肢成爬行半身后还以为自己是 72u 高不敢钻矮洞。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 爬墙职业在目标高于自身 <code>&gt; 72u</code>、距墙 <code>&lt; 48u</code> 且 <code>GetClimbSurface()</code> 有效时动态起跳并按住 <code>IN_ATTACK2 + IN_FORWARD</code> 爬墙；(2) <code>PounceAuto</code> 等待 <code>AngleDifference &lt; 8°</code> 才锁角发射，而非固定死等 0.2s；(3) 在 <code>Think</code> 中检测 <code>bot:GetZombieClass() ~= mem.LastClassIdx</code>，一旦中局变身立即刷新 <code>Hull</code>、<code>Height</code> 与 <code>HandlerCache</code>。
+          </div>
+        </article>
+
+        <!-- ==================== 4. DECISION & WEIRDNESS ==================== -->
+        <div id="decision-summary"></div>
+
+        <article class="issue-card" data-sev="P0" data-cat="decision">
+          <div class="issue-top">
+            <span class="pill id">DEC-01</span>
+            <span class="pill p0">P0 致命</span>
+            <span class="pill cat">决策与观感</span>
+            <h3 class="issue-title">围着“已死亡、不可伤害的 ZSDowned 倒地人类布娃娃”原地挥空气，且 250u 锁死无视活人</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>sv_downed.lua:163, 278-288</code> 明确显示倒地人类在引擎中处于 <code>not pl:Alive()</code> 死亡隐藏态，只留布娃娃靠虚血自然衰减，<strong>僵尸近战完全无法命中或加速击杀倒地者</strong>！但 <code>undead_fallback.lua:712-726, 818-820, 936-945</code> 将倒地人类当作正常攻击目标。一旦僵尸走到布娃娃旁（<code>&lt;= 250u</code>），<code>BotTgtFixationDistMin = 250</code> 会同时锁死周边扫描（L688）和受击反击（L777）！
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                人类倒地后，三四只僵尸围在尸体上方对着空气疯狂挥爪，哪怕旁边一米站着活人拿枪打它们背，它们也绝不回头，直到倒地者流血死或者自己卡够 15 秒原地暴毙——<strong>全服观感最违和的智障名场面</strong>。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong><strong>禁止僵尸直接攻击倒地人类</strong>！仅当场上有存活人类正在救援（<code>Director.IsRescuing(pl)</code>）时对<strong>救援者</strong>给予最高追杀权重；若场上已无任何站立人类只剩倒地者，改为游走警戒/拆部署物与水晶，而不是站在布娃娃脸上挥空气。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="decision">
+          <div class="issue-top">
+            <span class="pill id">DEC-02</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">决策与观感</span>
+            <h3 class="issue-title">决策更新严重滞后：4.5s 周边失明 + 250u 盲目锁死 + 1s 尸体追击 + 受击换靶不走 SetTgt</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><code>undead_fallback.lua:726</code>：锁定目标后 <code>nextUpdateSurroundingPlayers = now + 4.5</code>（头蟹 5s），整整 4.5 秒内完全无视更近或贴脸路过的新人类。</li>
+                <li><code>undead_fallback.lua:688, 777</code>：目标在 <code>250u</code> 内哪怕隔着防线/二楼摸不到，也不会切换去打身后贴脸射自己的活人。</li>
+                <li><code>undead_fallback.lua:732</code>：每 <code>0.9~1.1s</code> 才检查一次目标是否存活/变僵尸，目标死后还傻跑 1 秒。</li>
+                <li><code>undead_fallback.lua:780</code>：受击直接写 <code>mem.TgtOrNil = attacker</code> 未调 <code>D3bot_SetTgtOrNil</code>（残留 <code>PosTgtOrNil</code>），且 <code>sv_extend_player.lua:545</code> 每帧 <code>MaxAStarPerTick = 3</code> 节流在 24 僵尸团战时排队 8+ 帧继续沿旧反方向路跑。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                人类从僵尸身边擦肩而过或背后开枪，僵尸常常毫无反应继续闷头追远处原目标；目标刚被队友抓死，后面几只僵尸还要冲着空气再跑一秒才齐刷刷转身。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 目标合法性校验改为每帧零成本检查（<code>IsValid &amp;&amp; Alive &amp;&amp; Team</code>），死亡瞬间 0 延迟切换；(2) 周边近敌扫描频率提升至 <code>0.2~0.3s</code>，引入<strong>基于“可达路径距离 + 视线 + 威胁度”的滞回评分切换</strong>（新目标显著更近或贴脸伤害者立刻切，隔墙/隔防线目标不再享受 250u 锁定豁免）；(3) 受击统一调用 <code>D3bot_SetTgtOrNil</code> 并标 <code>ForceRecomputePath = true</code>，放宽每帧 A* 上限（不考虑性能时可完全解除）。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="decision">
+          <div class="issue-top">
+            <span class="pill id">DEC-03</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">决策与观感</span>
+            <h3 class="issue-title">每帧重掷 0~0.4s 随机提前量 + 起步/挤人狂挥爪按 E + 出生甩头，观感极度鬼畜</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><strong>视角高频抽搐</strong>：<code>basics.lua:846</code> 每帧调用 <code>D3bot_GetAttackPosOrNilFuture(nil, math.Rand(0, 0.4))</code>，面对 250 u/s 横移人类时，目标点每帧（66Hz）在 <code>0~100u</code> 间剧烈跳动！</li>
+                <li><strong>乱抓空气与狂按 E</strong>：<code>basics.lua:588, 709-716</code> 只要移速 <code>&lt; 0.25*maxSpeed</code>（起步加速、上坡、涉水、被队友挡路、Boss 蓄力减速）即判 <code>facesHindrance</code>，立刻 <code>Attack=true</code> 且 <code>Use=true</code>！</li>
+                <li><strong>出生瞬间甩头</strong>：<code>sv_extend_player.lua:414</code> 初始化 <code>mem.Angs = angle_zero</code> 覆盖了出生随机朝向；空中无论落差多小（<code>basics.lua:643</code>）都会抽搐按蹲。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                僵尸追击侧跑人类时脑袋像帕金森一样高频左右抖动；出生点刚刷出一群僵尸互相卡位，全员对着队友屁股疯狂挥爪发出刺耳抓空音效；走下 12u 台阶还要在空中抽一下腿。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) 提前量改为根据真实距离与近战前摇计算的确定性平滑预测（<code>clamp(dist / speed, 0, meleeDelay)</code>），绝不每帧 <code>math.Rand</code>；(2) 仅当正前方 <code>MeleeReach + 12</code> 内实际检测到敌对玩家/可破防线/部署物/锁门时才触发 <code>Attack</code>，被队友或空气减速时严禁挥爪；(3) <code>D3bot_InitializeOrReset</code> 将 <code>mem.Angs</code> 设为 <code>self:EyeAngles()</code>；空中收腿仅在主动起跳上升/翻越期间启用。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P1" data-cat="decision">
+          <div class="issue-top">
+            <span class="pill id">DEC-04</span>
+            <span class="pill p1">P1 高危</span>
+            <span class="pill cat">决策与观感</span>
+            <h3 class="issue-title">波末“防线埋伏（Ambush）”不走寻路直撞墙壁，遇敌反应滞后 0.5s 原地挨打</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>sv_zs_director.lua:647-654</code> 专门挑选<strong>被实心墙遮挡</strong>的藏身点；但 <code>undead_fallback.lua:405-423</code> 走向 <code>vol.AmbushPosition</code> 时完全绕过 NavMesh，直接计算 <code>vol.AmbushPosition - botPos</code> 走直线！且到达藏身点蹲下后（<code>Attack = false, speed = 0</code>），解除埋伏只在 <code>ThinkFunction</code> 每 <code>0.5s</code>（<code>L628</code>）检查一次，人类冲到脸前要傻蹲半秒才站起来还手。
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                每波最后 10 秒，场上僵尸突然集体停止进攻，有一半开始一头撞在拐角墙壁上原地推墙 30 秒，另一半躲在墙角蹲着、人类走过来先白打半秒才醒过来。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>前往埋伏点必须设置 <code>D3bot_SetPosTgtOrNil</code> 严格沿 NavMesh 寻路（而非直线向量）；处于蹲伏埋伏态时，一旦受伤（<code>OnTakeDamage</code>）或近距可见人类（每 0.1s 检）立即 0 延迟退出埋伏反扑；且正在激烈交战（距离人类 <code>&lt; 350u</code> 或近 3s 内造成/受到伤害）的僵尸禁止突然掉头去埋伏。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P2" data-cat="decision">
+          <div class="issue-top">
+            <span class="pill id">DEC-05</span>
+            <span class="pill p2">P2 中危</span>
+            <span class="pill cat">决策与观感</span>
+            <h3 class="issue-title">死亡热力代价（ZombieDeathCost）只增不减且衰减逻辑被默认开关关闭，中后期致僵尸绕远打转</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <p>
+                <code>handle.lua:252</code> 每次僵尸阵亡即给当前导航边累加 <code>+300</code> 死亡代价（<code>sv_config.lua:28</code>）。但 <code>node_metadata.lua:76-109</code> 第一行就写了 <code>if not D3bot.SurvivorsEnabled then return end</code>（默认就是 <code>false</code>！），而且衰减循环里<strong>压根只衰减 <code>nodeMetadata</code>，从未衰减 <code>linkMetadata.ZombieDeathCost</code></strong>！
+              </p>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                打到第 4~6 波，人类主力防线门口死了上百只僵尸后，门口导航边代价飙升到 30,000+，占 1/3 比例开启 <code>ConsidersPathLethality</code> 的僵尸开始宁愿绕全图兜大圈子也不走近路支援正面。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>解除衰减循环对 <code>D3bot.SurvivorsEnabled</code> 的绑定，为 <code>linkMetadata.ZombieDeathCost</code> 增加指数衰减（如每 5s ×0.85）及上限封顶（如 <code>max = 1200</code>），使绕后分流保持合理比例而非彻底放弃正面。
+          </div>
+        </article>
+
+        <article class="issue-card" data-sev="P2" data-cat="decision">
+          <div class="issue-top">
+            <span class="pill id">DEC-06</span>
+            <span class="pill p2">P2 中危</span>
+            <span class="pill cat">决策与观感</span>
+            <h3 class="issue-title">SmartSpawn 确定性扎堆同一点送头、拆水晶出生点死分支、波间乌鸦原地挂机</h3>
+          </div>
+          <div class="issue-grid">
+            <div class="issue-block">
+              <div class="issue-block-label">源码根因定位</div>
+              <ul>
+                <li><code>sv_zs_director.lua:308-319</code>：<code>SelectSmartSpawn</code> 每次都严格选排序第 1 个头顶通畅的出生点，不带随机温度、不考虑多方向包抄或该点是否被人类火力封锁。</li>
+                <li><code>handle.lua:146</code>：永久硬编码 <code>local targetBehavior = "attack_humans"</code>，导致 <code>SelectSmartSpawn</code> 与 <code>selectNestSpawnTarget</code> 中精心写的 <code>"attack_sigil"</code> 分流选点逻辑全部成为死代码！</li>
+                <li><code>sv_config.lua:54</code>：默认 <code>DisableBotCrows = true</code>，波间僵尸变成乌鸦后全员原地发呆；即便开启，<code>undead_crow.lua:52-57</code> 也只是 50% 随机乱按跳对着地面节点+64u 乱撞。</li>
+              </ul>
+            </div>
+            <div class="issue-block">
+              <div class="issue-block-label">对局表现（玩家视角）</div>
+              <p>
+                人类只需架枪瞄准离自己最近的 1 个巢穴/毒气口就能像打地鼠一样无限收割排队刷出的僵尸，全无多面夹击感；波间满地站着一动不动的乌鸦显得十分出戏。
+              </p>
+            </div>
+          </div>
+          <div class="issue-fix">
+            <strong>修复方案：</strong>(1) <code>SelectSmartSpawn</code> 在距离最短的前 3 个可用出生点/巢穴间按距离倒数加权随机抽样，实现多路包抄；(2) 按 <code>ObjectiveSplitPct</code> 真正传入 <code>"attack_sigil"</code> 行为，让拆水晶小队就近从水晶侧出生；(3) 优化乌鸦飞行控制（空中按住 <code>IN_JUMP + IN_FORWARD</code> 按 3D 航点盘旋侦察）并可选择性启用。
+          </div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- 75 CLASS MATRIX -->
+    <section id="class-matrix">
+      <div class="sec-head">
+        <h2>全部 75 个僵尸职业 AI 智商适配全景矩阵 <span class="count-note" id="clsCountNote">显示 75 / 75 个职业</span></h2>
+        <span class="sec-sub">逐一核对 gamemode/zombieclasses/ 全部 75 职业与 71 把 SWEP 机制 vs d3bot 实际执行行为</span>
+      </div>
+
+      <div class="toolbar">
+        <div class="btn-group" id="clsStatusFilters">
+          <button class="filter-btn active" data-st="ALL">全部 (75)</button>
+          <button class="filter-btn" data-st="broken">反噬/瘫痪 (7)</button>
+          <button class="filter-btn" data-st="missing">核心技能遗漏/错配 (16)</button>
+          <button class="filter-btn" data-st="rough">粗糙可用/细节欠佳 (30)</button>
+          <button class="filter-btn" data-st="ok">基本匹配 (19)</button>
+          <button class="filter-btn" data-st="disabled">已禁用 (3)</button>
+        </div>
+        <div class="btn-group" id="clsTierFilters">
+          <button class="filter-btn active" data-tier="ALL">全部分类</button>
+          <button class="filter-btn" data-tier="常规">常规 (32)</button>
+          <button class="filter-btn" data-tier="Boss">Boss (18)</button>
+          <button class="filter-btn" data-tier="MiniBoss">MiniBoss (6)</button>
+          <button class="filter-btn" data-tier="隐藏衍生">隐藏/衍生 (16)</button>
+          <button class="filter-btn" data-tier="禁用">禁用 (3)</button>
+        </div>
+        <input class="search-input" id="clsSearch" type="text" placeholder="搜索职业名、武器名或技能关键字...">
+      </div>
+
+      <div class="table-wrap" style="max-height: 620px; overflow-y: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:155px;">职业名称 (CLASS.Name)</th>
+              <th style="width:76px;">类型</th>
+              <th style="width:185px;">SWEP / 关键参数</th>
+              <th style="width:105px;">AI 适配评级</th>
+              <th style="width:270px;">真实职业与武器核心机制</th>
+              <th>d3bot 当前表现与缺失审查</th>
+            </tr>
+          </thead>
+          <tbody id="classTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SCENARIOS -->
+    <section id="scenarios">
+      <div class="sec-head">
+        <h2>对局全场景智商推演与检核结论</h2>
+        <span class="sec-sub">覆盖常规防守、复杂建筑、Boss 波、PvE 倒地、残局水晶等 6 大典型实战场景</span>
+      </div>
+
+      <div class="scenario-grid">
+        <div class="scenario-card">
+          <h3>场景 1：人类与僵尸隔着薄墙 / 窗户 / 栏杆对峙</h3>
+          <div class="scenario-step"><strong>当前结果：</strong><span class="status-bad">极易失效（顶墙/空挥/穿墙锁防线）</span></div>
+          <div class="scenario-step"><strong>触发链：</strong>(1) 隔实心薄墙：在 SourceNav 或稀疏/密集 D3botNav 下解析到错侧节点 → <code>NextNode=nil</code> → 直线撞墙；若墙背面贴防线，<code>ignoreworld=true</code> 直接穿墙锁定空挥；(2) 隔矮墙/窗户：<code>EyePos</code> 可见 → 放弃导航点直线撞矮墙死锁。</div>
+          <div class="scenario-step"><strong>理想智商：</strong>脚+胸双高 <code>TraceHull</code> 验证物理直通性；不可直通时强制沿同侧 NavMesh 绕门/找窗破防，严禁穿墙锁实体。</div>
+        </div>
+
+        <div class="scenario-card">
+          <h3>场景 2：人类多层防线（木板 + 神盾板 + 未上钉杂物 + 炮塔）</h3>
+          <div class="scenario-step"><strong>当前结果：</strong><span class="status-bad">断层严重（漏神盾板/杂物死锁/1.5s 切换滞后）</span></div>
+          <div class="scenario-step"><strong>触发链：</strong>神盾板 <code>prop_aegisboard</code> 不在 WorldCache；未上钉沙发堵门陷入“既不打也不拉黑”；打碎外层木板后要等 1.5s 才扫内层；拆防线时 <code>movePos</code> 仍指向人类导致 50~108u 射程外滑步空挥；毒系/冲锋/阴影/巨婴不发挥破防优势。</div>
+          <div class="scenario-step"><strong>理想智商：</strong>按前进方向实时识别全部挡路实体（含神盾板与未上钉重物），无缝切换最近破损面并贴至 <code>MeleeReach-4</code> 稳定输出；远程/冲锋/巨婴协同破防。</div>
+        </div>
+
+        <div class="scenario-card">
+          <h3>场景 3：Boss 波降临（鬼火 / 死神 / 阴影 / 呕吐 / 巨婴 / 叛徒）</h3>
+          <div class="scenario-step"><strong>当前结果：</strong><span class="status-bad">重灾区（多数 Boss 实际战力不足玩家 20%）</span></div>
+          <div class="scenario-step"><strong>触发链：</strong>飞行鬼火死按下降贴地空炸；死神 22Hz 连按 R 秒断自己传送；叛徒远距空放 120s 无敌大招；巨婴遇防线禁拳只丢娃且永不哭嚎；呕吐怪硬冲 100u 才喷；阴影隔墙砸石头、不开盾、不抢人类手里木板；大体型 Boss 被 FlowField 塞进 40u 矮管道。</div>
+          <div class="scenario-step"><strong>理想智商：</strong>为每个 Boss 类别落实专属距离区间、技能前摇保护与体型独立寻路，让 Boss 真正打出压迫感。</div>
+        </div>
+
+        <div class="scenario-card">
+          <h3>场景 4：PvE 倒地救援（ZSDowned）与多目标混战</h3>
+          <div class="scenario-step"><strong>当前结果：</strong><span class="status-bad">极度违和（围尸空挥 + 挨打不回头）</span></div>
+          <div class="scenario-step"><strong>触发链：</strong>识别 <code>ZSRescuing</code> 优先追杀救人者思路正确，但错把不可伤害的倒地人类设为 <code>CanBeTgt</code>；僵尸跑到布娃娃上方狂挥空气且被 <code>250u</code> 锁定屏蔽了活人检测与受击反击；目标切完又冻结 <code>4.5s</code> 周边感知。</div>
+          <div class="scenario-step"><strong>理想智商：</strong>彻底移出倒地者攻击资格，改为以倒地位置为“诱饵热点”优先猎杀靠近的救援者与活人；受贴脸伤害立即转身反击。</div>
+        </div>
+
+        <div class="scenario-card">
+          <h3>场景 5：垂直立体地图（竖梯 / 高台 / 通风管 / 跳箱）</h3>
+          <div class="scenario-step"><strong>当前结果：</strong><span class="status-warn">部分修复但仍脆弱</span></div>
+          <div class="scenario-step"><strong>触发链：</strong>D3botNav 竖梯 3D 速度与抬头已修，但梯顶仍强按 <code>Use+Jump</code> 并停顿 0.5s 易跌落；SourceNav 无梯子边标注；50% 随机吞跳影响精准跳跃；快僵/撕裂者从不动态爬墙抄高台；矮障碍物（桌/栏杆）不自动起跳翻越。</div>
+          <div class="scenario-step"><strong>理想智商：</strong>稳定边沿触发跳跃、自动跨障起跳、梯顶平顺上岸，爬墙系主动利用墙面奇袭高台人类。</div>
+        </div>
+
+        <div class="scenario-card">
+          <h3>场景 6：筑巢运营、波末埋伏、智能重生与残局拆水晶</h3>
+          <div class="scenario-step"><strong>当前结果：</strong><span class="status-warn">机制齐全但衔接脱节</span></div>
+          <div class="scenario-step"><strong>触发链：</strong>肉虫 56u 停步与 32u 修巢射线冲突；拆有主旧巢死循环；波末埋伏走直线撞墙且解除慢 0.5s；SmartSpawn 永远挤同一点送头且 <code>attack_sigil</code> 是死分支；中后期死亡热力不衰减致 1/3 僵尸绕全图。</div>
+          <div class="scenario-step"><strong>理想智商：</strong>肉虫精准贴近建修巢并会大跳脱身；埋伏严格走 NavMesh 且接敌瞬解；重生多点包抄与拆水晶联动；死亡热力带衰减封顶。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROADMAP -->
+    <section id="roadmap">
+      <div class="sec-head">
+        <h2>按优先级排布的落地修复路线图</h2>
+        <span class="sec-sub">不考虑性能预算，以“彻底消除智障观感 + 释放 75 职业真实战术智商”为唯一目标</span>
+      </div>
+
+      <div class="roadmap-phase">
+        <h3><span class="pill p0">Phase 1 · P0 止血</span> 立即消除 10 项致命死锁、空挥与 Boss 反噬（改动收益最高）</h3>
+        <ol>
+          <li><strong>拆解“可见”与“可直行”</strong>：在 <code>basics.lua:831</code> 引入脚/胸双高 <code>TraceHull</code> 地面直通验证，撞墙后强制沿 NavMesh 走 2.0s，彻底根治隔矮墙/窗台/栏杆顶死。</li>
+          <li><strong>补齐薄墙全覆盖 & 移除防线 <code>ignoreworld=true</code></strong>：在 <code>1_navmesh.lua</code> 去掉 320u 截断与 12 候选上限，给 SourceNav 补薄墙选点/推进保护；移除 <code>sv_extend_player.lua:208,275,292</code> 的 <code>ignoreworld=true</code>，杜绝隔实心墙锁防线。</li>
+          <li><strong>移除倒地人类攻击资格</strong>：在 <code>undead_fallback.lua:818-820, 712-722</code> 不再将 <code>ZSDowned</code> 玩家当近战目标，只保留 <code>Director.IsRescuing</code> 优先猎杀活人救援者。</li>
+          <li><strong>修补 5 大反噬职业</strong>：新增 <code>undead_wisp.lua</code> 3D 飞行控制；<code>Chem Burster</code> 禁止 <code>facesHindrance</code> 触发左键；<code>Death</code> 传送期间禁按 <code>R</code> 并改 300~1400u 触发；<code>humantraitor</code> 移出 <code>disguise</code> 改 300u 内开大；<code>Giga Child</code> 拆防线保留 <code>Attack</code> 并加 150u <code>Reload</code> 哭嚎。</li>
+          <li><strong>补齐 <code>prop_aegisboard</code> 与大体型独立 A*</strong>：将神盾板写入 <code>sv_zs_worldcache.lua</code>；对 <code>CrouchHeight &gt; 36</code> 或 <code>HullWidth &gt; 32</code> 的大体型僵尸禁用共享 FlowField 并在寻路中校验宽度。</li>
+        </ol>
+      </div>
+
+      <div class="roadmap-phase">
+        <h3><span class="pill p1">Phase 2 · P1 智商跃升</span> 全面打通 75 职业专属技能、防线无缝衔接与快速决策</h3>
+        <ol>
+          <li><strong>补齐 <code>IN_SPEED</code> 映射与全职业能力表</strong>：在 <code>ActionsToButtons</code> 映射 <code>IN_SPEED</code>；全面补齐 <code>Charger</code> 冲锋、<code>Poison/Wild Poison/Vile Bloated/Frigid Revenant/Poison&amp;Barbed Headcrab</code> 远程弹道、<code>Puke Pus</code> 中距喷吐、<code>Shade</code> 抓物/开盾/风筝、<code>Wraith</code> 隐身与双爪、<code>噩梦屠夫</code> 远距钩+盾、<code>Iron Armor</code> 服务端开盾、<code>Howler</code> 240u 战吼。</li>
+          <li><strong>接入统一抛物线瞄准 + 视线校验</strong>：所有远程投射物（毒肉/冰肉/骨块/岩石/毒痰/钩爪）统一经 <code>CanSeeTarget</code> 校验并调用 <code>D3bot.GetTrajectories</code> 计算重力抬角与目标速度提前量。</li>
+          <li><strong>重构防线无缝切换与站位</strong>：按前进方向多高度预扫防线与未上钉挡路杂物，取消 1.5s 扫描静默期，锁定防线时同步修正 <code>movePos</code> 至 <code>MeleeReach-4</code> 处再挥爪；门交互增加开关态检测。</li>
+          <li><strong>提速决策与消除抽搐观感</strong>：每帧校验目标存活；周边扫描提频至 0.25s 并用滞回评分取代 250u 硬锁与 4.5s 盲期；移除 <code>math.Rand(0, 0.4)</code> 每帧随机抖动；移除 <code>facesHindrance</code> 无脑挥爪按 E；修复肉虫 56u/32u 冲突与头蟹盲扑。</li>
+          <li><strong>动态爬墙、精准翻障与健壮脱困</strong>：爬墙系面对高台目标主动调用 <code>GetClimbSurface()</code> 爬墙；去掉 50% 吞跳并增加矮障碍自动起跳翻越；黑名单改为单 Bot 软惩罚；Boss 脱困改为传送到 120~400u 外宽松通畅节点；监测中局变身实时刷新体型。</li>
+        </ol>
+      </div>
+
+      <div class="roadmap-phase">
+        <h3><span class="pill p2">Phase 3 · P2 战术抛光</span> 群体配合、动态配兵与残局运营</h3>
+        <ol>
+          <li><strong>按 <code>CLASS.Attack</code> 动态配兵</strong>：<code>ClassTraits</code> 读取 <code>CLASS.Attack</code> 真实对人/对物伤，根据防线强度动态在 <code>"barricade"</code> / <code>"chase"</code> 间调整刷兵权重。</li>
+          <li><strong>多路包抄重生与水晶分流</strong>：<code>SelectSmartSpawn</code> 在前 3 近出生点加权分散；真正激活 <code>attack_sigil</code> 分流选点；波末埋伏改走 NavMesh 寻路且遇敌瞬解。</li>
+          <li><strong>热力衰减与乌鸦飞行</strong>：为 <code>ZombieDeathCost</code> 增加指数衰减与封顶；移除 <code>node_metadata.lua</code> 对 <code>SurvivorsEnabled</code> 的前置拦截；优化乌鸦 3D 盘旋逻辑。</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+// ==================== 75 ZOMBIE CLASSES VERIFIED DATASET ====================
+const CLASSES = [
+  // ---- 32 Regular Classes ----
+  { name: "Zombie", tier: "常规", swep: "weapon_zs_zombie · W0 · 400HP/165Spd", status: "ok", statusText: "基本匹配", mech: "基础近战；装死；濒死假死复活；低位致死拆解为 Torso/Legs", gap: "基本近战可用；装死未用；中局拆解为 Torso/Legs 时不刷新 Hull/Height 缓存" },
+  { name: "Agile Dead", tier: "常规", swep: "weapon_zs_agiledead · W0 · 250HP/220Spd · 16x58", status: "rough", statusText: "粗糙可用", mech: "高速；空中 vel²<40000 按右键爬墙（125/50 u/s）", gap: "ClassTraits 给了 pounce+climb，但无飞扑且从不动态爬墙，高速起跳不控速会贴墙失败" },
+  { name: "Ghoul", tier: "常规", swep: "weapon_zs_ghoul · W0 · 400HP/175Spd", status: "rough", statusText: "粗糙可用", mech: "近战毒伤+虚弱；右键抛 5 发毒肉（660 u/s，CD 3s）；装死", gap: "会按 Attack2，但无视线检查（隔墙乱吐）、无抛物线抬角、不保持射程" },
+  { name: "Frigid Ghoul", tier: "常规", swep: "weapon_zs_chilledghoul · W0 · 440HP/175Spd", status: "rough", statusText: "粗糙可用", mech: "近战 8s 霜冻+寒腿；右键抛 3 发冰肉（750 u/s）；装死", gap: "同 Ghoul：隔墙乱吐、无抛物线抬角、不控距" },
+  { name: "Wraith", tier: "常规", swep: "weapon_zs_wraith · W0 · 270HP/150Spd", status: "missing", statusText: "技能遗漏", mech: "动态隐身（越慢/越远越透明）；按 Shift(IN_SPEED) 限速 40 潜行", gap: "ActionsToButtons 无 IN_SPEED，全程奔跑显形硬冲正面枪线，毫无隐身绕后意识" },
+  { name: "Headcrab", tier: "常规", swep: "weapon_zs_headcrab · W0 · 140HP · 12x18", status: "rough", statusText: "粗糙可用", mech: "左键直扑（450 u/s, vel.z≥0.45）；R/Shift 泥地钻地回血", gap: "每 3~8s 原地停 1s 盲目撞墙扑；初速/仰角参数错配(400)；永不钻地回血；无防线扫描" },
+  { name: "Flesh Creeper", tier: "常规", swep: "weapon_zs_fleshcreeper · W0 · 350HP · 0.65x", status: "rough", statusText: "粗糙可用", mech: "长按右键≥1s 在前 32u 建/修巢；R 键 350u 大跳；左键拆巢×3", gap: "56u 停步与 32u 射线冲突致原地修不了巢；拆友巢无超时死循环；撤退撞墙；不用 R 跳" },
+  { name: "Gore Blaster Zombie", tier: "常规", swep: "weapon_zs_zombie_gore_blaster · W0 · 440HP/180Spd", status: "ok", statusText: "基本匹配", mech: "近战流血+高拆物伤(28)；非自杀死亡 105u 范围炸", gap: "基础拆防线近战行为合适，但未读取 CLASS.Attack 且 OnDeath 未切 barricade 权重" },
+  { name: "Bloated Zombie", tier: "常规", swep: "weapon_zs_bloatedzombie · W2 · 650HP/125Spd", status: "ok", statusText: "基本匹配", mech: "高血低速近战肉盾；装死（死亡毒爆已在源码注释禁用）", gap: "纯近战推进基本匹配；装死未用" },
+  { name: "Elder Ghoul", tier: "常规", swep: "weapon_zs_elderghoul · W2 · 350HP/165Spd", status: "rough", statusText: "粗糙可用", mech: "受伤≥5 溅毒肉；右键抛 4 发毒肉（极低初速 350 u/s）", gap: "会按 Attack2，但 350 u/s 初速无重力抬角，稍远全砸地板且隔墙乱吐" },
+  { name: "Fast Headcrab", tier: "常规", swep: "weapon_zs_fastheadcrab · W2 · 80HP/230Spd · 12x18", status: "rough", statusText: "粗糙可用", mech: "高速高频飞扑（空0.6s/中0.75s），不可钻地", gap: "受 undead_headcrab 定时 1s 停步盲扑拖累，严重浪费高移速与高频扑优势" },
+  { name: "Fast Zombie", tier: "常规", swep: "weapon_zs_fastzombie · W2 · 300HP/255Spd · 16x58", status: "rough", statusText: "粗糙可用", mech: "静快/动慢双态抓；地面右键 700 u/s 飞扑；空中右键 250 u/s 爬墙", gap: "不主动动态爬墙；PounceAuto 0.2s 盲锁易歪扑；中局拆解为 Torso/Legs 不更新体型" },
+  { name: "Slingshot Zombie", tier: "常规", swep: "weapon_zs_fastzombie_slingshot · W2 · 360HP/235Spd", status: "rough", statusText: "粗糙可用", mech: "地面右键 0.33s 弹射变身为 Slingshot Torso（910 u/s 撞击减速）；爬墙", gap: "PounceAuto 易歪扑；弹射变身后未立即刷新小型 Hull 高度与缓存" },
+  { name: "Shadow Lurker", tier: "常规", swep: "weapon_zs_shadowlurker · W2 · 330HP · 16x22", status: "ok", statusText: "基本匹配", mech: "矮身爬行；近战抗性×0.5；命中致盲 dimvision 5s", gap: "矮体近战基本可用，但缺乏利用低掩体接近的意识" },
+  { name: "Shadow Walker", tier: "常规", swep: "weapon_zs_shadowwalker · W2 · 440HP/180Spd", status: "ok", statusText: "基本匹配", mech: "近战抗性×0.5；命中 dimvision 6s；装死", gap: "近战行为基本匹配；装死未用" },
+  { name: "Skeletal Crawler", tier: "常规", swep: "weapon_zs_skeletallurker · W2 · 150HP · 16x22", status: "ok", statusText: "基本匹配", mech: "矮身骷髅抗性（子弹×0.36）", gap: "基础矮身近战推进可用" },
+  { name: "Skeletal Walker", tier: "常规", swep: "weapon_zs_skeleton · W2 · 200HP/150Spd", status: "ok", statusText: "基本匹配", mech: "骷髅抗性（子弹×0.36）；装死", gap: "基础近战可用；装死未用" },
+  { name: "Tormented Wraith", tier: "常规", swep: "weapon_zs_tormentedwraith · W2 · 300HP/150Spd", status: "missing", statusText: "技能遗漏", mech: "隐身+Shift 潜行；左慢重爪(0.8s/43伤) vs 右快轻爪(0.4s/21伤)；低血狂暴", gap: "无 Shift 潜行，且永远只用 0.8s 慢爪挥空移动目标，从未用 0.4s 右键快爪补刀" },
+  { name: "Bloodsucker Headcrab", tier: "常规", swep: "weapon_zs_bloodsucker_headcrab · W3 · 100HP/230Spd", status: "rough", statusText: "粗糙可用", mech: "高速扑咬命中回血 6 + 7.2 腿伤 + sickness 5s", gap: "同 Fast Headcrab：被定时 1s 停步盲扑严重拖累，无防线扫描" },
+  { name: "Poison Headcrab", tier: "常规", swep: "weapon_zs_poisonheadcrab · W3 · 170HP · 12x18", status: "missing", statusText: "技能遗漏", mech: "左 0.9s 蓄力毒扑(470 u/s, 34毒)；右 0.8s 蓄力吐 900 u/s 毒痰", gap: "undead_headcrab 从不按 Attack2 吐毒！且 PounceAuto 计时与 0.9s 蓄力冲突" },
+  { name: "Vile Bloated Zombie", tier: "常规", swep: "weapon_zs_vilebloatedzombie · W3 · 700HP/135Spd", status: "missing", statusText: "技能遗漏", mech: "近战 50% 转毒；右键 0.8s 后 4 连喷毒肉（400 u/s）", gap: "ClassTraits 完全遗漏！从不触发 IN_ATTACK2，纯慢走近战白废远程压制" },
+  { name: "Barbed Headcrab", tier: "常规", swep: "weapon_zs_barbedheadcrab · W4 · 200HP · 12x18", status: "missing", statusText: "技能遗漏", mech: "左蓄力流血扑(18+18, 拆物36)；右蓄力射 900 u/s 骨刺", gap: "同毒头蟹：从不按 Attack2 射刺，且蓄力扑与定时盲扑冲突" },
+  { name: "Frigid Revenant", tier: "常规", swep: "weapon_zs_frigidrevenant · W4 · 600HP/180Spd", status: "missing", statusText: "技能遗漏", mech: "近战暗视+霜冻+寒腿；右键/R 抛 3 发冰肉（750 u/s）", gap: "ClassTraits 漏匹配（名字不含 ghoul），从不释放右键/R 远程冰肉！" },
+  { name: "Iron Armor", tier: "常规", swep: "weapon_zs_ironarmor · W4 · 280HP/180Spd", status: "missing", statusText: "技能遗漏", mech: "物理 G 键发 zs_ironarmor_skill 开 3s 蜂窝盾（子弹伤×0.5，CD 20s）", gap: "Bot 无客户端发不出 KEY_G 命令，完全无法开盾；又被错归 large_hull_duck/boss_special 乱按无效右键" },
+  { name: "Lacerator", tier: "常规", swep: "weapon_zs_lacerator · W4 · 450HP/270Spd · 16x58", status: "rough", statusText: "粗糙可用", mech: "高速爬墙+飞扑（飞扑对物强力推力，普通近战对物略低）", gap: "同 Fast Zombie：不动态爬墙，PounceAuto 0.2s 锁角易歪扑" },
+  { name: "Charger", tier: "常规", swep: "weapon_zs_lacerator_charging · W4 · 700HP/220Spd", status: "missing", statusText: "技能遗漏", mech: "近战流血；地面右键 0.35s 蓄力冲锋（2.5x 极速 + 1.75s 击倒 + 60 伤双倍拆防线）", gap: "ClassTraits 完全漏匹配 charger！整局从不按 Attack2 冲锋，废掉最强破防与控场技" },
+  { name: "Noxious Ghoul", tier: "常规", swep: "weapon_zs_noxiousghoul · W4 · 640HP/185Spd", status: "rough", statusText: "粗糙可用", mech: "受伤溅毒肉；近战 32 毒+虚弱；右键 7 发扇形毒肉（400 u/s）", gap: "会按 Attack2，但隔墙乱喷且 400 u/s 无重力抬角，远距砸地" },
+  { name: "Poison Zombie", tier: "常规", swep: "weapon_zs_poisonzombie · W4 · 880HP/150Spd · 16x64", status: "missing", statusText: "技能遗漏", mech: "高血高跳(200)；右键减速 1s 蓄力抛 9 发扇形毒肉（380 u/s）", gap: "ClassTraits 漏配 ranged/ghoul_poison！从不按 Attack2 抛 9 发毒肉，纯当慢速肉盾" },
+  { name: "Skeletal Shambler", tier: "常规", swep: "weapon_zs_skelesham · W5 · 360HP/155Spd", status: "ok", statusText: "基本匹配", mech: "骷髅抗性 + 濒死 slump 复活；装死", gap: "近战推进基本匹配；装死未用" },
+  { name: "Wild Poison Zombie", tier: "常规", swep: "weapon_zs_wildpoisonzombie · W5 · 920HP/150Spd", status: "missing", statusText: "技能遗漏", mech: "右键减速 1s 蓄力抛 13 发扇形毒肉（420 u/s）", gap: "同 Poison Zombie：完全遗漏远程抛射，13 发弹幕一次都不用！" },
+  { name: "Chem Burster", tier: "常规", swep: "weapon_zs_burster · W6 · 350HP/225Spd", status: "broken", statusText: "机制反噬", mech: "无近战！左键触发不可逆 2.1s 蓄力加速(+70%)自爆（满充 84u 39 毒伤）", gap: "严重反噬：basics.lua 遇 facesHindrance(撞墙/卡队友/门)就按 Attack，出门蹭墙即原地自爆白给！" },
+  { name: "Eradicator", tier: "常规", swep: "weapon_zs_eradicator · W6 · 660HP/150Spd", status: "ok", statusText: "基本匹配", mech: "高血近战 + 每命一次低伤濒死高回血复活（+130HP）", gap: "纯近战推进基本匹配" },
+
+  // ---- 18 Boss Classes ----
+  { name: "Ancient Nightmare", tier: "Boss", swep: "weapon_zs_anightmare · 7000HP/170Spd", status: "ok", statusText: "基本匹配", mech: "7000 血 55 高伤纯近战骷髅 Boss", gap: "纯近战匹配良好；boss_special 偶按无效右键/R 仅轻微多余" },
+  { name: "Bonemesh", tier: "Boss", swep: "weapon_zs_bonemesh · 4800HP/195Spd · 16x58", status: "missing", statusText: "技能错配", mech: "右键 1.1s 短 CD 抛高伤骨肉炸弹（600 u/s）", gap: "无 ranged trait，仅在 boss_special (<200u 贴脸) 才偶尔扔，从不对中远距防线/人群抛炸且无抬角" },
+  { name: "The Butcher", tier: "Boss", swep: "weapon_zs_butcherknifez · 6000HP/270Spd", status: "rough", statusText: "粗糙可用", mech: "高速砍人 35（但砍防线仅 8 伤！）；R 键 30s 嗜血攻速×4（CD 45s）", gap: "仅靠 boss_special <200u 随机 1/3 按 R 开嗜血（常浪费在单人或拆墙），且不避开低效率硬砍厚防线" },
+  { name: "Cool Wisp", tier: "Boss", swep: "weapon_zs_coolwisp · 1800HP/240Spd · 6x12", status: "broken", statusText: "瘫痪反噬", mech: "3D 飞行；Jump 升 / Duck 降；左键 3s CD 57u 冰爆；死后 100u 大冰爆", gap: "IsOnGround 恒假 → 每帧强按 IN_DUCK 贴地摩擦飞不起来；100u 就空炸 57u 冰爆；boss_special 乱按无效键" },
+  { name: "Death", tier: "Boss", swep: "weapon_zs_deathscythe · 4800HP/165Spd · 90距", status: "broken", statusText: "机制反噬", mech: "70伤90距镰刀；右键 20s CD 召唤 2 强化骷髅；R 键 1500u 冻结 15s 传送拉人（再按取消）", gap: "致命反噬：<200u 时 22Hz 狂按 Reload 秒取消自己刚放的传送！从不在 1500u 远程拉人或中距招骷髅" },
+  { name: "Devourer", tier: "Boss", swep: "weapon_zs_devourer · 5200HP/160Spd", status: "rough", statusText: "粗糙可用", mech: "右键 0.9s 蓄力射 2150 u/s 钩爪拉人（CD 3.25s）", gap: "有 200~800u 触发，但未将 GrappleTarget 设为瞄准目标（脸朝 A 却因 B 可见乱甩钩）且无提前量" },
+  { name: "Doom Crab", tier: "Boss", swep: "weapon_zs_doomcrab · 5200HP/210Spd · 3x大体型", status: "missing", statusText: "技能错配", mech: "左键大跳落地震击(≥0.4s空中, 112u)；右键 1.35s 抛巨骨(600 u/s, 自锁16移速1.875s)", gap: "FlowField 导入窄口易卡；boss_special 在 <200u 贴脸狂按右键自锁移速白挨打，从不中远距抛骨" },
+  { name: "Extinction Crab", tier: "Boss", swep: "weapon_zs_extinctioncrab · 4600HP/250Spd · 3x", status: "missing", statusText: "技能错配", mech: "同 Doom Crab，移速 250 更快，抛灭绝骨块", gap: "同 Doom Crab：大体型走 FlowField 易卡，贴脸放右键自锁移速，中远距不抛骨" },
+  { name: "Frost Shade", tier: "Boss", swep: "weapon_zs_frostshade · 4800HP/170Spd", status: "rough", statusText: "粗糙可用", mech: "无近战；右键抓物、R 造冰块、左发射；Shift 开冰盾", gap: "隔墙造冰砸墙、走动时砸地板、不保持中距、永不开 Shift 盾、不抓走人类搬运的物理道具" },
+  { name: "The Grave Digger", tier: "Boss", swep: "weapon_zs_graveshovelz · 9000HP/200Spd", status: "missing", statusText: "技能错配", mech: "9000 血纯近战燃烧铲（打人40/拆物30+点燃），无远程技能", gap: "ClassTraits 错配 undertaker_dart + ranged，导致在 180~800u 每隔 1.5s 莫名按右键吼叫" },
+  { name: "Howler", tier: "Boss", swep: "weapon_zs_howler · 6600HP/180Spd · 1.2x", status: "rough", statusText: "粗糙可用", mech: "78 距近战；右键 12s CD 战吼：5s 减伤50%+80u 友军增益+240u 人类 1.5s 硬控定身禁攻", gap: "仅靠 boss_special 在 <200u 触发（浪费 200~240u 区间且不挑人群密集/进防线时机），还乱按 R 嘲讽" },
+  { name: "Nightmare", tier: "Boss", swep: "weapon_zs_nightmare · 5200HP/280Spd", status: "ok", statusText: "基本匹配", mech: "280 极速；近战流血+虚弱+10s 暗视；拆防线高达 40 伤", gap: "高速高拆物纯近战，基本匹配" },
+  { name: "Puke Pus", tier: "Boss", swep: "weapon_zs_pukepus · 6600HP/135Spd · 16x64", status: "missing", statusText: "技能错配", mech: "无近战！左键 3.5s CD 狂喷 35 发 625~750 u/s 毒弹幕；右键/R 为空", gap: "无 ranged trait，硬挪到 100u 才开喷，撞墙对着墙喷 35 发，无抬角且 200u 内乱按空右键/R" },
+  { name: "Red Marrow", tier: "Boss", swep: "weapon_zs_redmarrow · 3600HP/180Spd", status: "ok", statusText: "基本匹配", mech: "每掉 200HP 被动触发 3s 免疫人类伤害+55u 爆破", gap: "被动无敌触发，纯近战追击基本匹配" },
+  { name: "Shade", tier: "Boss", swep: "weapon_zs_shade · 4800HP/175Spd", status: "rough", statusText: "粗糙可用", mech: "无近战；右键 400u 抓物理物、R 造岩石、左 1000 u/s 发射；Shift 暗影盾", gap: "隔墙造石砸墙、看路时砸地板、冲进人群送头、永不开 Shift 护盾、永不抓人类物理物" },
+  { name: "The Tickle Monster", tier: "Boss", swep: "weapon_zs_ticklemonster · 6000HP · 16x86/48 · 150距", status: "rough", statusText: "粗糙可用", mech: "150u 超长近战臂展（全服最长），站高 86 / 蹲高 48", gap: "WalkAttackAuto 能用 150 距，但 FlowField 硬编码蹲高 36 把它导进 40u 矮管道卡死！" },
+  { name: "Wil O' Wisp", tier: "Boss", swep: "weapon_zs_special_wow · 2000HP/240Spd · 6x12", status: "broken", statusText: "瘫痪反噬", mech: "3D 飞行；Jump 升 / Duck 降；左键 4s CD 64u 溶解爆；死后 100u 大爆", gap: "同 Cool Wisp：全程被 basics.lua:643 死按 IN_DUCK 贴地摩擦，100u 就空炸 64u 爆破波！" },
+  { name: "Titan3", tier: "Boss", swep: "weapon_zs_titan_b · 4000HP/145Spd · 1.45x · 95距", status: "rough", statusText: "粗糙可用", mech: "95 距 50 伤 3x 强击退，缩放 1.45×（蹲高 52u）", gap: "大体型走 FlowField 易被导入矮通风口卡死，近战本身匹配" },
+
+  // ---- 6 MiniBoss Classes ----
+  { name: "Ass Kicker", tier: "MiniBoss", swep: "weapon_zs_asskicker · 5000HP/240Spd · 1.75x", status: "rough", statusText: "粗糙可用", mech: "高速强击飞+4s CD 击倒（左右键均为地面踢击）", gap: "大体型走 FlowField 易卡窄口；近战逻辑可用" },
+  { name: "Shit Slapper", tier: "MiniBoss", swep: "weapon_zs_shitslapper · 8000HP/225Spd · 1.75x", status: "rough", statusText: "粗糙可用", mech: "8000 血 74 距高速强击飞+击倒拍击", gap: "大体型走 FlowField 易卡窄口且漏在 large_hull_duck 列表外（但靠有效宽高命中）" },
+  { name: "Giga Gore Child", tier: "MiniBoss", swep: "weapon_zs_gigagorechild · 5000HP/230Spd · 1.3x", status: "broken", statusText: "机制反噬", mech: "90 距击飞击倒重拳；右键抛肉娃；R 键 8s CD 150u 群体击倒哭嚎", gap: "D3bot_BabyCount 永为 0 → 遇防线强禁 Attack(永不挥拳拆防线！)；被 boss_special 排除永不按 R 哭嚎" },
+  { name: "Giga Shadow Child", tier: "MiniBoss", swep: "weapon_zs_gigashadowchild · 4000HP/235Spd · 1.3x", status: "broken", statusText: "机制反噬", mech: "近战抗性×0.5；拳与 R 键哭嚎附 10s dimvision；右键抛暗影娃", gap: "同 Giga Gore Child：撞防线永久禁拳拆墙 + 永不用 150u 群体致盲击倒哭嚎！" },
+  { name: "噩梦屠夫", tier: "MiniBoss", swep: "weapon_zs_butt_a · 6800HP/265Spd", status: "missing", statusText: "技能遗漏", mech: "265 极速；右键 2150 u/s 远距钩爪拉人；Shift 开暗影盾（盾期移速仍高达 175！）", gap: "漏配 devourer_grapple，只在 <200u 贴脸乱甩钩；无 IN_SPEED 永不开强力高速盾" },
+  { name: "humantraitor", tier: "MiniBoss", swep: "weapon_zs_boss_longsword · 1400HP/265Spd", status: "broken", statusText: "机制反噬", mech: "长剑 40 伤；R 键 120s CD“穿心剑”（6s 隐身无敌+2.2x速+300u AOE）", gap: "致命错配：被归入 traits.disguise，目标 >220u 就在空走廊按 R 放空 120s 冷却终极大招！" },
+
+  // ---- 16 Hidden & Derived Classes ----
+  { name: "Crow", tier: "隐藏衍生", swep: "weapon_zs_crow · 10HP/90Spd · 4x9", status: "rough", statusText: "粗糙可用", mech: "空中按住 IN_JUMP 按视角飞行（按W 450 u/s），左键仅可啄乌鸦", gap: "默认 DisableBotCrows=true 全员原地挂机；开启后 50% 随机按跳乱撞节点+64u" },
+  { name: "Fresh Dead", tier: "隐藏衍生", swep: "weapon_zs_freshdead · 200HP/195Spd", status: "ok", statusText: "基本匹配", mech: "人类初死默认职业，纯近战，装死", gap: "近战推进基本匹配" },
+  { name: "Initial Dead", tier: "隐藏衍生", swep: "weapon_zs_freshdead · 360HP/230Spd", status: "ok", statusText: "基本匹配", mech: "初始感染高速僵尸，纯近战", gap: "近战推进基本匹配" },
+  { name: "Classic Zombie", tier: "隐藏衍生", swep: "weapon_zs_classiczombie · 300HP/200Spd", status: "rough", statusText: "粗糙可用", mech: "ClassicMode 专用；空中 vel²<40000 按右键爬墙（60/35 u/s）", gap: "不动态爬墙，高速起跳易贴墙失败" },
+  { name: "Super Zombie", tier: "隐藏衍生", swep: "weapon_zs_superzombie · 17776HP/280Spd", status: "ok", statusText: "基本匹配", mech: "ZE 逃跑模式高速 65 伤巨血僵尸（非 ZE 可爬墙）", gap: "ZE 纯追杀基本匹配；常规模式不动态爬墙" },
+  { name: "Zombie Torso", tier: "隐藏衍生", swep: "weapon_zs_zombietorso · 200HP/130Spd · 16x20", status: "rough", statusText: "粗糙可用", mech: "Zombie 拆解衍生，矮体快速挥爪（40 距 25 伤）", gap: "中局拆解未触发 D3bot_InitializeOrReset，Hull/Height 缓存滞后为 72u" },
+  { name: "Zombie Legs", tier: "隐藏衍生", swep: "weapon_zs_zombielegs · 200HP/170Spd · 16x32", status: "ok", statusText: "基本匹配", mech: "拆解衍生及 PantsMode，高跳(250)地面踢击", gap: "PantsMode 正常，中局拆解时 JumpPower/Height 缓存未实时刷新" },
+  { name: "Fast Zombie Torso", tier: "隐藏衍生", swep: "weapon_zs_fastzombietorso · 150HP/150Spd · 16x20", status: "rough", statusText: "粗糙可用", mech: "Fast Zombie 拆解衍生，矮体快爪", gap: "同 Zombie Torso：中局拆解未刷新 Height 缓存" },
+  { name: "Fast Zombie Legs", tier: "隐藏衍生", swep: "weapon_zs_fastzombielegs · 150HP/200Spd · 16x32", status: "ok", statusText: "基本匹配", mech: "Fast Zombie 拆解衍生，高速高跳踢击", gap: "近战推进可用，中局拆解体型/跳跃缓存滞后" },
+  { name: "Slingshot Zombie Torso", tier: "隐藏衍生", swep: "weapon_zs_fastzombietorso_slingshot · 280HP · 16x28", status: "rough", statusText: "粗糙可用", mech: "Slingshot 弹射实时变身，空中撞人 15 伤+减速+24 腿伤", gap: "中局变身后 Hull/Height/Handler 缓存未刷新" },
+  { name: "Gore Child", tier: "隐藏衍生", swep: "weapon_zs_gorechild · 40HP/150Spd · 0.4x · 16距", status: "rough", statusText: "粗糙可用", mech: "极小体型(6.4x40)，近战距离仅 16u 连爪", gap: "WalkAttackAuto range=16+25=41u，常在 20~40u 就提前挥空气够不到人" },
+  { name: "Shadow Child", tier: "隐藏衍生", swep: "weapon_zs_shadowgorechild · 30HP/155Spd · 0.4x · 16距", status: "rough", statusText: "粗糙可用", mech: "极小体型，16 距连爪+2.5s dimvision，近战抗性×0.5", gap: "同 Gore Child：射程判定偏大易空挥，D3bot_BabyCount 机制未接通" },
+  { name: "Reinforced Skeleton", tier: "隐藏衍生", swep: "weapon_zs_skelesham · 600HP/170Spd", status: "ok", statusText: "基本匹配", mech: "死神右键召唤，高血骷髅抗性+濒死复活", gap: "纯近战基本匹配" },
+  { name: "The Butcher ex", tier: "隐藏衍生", swep: "weapon_zs_butcherknifz_ex · 1460HP/220Spd", status: "ok", statusText: "基本匹配", mech: "0.3s 极快攻速 + 50 流血（拆物仅 12 伤）", gap: "近战追人匹配；拆防线效率低未加权区分" },
+  { name: "Titan", tier: "隐藏衍生", swep: "weapon_zs_titan · 1200HP/120Spd · 1.45x · 65距", status: "rough", statusText: "粗糙可用", mech: "1.45× 大体型高击退近战（拆物 20）", gap: "大体型走 FlowField 易卡矮管道" },
+  { name: "Titan2", tier: "隐藏衍生", swep: "weapon_zs_titan_b · 1800HP/145Spd · 1.45x · 95距", status: "rough", statusText: "粗糙可用", mech: "1.45× 大体型 95 距 50 伤高击退", gap: "同 Titan：大体型走 FlowField 易卡矮管道" },
+
+  // ---- 3 Disabled Classes ----
+  { name: "Chem Zombie", tier: "禁用", swep: "weapon_zs_chemzombie · 400HP/200Spd", status: "disabled", statusText: "已禁用", mech: "Disabled=true；40u 毒气光环 + 死亡 128u 85 毒爆", gap: "已被游戏模式禁用，ClassTraits 正确过滤" },
+  { name: "Recent Dead", tier: "禁用", swep: "weapon_zs_freshdead · 260HP/195Spd", status: "disabled", statusText: "已禁用", mech: "Disabled=true；基础近战变体", gap: "已被游戏模式禁用，ClassTraits 正确过滤" },
+  { name: "Shadow Corruptor", tier: "禁用", swep: "weapon_zs_shadowcorruptor · 200HP · 0.4x", status: "disabled", statusText: "已禁用", mech: "Disabled=true；极小体连爪", gap: "已被游戏模式禁用，ClassTraits 正确过滤" }
+];
+
+// Render 75-class table
+const tbody = document.getElementById("classTableBody");
+const statusClassMap = {
+  broken: "status-bad",
+  missing: "status-warn",
+  rough: "status-mid",
+  ok: "status-ok",
+  disabled: "status-dim"
+};
+const tierPillMap = {
+  "常规": "cat",
+  "Boss": "p0",
+  "MiniBoss": "p1",
+  "隐藏衍生": "id",
+  "禁用": "id"
+};
+
+CLASSES.forEach(c => {
+  const tr = document.createElement("tr");
+  tr.dataset.st = c.status;
+  tr.dataset.tier = c.tier;
+  tr.dataset.search = (c.name + " " + c.tier + " " + c.swep + " " + c.mech + " " + c.gap).toLowerCase();
+  tr.innerHTML = `
+    <td><strong>${c.name}</strong></td>
+    <td><span class="pill ${tierPillMap[c.tier] || 'id'}">${c.tier}</span></td>
+    <td><code>${c.swep}</code></td>
+    <td><span class="${statusClassMap[c.status]}">${c.statusText}</span></td>
+    <td>${c.mech}</td>
+    <td>${c.gap}</td>
+  `;
+  tbody.appendChild(tr);
+});
+
+// ==================== INTERACTIVE FILTERS ====================
+let curSev = "ALL", curCat = "ALL";
+const issueCards = Array.from(document.querySelectorAll(".issue-card"));
+issueCards.forEach(card => {
+  const head = card.querySelector(".issue-head");
+  if (head) {
+    const badge = document.createElement("span");
+    badge.className = "pill";
+    badge.style.cssText = "background:rgba(34,197,94,.16);color:#4ade80;border:1px solid rgba(74,222,128,.4);margin-left:auto;";
+    badge.textContent = "已修复 · 已验证";
+    head.appendChild(badge);
+  }
+});
+const issueSearch = document.getElementById("issueSearch");
+const issueCountNote = document.getElementById("issueCountNote");
+
+function applyIssueFilters() {
+  const q = (issueSearch.value || "").trim().toLowerCase();
+  let shown = 0;
+  issueCards.forEach(card => {
+    const okSev = curSev === "ALL" || card.dataset.sev === curSev;
+    const okCat = curCat === "ALL" || card.dataset.cat === curCat;
+    const okQ = !q || card.textContent.toLowerCase().includes(q);
+    const vis = okSev && okCat && okQ;
+    card.classList.toggle("hidden", !vis);
+    if (vis) shown++;
+  });
+  issueCountNote.textContent = `显示 ${shown} / ${issueCards.length} 项`;
+}
+
+document.querySelectorAll("#sevFilters .filter-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#sevFilters .filter-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    curSev = btn.dataset.sev;
+    applyIssueFilters();
+  });
+});
+document.querySelectorAll("#catFilters .filter-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#catFilters .filter-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    curCat = btn.dataset.cat;
+    applyIssueFilters();
+  });
+});
+issueSearch.addEventListener("input", applyIssueFilters);
+
+// Class table filters
+let curSt = "ALL", curTier = "ALL";
+const clsRows = Array.from(tbody.querySelectorAll("tr"));
+const clsSearch = document.getElementById("clsSearch");
+const clsCountNote = document.getElementById("clsCountNote");
+
+function applyClsFilters() {
+  const q = (clsSearch.value || "").trim().toLowerCase();
+  let shown = 0;
+  clsRows.forEach(tr => {
+    const okSt = curSt === "ALL" || tr.dataset.st === curSt;
+    const okTier = curTier === "ALL" || tr.dataset.tier === curTier;
+    const okQ = !q || tr.dataset.search.includes(q);
+    const vis = okSt && okTier && okQ;
+    tr.classList.toggle("hidden", !vis);
+    if (vis) shown++;
+  });
+  clsCountNote.textContent = `显示 ${shown} / ${clsRows.length} 个职业`;
+}
+
+document.querySelectorAll("#clsStatusFilters .filter-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#clsStatusFilters .filter-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    curSt = btn.dataset.st;
+    applyClsFilters();
+  });
+});
+document.querySelectorAll("#clsTierFilters .filter-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#clsTierFilters .filter-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    curTier = btn.dataset.tier;
+    applyClsFilters();
+  });
+});
+clsSearch.addEventListener("input", applyClsFilters);
+</script>
+</body>
+</html>

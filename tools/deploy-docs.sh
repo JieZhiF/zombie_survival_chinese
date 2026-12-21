@@ -21,7 +21,7 @@
 #   DOCS_CONTAINER   1Panel 的 OpenResty 容器名，默认 1Panel-openresty-srG1
 #   DOCS_SITE_DIR    容器内站点根目录，默认 /www/sites/zxyycommunity/index
 #   DOCS_URL         部署后探测的地址，默认 https://zxyycommunity.dpdns.org/
-#   DOCS_PROBE_PATH  额外探测的一个子路径，默认 /features/inventory
+#   DOCS_PROBE_PATH  额外探测的一个子路径，默认 /ui/inventory
 #
 # 退出码：0 = 部署且探测通过；1 = 构建/上传/解包/探测失败；2 = 环境缺失。
 # ============================================================================
@@ -37,7 +37,7 @@ DOCS_SSH_KEY="${DOCS_SSH_KEY:-$HOME/.ssh/id_rsa}"
 DOCS_CONTAINER="${DOCS_CONTAINER:-1Panel-openresty-srG1}"
 DOCS_SITE_DIR="${DOCS_SITE_DIR:-/www/sites/zxyycommunity/index}"
 DOCS_URL="${DOCS_URL:-https://zxyycommunity.dpdns.org/}"
-DOCS_PROBE_PATH="${DOCS_PROBE_PATH:-/features/inventory}"
+DOCS_PROBE_PATH="${DOCS_PROBE_PATH:-/ui/inventory}"
 REMOTE_TARBALL="/tmp/zs-docs-dist.tar.gz"
 
 SKIP_BUILD=0

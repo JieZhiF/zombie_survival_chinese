@@ -79,7 +79,7 @@ flowchart LR
 2. **`status_zsdowned` 只是同步 adapter**。不要往它身上挂规则字段；要加状态就加 DT 槽并在 `shared.lua` 补访问器（槽位是硬编码的，先查冲突）。
 3. **别和僵尸的 `status_revive` / `status_knockdown` 混**。前者是僵尸断腿复活，后者是击倒动画，都不是人类倒地。
 4. **倒地时武器留在身上**。`DoPlayerDeath` 对僵尸致死不 `DropAll`，`SaveWeapons` / `RestoreWeapons` 负责显示与恢复；真死时才清 `ZSDownedWeapons`。
-5. **HUD 文案是硬编码中文**，没有走 `translate`。要支持多语言得先给这些字符串补键（见[翻译与文案](/features/translate)）。
+5. **HUD 文案是硬编码中文**，没有走 `translate`。要支持多语言得先给这些字符串补键（见[翻译与文案](/ui/translate)）。
 6. **延迟回调里没有全局 `GM`**。module 内部用 `GAMEMODE` 或加载期捕获的 `gm`，新增回调照此办理。
 
 [sh_downed]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_downed.lua

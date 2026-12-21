@@ -5,7 +5,10 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'gamemodes/zombiesurvival/**'
       - '.github/workflows/docs.yml'
+  schedule:
+    - cron: '0 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -37,6 +40,10 @@ jobs:
       - name: 生成文件地图
         working-directory: docs
         run: node scripts/gen-filemap.mjs
+
+      - name: 扫描游戏数据
+        working-directory: docs
+        run: node scripts/gen-gamedata.mjs
 
       - name: 构建
         working-directory: docs

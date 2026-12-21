@@ -4,9 +4,11 @@
   "type": "module",
   "scripts": {
     "dev": "vitepress dev",
-    "build": "vitepress build",
+    "build": "node scripts/gen-gamedata.mjs && vitepress build",
     "preview": "vitepress preview",
-    "filemap": "node scripts/gen-filemap.mjs"
+    "filemap": "node scripts/gen-filemap.mjs",
+    "gamedata": "node scripts/gen-gamedata.mjs",
+    "gamedata:watch": "node scripts/gen-gamedata.mjs --watch"
   },
   "devDependencies": {
     "mermaid": "^12.2.0",

@@ -1,16 +1,19 @@
 # 参考总览
 
-参考页是**扫描生成**的索引，回答「这个符号在哪、被谁用」，不解释业务。
+参考页存放**术语解释**、**脚本生成的符号索引**与**静态归档报告**，不解释业务流程。
 
 | 页面 | 内容 | 来源 |
 | --- | --- | --- |
 | [术语表](/reference/glossary) | `ZSDowned`、remantle、quality、trinket、SCK、Scoped 等自造词与易混项 | 人工整理 + 代码对照 |
-| [开发记忆](/memory/) | 重大改动、复杂解法、AI 易错项的按日索引 | 人工（经用户确认）写入 |
 | [文件地图](/reference/filemap) | VGUI 注册名、`NET_MSG` 收发方、装载入口、include 反向关系、目录文件数 | `docs/scripts/gen-filemap.mjs` |
-| [注释审计（gamemode）](/audit/comment-drift) | 注释断言与代码事实的对照：候选模式、逐条证据、已改/存疑/未覆盖 | 人工审计 + 代码对照 |
-| [注释审计（entities / weapons）](/audit/comment-drift-entities) | 武器伤害/弹匣/粒子层数与注释的对照，含 2 条代码疑似 bug | 人工审计 + 代码对照 |
-| [注释审计（第三轮）](/audit/comment-drift-round2) | 基类武器 / 变体 / 实体 / 特效：13 条订正、4 条存疑、6 条代码疑点 | 人工审计 + 代码对照 |
-| [注释审计（第四轮）](/audit/comment-drift-round3) | 武器长尾：240 条候选、12 条订正、2 条代码疑点 | 人工审计 + 代码对照 |
+
+## 静态归档报告
+
+存放在 `docs/public/reports/`，构建时原样拷入产物目录：
+
+| 报告 | 说明 |
+| --- | --- |
+| <a href="/reports/debot-zombie-ai-audit.html" target="_blank">DEbot 僵尸 AI 审计报告（HTML）</a> | 离线 HTML 报告（原根目录 `debot_zombie_ai_audit.html`，2026-12-21 迁入归档） |
 
 ## 重新生成
 

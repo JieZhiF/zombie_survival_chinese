@@ -1,33 +1,139 @@
-/* 中文正文行距与表格可读性微调（默认主题偏英文排版） */
+/* ==========================================================================
+   ZSC Docs Custom Theme Styles
+   ========================================================================== */
+
+html {
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
+/* Navbar: crisp brand weight, single-line clarity, clean blur separation */
+.VPNavBar {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.VPNavBarTitle .title {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: 1.02rem;
+}
+
+.VPNavBarMenuLink,
+.VPFlyout .button .text {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+/* Reading typography & Chinese prose comfort */
+.vp-doc {
+  font-size: 15.5px;
+}
+
+.vp-doc h1 {
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.vp-doc h2 {
+  letter-spacing: -0.015em;
+  font-weight: 650;
+  border-top-color: var(--zsc-border);
+}
+
 .vp-doc p,
 .vp-doc li {
   line-height: 1.75;
 }
 
+.vp-doc p,
+.vp-doc ul,
+.vp-doc ol {
+  font-size: 15.5px;
+}
+
+/* Keycaps (<kbd>) for game controls */
+.vp-doc kbd,
+.zsc-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.65em;
+  padding: 0.12em 0.48em;
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.84em;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--zsc-ink-1);
+  background: var(--zsc-surface);
+  border: 1px solid var(--zsc-border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--zsc-radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tables: full width, clean horizontal scroll, tabular numbers */
 .vp-doc table {
-  display: table;
+  display: block;
   width: 100%;
+  overflow-x: auto;
   font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+
+.vp-doc th {
+  font-weight: 600;
+  color: var(--zsc-ink-1);
+  background: var(--zsc-bg-alt);
+  text-align: left;
+}
+
+.vp-doc td,
+.vp-doc th {
+  border-color: var(--zsc-border);
+  padding: 10px 14px;
 }
 
 .vp-doc table code {
   white-space: nowrap;
 }
 
-/* 生成的文件地图表格很宽，允许横向滚动而不是撑破版面 */
-.vp-doc table {
-  overflow-x: auto;
-}
-
-/* Mermaid：居中 + 深浅色都别贴边 */
+/* Mermaid diagrams: framed cleanly in both themes */
 .vp-doc .mermaid {
   display: flex;
   justify-content: center;
   margin: 24px 0;
-  padding: 8px;
+  padding: 16px;
+  background: var(--zsc-surface);
+  border: 1px solid var(--zsc-border);
+  border-radius: var(--zsc-radius-md);
+  overflow-x: auto;
 }
 
 .vp-doc .mermaid svg {
   max-width: 100%;
   height: auto;
+}
+
+/* Sidebar active indicator */
+.VPSidebarItem.is-active > .item .link > .text {
+  font-weight: 600;
+}
+
+/* Full-bleed portal page wrapper overrides */
+.VPPage.zsc-portal-page {
+  padding-bottom: 48px;
+}
+
+/* Respect reduced motion globally */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

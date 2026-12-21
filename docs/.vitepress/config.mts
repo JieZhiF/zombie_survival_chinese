@@ -1,4 +1,29 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
+import { gamedataScannerPlugin } from './plugins/gamedata-scanner'
+
+const DOCS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+function buildMemorySidebar() {
+  const memoryDir = path.join(DOCS_ROOT, 'memory')
+  const dates = fs
+    .readdirSync(memoryDir)
+    .filter((name) => /^\d{4}-\d{2}-\d{2}\.md$/.test(name))
+    .map((name) => name.slice(0, -3))
+    .sort((a, b) => b.localeCompare(a))
+
+  return [
+    {
+      text: '开发记忆',
+      items: [
+        { text: '索引', link: '/memory/' },
+        ...dates.map((date) => ({ text: date, link: `/memory/${date}` }))
+      ]
+    }
+  ]
+}
 
 /**
  * 仓库信息：本地开发时用默认值，CI 里自动读 GITHUB_REPOSITORY，
@@ -19,8 +44,8 @@ const base =
  */
 const CJK = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/
 
-function tokenize(text) {
-  const out = []
+function tokenize(text: string) {
+  const out: string[] = []
   const chunks = String(text).split(/[\s\-_/\\.,;:!?()[\]{}"'`<>|+=*&^%$#@~]+/)
   for (const chunk of chunks) {
     if (!chunk) continue
@@ -51,16 +76,51 @@ function tokenize(text) {
   return out
 }
 
+const playerSidebar = [
+  {
+    text: '普通玩家查询',
+    items: [
+      { text: '玩家查询总览', link: '/player/' },
+      { text: '新手上手与按键速查', link: '/player/quickstart' },
+      { text: '倒地救援与 PvE 生存', link: '/player/survival' },
+      { text: '背包、商店与武器改造', link: '/player/equipment' },
+      { text: '技能树、转生与僵尸职业', link: '/player/progression' },
+      { text: '设置、CS2 准星与名片', link: '/player/customize' },
+      { text: '常见问题与玩家术语', link: '/player/faq' }
+    ]
+  }
+]
+
+const devOverviewSidebar = [
+  {
+    text: '开发者工作台',
+    items: [
+      { text: '工作台总览', link: '/dev/' },
+      { text: '入门与架构规范', link: '/guide/' },
+      { text: '玩法与机制', link: '/gameplay/' },
+      { text: '界面与本地化', link: '/ui/' },
+      { text: '机器人与导航（DEbot）', link: '/ai/' },
+      { text: '调试、测试与部署', link: '/ops/' },
+      { text: '开发记忆', link: '/memory/' },
+      { text: '参考与文件地图', link: '/reference/' }
+    ]
+  }
+]
+
 export default defineConfig({
   lang: 'zh-CN',
-  title: 'ZS 开发知识库',
-  description: 'Zombie Survival 中文分支的开发指南、跨文件功能页与自动生成的代码索引',
+  title: 'ZS 中文指南与知识库',
+  description: 'Zombie Survival 中文分支的普通玩家查询手册与开发者工程知识库',
 
   base,
   cleanUrls: false,
   lastUpdated: true,
 
-  head: [['meta', { name: 'theme-color', content: '#2f6f5e' }]],
+  vite: {
+    plugins: [gamedataScannerPlugin()]
+  },
+
+  head: [['meta', { name: 'theme-color', content: '#1f6b56' }]],
 
   markdown: {
     image: { lazyLoading: true },
@@ -72,68 +132,93 @@ export default defineConfig({
         if (token.info.trim() === 'mermaid') {
           return `<div class="mermaid">${md.utils.escapeHtml(token.content)}</div>\n`
         }
-        return fence(tokens, idx, options, env, self)
+        return fence ? fence(tokens, idx, options, env, self) : ''
       }
     }
   },
 
   themeConfig: {
     nav: [
-      { text: '指南', link: '/guide/', activeMatch: '^/guide/' },
-      { text: '系统', link: '/systems/', activeMatch: '^/systems/' },
-      { text: '功能页', link: '/features/', activeMatch: '^/features/' },
-      { text: '记忆', link: '/memory/', activeMatch: '^/memory/' },
-      { text: '参考', link: '/reference/', activeMatch: '^/reference/' }
+      { text: '玩家查询', link: '/player/', activeMatch: '^/player/' },
+      { text: '数据查询', link: '/data/', activeMatch: '^/data/' },
+      {
+        text: '开发者',
+        activeMatch: '^/(dev|guide|gameplay|ui|ai|ops)/',
+        items: [
+          { text: '开发者工作台', link: '/dev/' },
+          { text: '入门与架构', link: '/guide/' },
+          { text: '玩法与机制', link: '/gameplay/' },
+          { text: '界面与本地化', link: '/ui/' },
+          { text: '机器人与导航（DEbot）', link: '/ai/' },
+          { text: '测试、调试与部署', link: '/ops/' }
+        ]
+      },
+      { text: '开发记忆', link: '/memory/', activeMatch: '^/memory/' },
+      { text: '文件地图', link: '/reference/filemap', activeMatch: '^/reference/' }
     ],
 
     sidebar: {
+      '/player/': playerSidebar,
+      '/dev/': devOverviewSidebar,
       '/guide/': [
         {
           text: '指南',
           items: [
+            { text: '开发者工作台', link: '/dev/' },
             { text: '开始使用', link: '/guide/' },
             { text: '架构与加载顺序', link: '/guide/architecture' },
             { text: '文档写作约定', link: '/guide/writing' }
           ]
         }
       ],
-      '/systems/': [
+      '/gameplay/': [
         {
-          text: '系统',
-          items: [{ text: '系统总览', link: '/systems/' }]
-        }
-      ],
-      '/features/': [
-        {
-          text: '功能页',
+          text: '玩法与机制',
           items: [
-            { text: '功能页总览', link: '/features/' },
-            { text: '背包界面', link: '/features/inventory' },
-            { text: '商店与军械库', link: '/features/shop' },
-            { text: '职业选择', link: '/features/class-select' },
-            { text: '技能树', link: '/features/skillweb' },
-            { text: '倒地与救援', link: '/features/downed' },
-            { text: '武器基础类', link: '/features/weapons' },
-            { text: '名片系统', link: '/features/namecards' },
-            { text: '设置面板', link: '/features/settings' },
-            { text: '调试菜单', link: '/features/debugmenu' },
-            { text: '翻译与文案', link: '/features/translate' }
+            { text: '玩法总览', link: '/gameplay/' },
+            { text: '倒地与救援', link: '/gameplay/downed' },
+            { text: '武器基础类', link: '/gameplay/weapons' },
+            { text: '武器配件改造（骨架）', link: '/gameplay/weapon-customize' },
+            { text: '技能树', link: '/gameplay/skillweb' },
+            { text: '职业选择', link: '/gameplay/class-select' }
           ]
         }
       ],
-      '/memory/': [
+      '/ui/': [
         {
-          text: '开发记忆',
+          text: '界面、交互与本地化',
           items: [
-            { text: '索引', link: '/memory/' },
-            { text: '2026-11-02', link: '/memory/2026-11-02' },
-            { text: '2026-11-01', link: '/memory/2026-11-01' },
-            { text: '2026-10-27', link: '/memory/2026-10-27' },
-            { text: '2026-08-21', link: '/memory/2026-08-21' },
-            { text: '2026-08-20', link: '/memory/2026-08-20' }
+            { text: '界面总览', link: '/ui/' },
+            { text: '背包界面', link: '/ui/inventory' },
+            { text: '商店与军械库', link: '/ui/shop' },
+            { text: '设置面板', link: '/ui/settings' },
+            { text: '名片系统', link: '/ui/namecards' },
+            { text: 'CS2 风格准星（骨架）', link: '/ui/crosshair' },
+            { text: '翻译与文案', link: '/ui/translate' }
           ]
         }
       ],
+      '/ai/': [
+        {
+          text: '机器人与导航（DEbot）',
+          items: [
+            { text: 'DEbot 总览（骨架）', link: '/ai/' },
+            { text: 'NavMesh 与 FlowField（骨架）', link: '/ai/navmesh' }
+          ]
+        }
+      ],
+      '/ops/': [
+        {
+          text: '测试、调试与部署',
+          items: [
+            { text: '运维总览', link: '/ops/' },
+            { text: '调试菜单', link: '/ops/debugmenu' },
+            { text: '自动化测试（骨架）', link: '/ops/testing' },
+            { text: '文档站构建与部署（骨架）', link: '/ops/deploy' }
+          ]
+        }
+      ],
+      '/memory/': buildMemorySidebar(),
       '/reference/': [
         {
           text: '参考',
@@ -141,18 +226,6 @@ export default defineConfig({
             { text: '参考总览', link: '/reference/' },
             { text: '术语表', link: '/reference/glossary' },
             { text: '文件地图（自动生成）', link: '/reference/filemap' }
-          ]
-        }
-      ],
-      '/audit/': [
-        {
-          text: '审计',
-          items: [
-            { text: '注释漂移（gamemode）', link: '/audit/comment-drift' },
-            { text: '注释漂移（entities / weapons）', link: '/audit/comment-drift-entities' },
-            { text: '注释漂移（第三轮：基类 / 实体 / 特效）', link: '/audit/comment-drift-round2' },
-            { text: '注释漂移（第四轮：武器长尾）', link: '/audit/comment-drift-round3' },
-            { text: '交接说明（2026-10-26）', link: '/audit/handoff' }
           ]
         }
       ]
@@ -174,8 +247,8 @@ export default defineConfig({
         },
         translations: {
           button: {
-            buttonText: '搜索文档',
-            buttonAriaLabel: '搜索文档'
+            buttonText: '搜索指南 / 开发文档',
+            buttonAriaLabel: '搜索指南 / 开发文档'
           },
           modal: {
             displayDetails: '显示详情',
@@ -214,7 +287,7 @@ export default defineConfig({
     darkModeSwitchLabel: '主题',
 
     footer: {
-      message: '文档与代码同仓库维护；规则以仓库根目录的 SPEC.md 为准',
+      message: '普通玩家指南与开发者文档同仓维护；开发规范以仓库根目录 SPEC.md 为准',
       copyright: 'JBGM License'
     }
   }

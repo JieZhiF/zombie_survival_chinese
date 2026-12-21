@@ -1,0 +1,729 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-21",
+  "weapons": {
+    "weapon_firesword_x": {
+      "specialFeatures": [
+        "基于 longsword 近战大剑，基础攻击距离达 125、判定半径 3.5",
+        "命中猎头蟹（Headcrab）造成 2 倍伤害",
+        "支持 PowerCombo 四段蓄力增伤与玻璃武器（SKILL_GLASSWEAPONS）3.5 倍增伤"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "普通斩击 → 烈焰灼烧斩击",
+          "summary": "「天照」：基础伤害降低 10%，但每次近战命中存活丧尸会额外点燃目标 4 秒（火焰击杀归属攻击者）。",
+          "statChanges": ["伤害 ×0.9", "附加点燃 4s"]
+        }
+      }
+    },
+    "weapon_zs_amigo": {
+      "specialFeatures": [
+        "高爆头倍率突击步枪（HeadshotMulti = 2.1）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "纯实弹连射 → 周期发射强化榴弹",
+          "summary": "「同志」：扩大弹匣并牺牲伤害与精度，弹匣每跨过 10 的边界（Clip1() % 10 == 1）时额外发射一发 projectile_juggernaut 榴弹（伤害 1.75×Primary.Damage）。",
+          "statChanges": ["伤害 ×0.8", "弹匣 25 → 35", "散布 ×1.5", "每10发额外发射榴弹"]
+        },
+        "2": {
+          "modeChange": "全自动步枪 → 三连发带镜精确步枪",
+          "summary": "「地平线」：改为 3 发点射（点射间隔 = Delay/12）并加装全屏狙击镜（Scoped = true，FOV 倍率 0.25），单发伤害更高、散布收紧，更换为 FAMAS 外观与音效。",
+          "statChanges": ["伤害 ×1.12", "射击间隔 ×6（三连发）", "最小散布 ×0.6", "最大散布 ×0.85", "新增狙击镜"]
+        }
+      }
+    },
+    "weapon_zs_annabelle": {
+      "specialFeatures": [
+        "使用马格南弹药（357）的独头弹杠杆步枪，右键机瞄极精准（ConeMin = 0.25）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "单发精准独头弹 → 6 粒霰弹扩散",
+          "summary": "由 1 发高伤独头弹改为一次发射 6 粒弹丸，单粒伤害变为 1/5（总理论伤害提升至 1.2 倍），但最小/最大散布大幅放大。",
+          "statChanges": ["单发伤害 ÷5（总伤害 ×1.2）", "弹丸数 1 → 6", "最小散布 ×8", "最大散布 ×2"]
+        }
+      }
+    },
+    "weapon_zs_artemis": {
+      "specialFeatures": [
+        "双持弩箭投射武器，零散布（ConeMin/Max = 0），交替播放左右手攻击动画"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "爆炸弩箭 → 穿透易伤弩箭",
+          "summary": "「阿克提翁」：更换投射物为 projectile_arrow_inq 并启用 DTBool(0)，最多穿透 3 名目标（伤害随命中数递减）且附加 5 秒 zombiestrdebuff（易伤/力量削弱）。",
+          "statChanges": ["伤害 ×0.75", "投射物 → projectile_arrow_inq（穿透3人）", "附加 5s 易伤状态"]
+        }
+      }
+    },
+    "weapon_zs_blaster": {
+      "specialFeatures": [
+        "泵动式鹿弹霰弹枪，单次发射 8 粒弹丸"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "8 粒散射 → 单发高精度独头弹",
+          "summary": "「爆能」：将 8 粒弹丸合并为 1 发精准弹丸，单发伤害 ×5.5（总伤害降为 68.75%），散布大幅收紧，更适合中距离点射。",
+          "statChanges": ["单发伤害 ×5.5（总伤害 ×0.6875）", "弹丸数 8 → 1", "最小散布 ×0.15", "最大散布 ×0.3"]
+        }
+      }
+    },
+    "weapon_zs_boomstick": {
+      "specialFeatures": [
+        "一枪倾泻整个弹仓的全部弹药（弹丸数 = 6 × 当前弹数）",
+        "开火产生强烈反作用力并将射手向后击退"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "高伤慢装 → 速装高击退机动霰弹",
+          "summary": "「动能」：牺牲 25% 单丸伤害换取更快的装填、减半射击延迟、更快的移速以及强力自身后坐击退（Knockback = 100）。",
+          "statChanges": ["伤害 ×0.75", "换弹速度 ×1.25", "射击间隔 ×0.5", "击退力 100", "移速 → SPEED_SLOW"]
+        }
+      }
+    },
+    "weapon_zs_broadside": {
+      "specialFeatures": [
+        "重型火箭筒，发射 impactmine 弹药的爆炸火箭（Projectile 基础伤害 214）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "单发重型火箭 → 全自动三连微型遥控火箭",
+          "summary": "「猛火」：改为全自动发射小型化遥控火箭（DTBool(0) = true），无后坐力且射速大幅提高，每 3 发仅消耗 1 发弹药。",
+          "statChanges": ["伤害 ×0.3", "射击间隔 ×0.24", "全自动模式", "后坐力 → 0", "每 3 发耗弹 1 发", "散布 1.5–3"]
+        }
+      }
+    },
+    "weapon_zs_bulwark": {
+      "specialFeatures": [
+        "预转蓄能迷你炮：左/右键均先预转 0.75s，蓄能越久射速越快（最高 -0.15s 延迟）",
+        "无换弹机制（大弹链直供），预转时移速减半"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "高速轻弹链 → 慢速高伤重型弹链",
+          "summary": "「要塞」：每发改为消耗 3 发弹药，射速大幅降低但单发伤害 ×2.5、散布减半；蓄能满后射速衰减上限提升至 -0.35s 延迟。",
+          "statChanges": ["伤害 ×2.5", "射击间隔 ×2.65", "最小/最大散布 ×0.5", "每发耗弹 1 → 3", "后坐力 → 4", "蓄能减延迟上限 0.15s → 0.35s"]
+        }
+      }
+    },
+    "weapon_zs_charon": {
+      "specialFeatures": [
+        "全自动连发弩，单匣 8 发，无专用换弹动作"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "常规连发弩 → 速射大容量连发弩",
+          "summary": "「斯多克斯」：弹匣翻倍且射速翻倍，投射物更换为 projectile_arrow_sli，但牺牲单发伤害、精度与换弹速度。",
+          "statChanges": ["弹匣 8 → 16", "射击间隔 ×0.5", "伤害 ×0.78", "最小/最大散布 ×1.4", "换弹速度 ×0.7", "投射物 → projectile_arrow_sli"]
+        }
+      }
+    },
+    "weapon_zs_crackler": {
+      "specialFeatures": [
+        "基础全自动突击步枪，使用 ar2 弹药"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "全自动步枪 → 半自动精准战斗步枪",
+          "summary": "「爆裂者」：取消全自动连射改为半自动点射，弹匣缩小、射速减半，但提高单发伤害与整体精准度。",
+          "statChanges": ["伤害 ×1.2", "射击间隔 ×2", "弹匣 22 → 15", "最小/最大散布 ×0.7", "全自动 → 半自动"]
+        }
+      }
+    },
+    "weapon_zs_ender": {
+      "specialFeatures": [
+        "全自动连发霰弹枪，每次射出 8 粒弹丸"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "8 粒连发霰弹 → 单发高精度独头弹",
+          "summary": "「终结者」：改为单发高精度独头弹，单发伤害 ×5.5（总伤害降为 68.75%），散布大幅收紧，便于精准爆头。",
+          "statChanges": ["单发伤害 ×5.5（总伤害 ×0.6875）", "弹丸数 8 → 1", "最小散布 ×0.15", "最大散布 ×0.3"]
+        }
+      }
+    },
+    "weapon_zs_eraser": {
+      "specialFeatures": [
+        "弹匣越空伤害越高：满匣无加成，打到最后一发伤害最高翻倍（+100%）",
+        "开火音调随弹匣剩余量逐渐升高"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "固定残弹增伤 → 叠加波次成长增伤",
+          "summary": "「清洁者」：保留残弹增伤机制，额外按当前波次提升伤害（每波 +1/15，第 15 波约翻倍），代价是精度、换弹速度与爆头倍率降低。",
+          "statChanges": ["最大散布 ×1.7", "最小散布 ×2.1", "换弹速度 ×0.7", "爆头倍率 ×0.9", "追加波次增伤（+Wave/15）"]
+        }
+      }
+    },
+    "weapon_zs_firesword": {
+      "specialFeatures": [
+        "基于 longsword 近战大剑，生命值越低伤害越高（每损失 1% HP +0.5% 伤害）",
+        "命中猎头蟹（Headcrab）造成 2 倍伤害，支持 PowerCombo 四段蓄力"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "普通斩击 → 持久烈焰斩击",
+          "summary": "「魔狱」：基础伤害降低 10%，近战命中存活丧尸会附加长达 8 秒的烈焰燃烧。",
+          "statChanges": ["伤害 ×0.9", "附加点燃 8s"]
+        }
+      }
+    },
+    "weapon_zs_galestorm": {
+      "specialFeatures": [
+        "右键机瞄切换弹幕形态：射速放缓（×1.2）、单丸伤害 ×0.7255、弹丸数 ×1.5"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "smg1 高速双发冲锋枪 → 357 弹药高伤精确步枪",
+          "summary": "「旋风」：切换弹药类型为马格南（357），弹匣降至 12 发、射速放缓至 1/4，但单发伤害 ×4 且散布大幅收紧。",
+          "statChanges": ["伤害 ×4", "射击间隔 ×4", "弹药 smg1 → 357", "弹匣 40 → 12", "最小散布 ×0.6", "最大散布 ×0.5", "后坐力 → 1"]
+        }
+      }
+    },
+    "weapon_zs_glock3": {
+      "specialFeatures": [
+        "半自动三发齐射（NumShots = 3）手枪"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "3 发齐射 → 2 发齐射+叠加收割者状态",
+          "summary": "「碰撞」：减少 1 发弹丸换取更高单发伤害与更紧散布；命中丧尸有 5%（1/20）概率为射手叠加 14 秒 reaper 状态（上限 3 层）。",
+          "statChanges": ["弹丸数 3 → 2", "伤害 ×1.2", "最小/最大散布 ×0.65", "5% 概率叠加 reaper（14s，最多3层）"]
+        },
+        "2": {
+          "modeChange": "3 发齐射 → 单发消音重型手枪+光环",
+          "summary": "「幽影」：改为单发高精度 USP 音效手枪，伤害 ×2.3、射速加快至 0.2s 间隔，并提供 512 半径光环（GetAuraRange = 512）。",
+          "statChanges": ["弹丸数 3 → 1", "伤害 ×2.3", "射击间隔 0.3s → 0.2s", "最小散布 ×0.3", "最大散布 ×0.4", "光环半径 512"]
+        }
+      }
+    },
+    "weapon_zs_gluon": {
+      "specialFeatures": [
+        "持续激光溶解伤害（DMG_DISSOLVE），双热量槽（短期/长期）管理与主动按 R 散热",
+        "过热（短热+长热 >= 1）自动进入散热停火状态，每 2 次射击仅消耗 1 发弹药"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "纯激光溶解 → 脉冲减速激光",
+          "summary": "「赫利俄斯」：基础伤害降低约 16%（×10.5/12.5），更换为 tracer_higgs 曳光，命中丧尸附加 4.5 点脉冲腿部减速（SLOWTYPE_PULSE）。",
+          "statChanges": ["伤害 ×0.84（10.5/12.5）", "附加脉冲减速（4.5 腿伤）", "曳光 → tracer_higgs"]
+        },
+        "2": {
+          "modeChange": "恒定伤害激光 → 升温增伤/过热自伤缪子激光",
+          "summary": "「塔尔塔罗斯」：伤害随短期热量提升（最高 +25%），但最大射程从 764 缩至 512，且过热时会灼烧射手自身造成 15 点 DMG_BURN 伤害。",
+          "statChanges": ["高热伤害最高 +25%", "最大射程 764 → 512", "过热自伤 15（DMG_BURN）", "曳光 → tracer_muon"]
+        }
+      }
+    },
+    "weapon_zs_handgrenade": {
+      "specialFeatures": [
+        "使用 impactmine 弹药的便携式榴弹投掷器，单发装填"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "普通爆破榴弹 → 烈焰点燃榴弹（DTBool 0）",
+          "summary": "「烈焰」：基础伤害降至 75%，为投射物设置 DTBool(0) = true 以切换为火焰/点燃形态。",
+          "statChanges": ["伤害 ×0.75", "投射物标记 DTBool(0) = true"]
+        }
+      }
+    },
+    "weapon_zs_hephaestus": {
+      "specialFeatures": [
+        "脉冲连射+右键蓄能炮：按住右键最多蓄能 13 级（每级消耗 1 发弹药），松开打出高倍率穿透脉冲并产生强烈反冲",
+        "无换弹机制（脉冲弹药直供）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "单发无弹跳 → 3 发跳弹齐射+更快蓄能",
+          "summary": "「普罗米修斯」：单次发射 3 发脉冲（单发伤害 ×0.4，总伤害 ×1.2），蓄能间隔加快至 0.08s，且命中世界低角度表面可触发伤害 ×1.2 的跳弹。",
+          "statChanges": ["弹丸数 1 → 3", "单丸伤害 ×0.4（总伤害 ×1.2）", "射击间隔 ×1.4", "蓄能间隔 → 0.08s", "低角度墙面跳弹（伤害 ×1.2）"]
+        }
+      }
+    },
+    "weapon_zs_hook": {
+      "specialFeatures": [
+        "一次性近战肉钩：命中存活且未被秒杀的玩家时挂出 prop_meathook 实体（流血 20 tick×2），随后消耗本武器"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "纯流血肉钩 → 削弱/易伤肉钩",
+          "summary": "降低 35% 直接挥击伤害，启用 Weaken 标记（使被钩住的目标受到更高来源伤害）。",
+          "statChanges": ["伤害 ×0.65", "启用 Weaken 易伤标记"]
+        }
+      }
+    },
+    "weapon_zs_htf_amt": {
+      "specialFeatures": [
+        "与 Eraser 同源的残弹增伤机制：满匣无加成，空匣最高翻倍伤害"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "固定残弹增伤 → 叠加波次成长增伤",
+          "summary": "「Aldarhtf」：牺牲散布、换弹速度与爆头倍率，命中时额外增加与当前波次成正比的伤害（+Wave/15）。",
+          "statChanges": ["最大散布 ×1.7", "最小散布 ×2.1", "换弹速度 ×0.7", "爆头倍率 ×0.9", "追加波次增伤（+Wave/15）"]
+        }
+      }
+    },
+    "weapon_zs_htf_sg15": {
+      "specialFeatures": [
+        "与 Ender 属性一致的全自动 8 粒鹿弹霰弹枪"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "8 粒连发霰弹 → 单发高精度独头弹",
+          "summary": "改为单发高精度独头弹，单发伤害 ×5.5（总伤害降为 68.75%），散布大幅收紧。",
+          "statChanges": ["单发伤害 ×5.5（总伤害 ×0.6875）", "弹丸数 8 → 1", "最小散布 ×0.15", "最大散布 ×0.3"]
+        }
+      }
+    },
+    "weapon_zs_hunter": {
+      "specialFeatures": [
+        "单发栓动重狙（ClipSize = 1），配备狙击镜与 mock 模拟拉栓换弹",
+        "命中触发专属特效 hit_hunter"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "普通单体栓狙 → 击杀溢出爆炸重狙",
+          "summary": "「猎爆」：弹匣 2 发、单枪消耗 2 发（RequiredClip = 2）、换弹速度 0.9；击杀丧尸时若溢出伤害 > 10，0.15s 后引发半径 72 的爆炸（伤害 = 溢出值，DMG_ALWAYSGIB）。",
+          "statChanges": ["弹匣 1 → 2（RequiredClip = 2）", "换弹速度 → 0.9", "击杀溢出>10 触发爆炸（半径72）"]
+        }
+      }
+    },
+    "weapon_zs_hurricane": {
+      "specialFeatures": [
+        "高速脉冲冲锋枪，命中丧尸施加 3.6 点脉冲腿部减速（SLOWTYPE_PULSE）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "恒定射速 → 持续开火蓄能加速+增伤",
+          "summary": "初始伤害降低、射击间隔拉长但精度提高；持续按住开火会缓慢积攒蓄能（DTFloat(9) 达上限 1），满蓄能时延迟最多 -0.15s 且伤害额外 +60%。",
+          "statChanges": ["基础伤害 ×0.8", "基础延迟 ×2.3", "最大散布 ×0.5", "最小散布 ×0.7", "满蓄能伤害 +60% / 延迟 -0.15s"]
+        }
+      }
+    },
+    "weapon_zs_hyena": {
+      "specialFeatures": [
+        "黏性炸弹发射器（projectile_bomb_sticky），场上存在数量受 MaxBombs 限制"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "普通黏性炸弹 → 冰冻减速黏性炸弹",
+          "summary": "「猞猁」：炸弹伤害降为 80%，启用 DTBool(0) = true；爆炸时对半径 70 内敌人额外施加 SLOWTYPE_COLD 冰冻腿伤（15 × 蓄能），且积分倍率提升至 1.25。",
+          "statChanges": ["伤害 ×0.8", "附加冰冻减速（SLOWTYPE_COLD）", "explosion_cold 特效"]
+        }
+      }
+    },
+    "weapon_zs_inferno": {
+      "specialFeatures": [
+        "高射速突击步枪（Delay = 0.095s，弹匣 40 发）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "纯实弹步枪 → 概率点燃燃烧弹步枪",
+          "summary": "「地狱火」：基础伤害降低 15%，但子弹命中存活丧尸有 1/6（约 16.7%）概率点燃目标 6 秒，火焰击杀归属射手。",
+          "statChanges": ["伤害 ×0.85", "1/6 概率点燃目标 6s"]
+        }
+      }
+    },
+    "weapon_zs_inquisitor": {
+      "specialFeatures": [
+        "单发袖珍手弩（ClipSize = 1），初速 1600，精准度极高"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "常规弩箭 → 高速高伤重箭",
+          "summary": "「赦免者」：投射物更换为 projectile_arrow_cha，伤害提高 20%、弹速提升至 2100，代价是换弹速度降至 85%。",
+          "statChanges": ["伤害 ×1.2", "弹速 1600 → 2100", "换弹速度 ×0.85", "投射物 → projectile_arrow_cha"]
+        }
+      }
+    },
+    "weapon_zs_jackhammer": {
+      "specialFeatures": [
+        "全自动弹鼓霰弹枪，单次射出 8 粒弹丸（弹匣 12 发）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "单发 8 粒 → 三倍齐射 24 粒重型霰弹",
+          "summary": "「铁砧」：每次开火消耗 3 发弹药并同时轰出 24 粒弹丸，单丸伤害略微提升至 1.1 倍，但射击延迟大幅拉长、后坐力升至 10、散布加大。",
+          "statChanges": ["弹丸数 8 → 24（×3）", "单丸伤害 ×1.1", "射击间隔 ×3.3", "每发耗弹 1 → 3", "后坐力 → 10", "最小散布 ×1.4 / 最大散布 ×1.2"]
+        }
+      }
+    },
+    "weapon_zs_longarm": {
+      "specialFeatures": [
+        "重型弹跳手枪：命中世界表面（非天空）时反射 6 粒衰减弹丸（伤害 ÷ WallDivide）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "高伤慢射弹跳枪 → 高射速大弹匣弹跳枪",
+          "summary": "「枪手」：提高射速并将弹匣扩充至 16 发，但直击伤害降至 70%，且将弹跳衰减除数 WallDivide 设为 8（反射弹伤害更低）。",
+          "statChanges": ["伤害 ×0.7", "射击间隔 ×0.68", "弹匣 10 → 16", "WallDivide → 8"]
+        }
+      }
+    },
+    "weapon_zs_m4": {
+      "specialFeatures": [
+        "全自动突击步枪，提供 512 半径光环（GetAuraRange = 512）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "全自动步枪 → 精准三连发步枪",
+          "summary": "「抱负」：改为 3 发点射（间隔 Delay/6），单发伤害 ×1.1 且大幅收紧散布，更换金属改装与瞄具拼装外观。",
+          "statChanges": ["伤害 ×1.1", "射击间隔 ×5.7（三连发）", "最小散布 ×0.6", "最大散布 ×0.5"]
+        }
+      }
+    },
+    "weapon_zs_magnum": {
+      "specialFeatures": [
+        "弹射左轮手枪：命中世界表面（非天空）沿镜面反射生成 1 发高伤反弹弹（伤害 × BounceMulti）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "常规弹跳左轮 → 命中缩圈+高倍反弹左轮",
+          "summary": "「反冲」：降低直击伤害但反弹倍率设为 1.764；每次直击命中丧尸计数 +1、反弹命中 +2（DTInt(9) 上限 13），计数越高散布越小，换弹后清零。",
+          "statChanges": ["伤害 ×0.85", "反弹倍率 → 1.764", "命中丧尸持续缩小散布（换弹清零）"]
+        }
+      }
+    },
+    "weapon_zs_medicalkit": {
+      "specialFeatures": [
+        "左键治疗前方人类队友，右键自我治疗；冷却时间按实际治疗量比例折算"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "按治疗量耗电 → 固定耗电（左键15/右键10）",
+          "summary": "「恢复包」：开启 FixUsage，无论实际恢复多少血量，每次左键固定消耗 15、右键固定消耗 10 电量，但基础冷却延长 30%。",
+          "statChanges": ["冷却间隔 ×1.3", "固定耗电：左键 15 / 右键 10"]
+        }
+      }
+    },
+    "weapon_zs_medicrifle": {
+      "specialFeatures": [
+        "远程医疗步枪，发射医疗飞镖治疗队友；配合 SKILL_SMARTTARGETING 右键可锁定队友追踪"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "防御增益医疗镖 → 力量增益/敌方易伤医疗镖",
+          "summary": "「Invigorator」：将飞镖切换为 DTBool(0) = true 模式，把防御强化改为力量强化，并使命中的丧尸更易受到伤害（红橙外观配色）。",
+          "statChanges": ["DTBool(0) = true（力量增益/丧尸易伤）", "外观配色改为红橙"]
+        }
+      }
+    },
+    "weapon_zs_minelayer": {
+      "specialFeatures": [
+        "部署型感应地雷（projectile_impactmine），右键可远程回收准星指向的己方地雷为弹药箱（15s 独占拾取）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "一次性爆发地雷 → 多次触发激光地雷",
+          "summary": "「烟花」：直击伤害降至 22%，设置 DTBool(0) = true、Range = 64，改为每 0.15s 触发一次的单发能量束激光地雷直至 Charges 耗尽。",
+          "statChanges": ["伤害 ×0.22", "触发模式 → 持续激光地雷（Range 64，0.15s 间隔）"]
+        }
+      }
+    },
+    "weapon_zs_novablaster": {
+      "specialFeatures": [
+        "使用 pulse 弹药的能量投射左轮手枪"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "单发能量弹 → 双发低速同步扩散能量弹",
+          "summary": "「新星螺旋」：单次发射 2 发同散布（SameSpread）投射物并标记 DTBool(0)/Branch = true，弹匣缩小至 18，弹速调为 450。",
+          "statChanges": ["伤害 ×0.6（总伤害 ×1.2）", "弹丸数 1 → 2", "弹匣 27 → 18", "弹速 → 450"]
+        }
+      }
+    },
+    "weapon_zs_oberon": {
+      "specialFeatures": [
+        "脉冲霰弹枪，单次发射 5 粒脉冲弹丸并附加脉冲腿部减速（SLOWTYPE_PULSE）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "低耗慢射脉冲霰弹 → 3 倍耗弹极速装填脉冲霰弹",
+          "summary": "「海神」：弹匣扩大至 21 发但每发消耗 3 发（RequiredClip = 3），射速提高至 0.6s 间隔且装填延迟大幅缩短至 0.1s。",
+          "statChanges": ["每发耗弹 1 → 3", "弹匣 7 → 21", "射击间隔 0.8s → 0.6s", "装填延迟 → 0.1s", "外观灯光变青"]
+        }
+      }
+    },
+    "weapon_zs_peashooter": {
+      "specialFeatures": [
+        "交替双管计弹机制：奇数发与偶数发交替免费，HUD 显示弹药按 ×2 折算"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "半自动精确手枪 → 全自动连射扩容手枪",
+          "summary": "改为全自动射击并将间隔缩至 0.15s，弹匣容量 ×1.25（9 → 11 发），代价是最小散布升至 2.25。",
+          "statChanges": ["全自动模式", "射击间隔 0.18s → 0.15s", "弹匣 9 → 11（×1.25）", "最小散布 0.75 → 2.25"]
+        }
+      }
+    },
+    "weapon_zs_pollutor": {
+      "specialFeatures": [
+        "使用 chemical 弹药的全自动腐蚀气泡步枪"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "腐蚀气泡 → 灼烧/毒火系气泡（DTInt 5 = 1）",
+          "summary": "「灼烧」：伤害降为 86%，投射物切换为 DTInt(5) = 1（橙黄色液管），获得点燃敌人效果。",
+          "statChanges": ["伤害 ×0.86", "投射物类型 → 1（灼烧）"]
+        },
+        "2": {
+          "modeChange": "腐蚀气泡 → 冰霜冷冻气泡（DTInt 5 = 2）",
+          "summary": "「冰霜」：伤害降为 77%，投射物切换为 DTInt(5) = 2（淡蓝色液管），改为施加减速冷冻效果。",
+          "statChanges": ["伤害 ×0.77", "投射物类型 → 2（冰霜）"]
+        }
+      }
+    },
+    "weapon_zs_pulserifle": {
+      "specialFeatures": [
+        "高阶脉冲步枪（Tier 5），命中丧尸附加脉冲腿部减速（SLOWTYPE_PULSE）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "纯脉冲步枪 → 电击器协同控场脉冲步枪",
+          "summary": "「服务者」：腿部减速伤害提升至 8，且击杀丧尸立即重置自己所有 prop_zapper* 电击器的冷却时间（SetNextZap(0)），代价是精度与换弹速度下降。",
+          "statChanges": ["最小散布 → 2.25", "最大散布 → 3.75", "换弹速度 → 0.85", "腿伤 → 8", "击杀重置己方电击器冷却"]
+        }
+      }
+    },
+    "weapon_zs_quasar": {
+      "specialFeatures": [
+        "配备未来风狙击镜的高伤脉冲狙击步枪（Scoped = true），命中附加 8 点脉冲腿部减速"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "单发精密脉冲狙 → 三发扇形扩散脉冲步枪",
+          "summary": "「黑洞」：每次开火扇形射出 3 发脉冲（单发伤害 ×0.4，总伤害 ×1.2），并放大散布。",
+          "statChanges": ["弹丸数 1 → 3", "单丸伤害 ×0.4（总伤害 ×1.2）", "最小散布 0 → 4", "最大散布 3 → 5"]
+        }
+      }
+    },
+    "weapon_zs_quicksilver": {
+      "specialFeatures": [
+        "配备经典狙击镜（Scoped = true）的半自动马格南（357）连狙"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "单发精准狙击 → 6 粒鸟弹扩散",
+          "summary": "「水银」：将单发狙击弹拆分为 6 粒扩散弹丸，单丸伤害 ÷5（总伤害 ×1.2），最小散布从 0 升至 3。",
+          "statChanges": ["单丸伤害 ÷5（总伤害 ×1.2）", "弹丸数 1 → 6", "最小散布 0 → 3"]
+        }
+      }
+    },
+    "weapon_zs_rebarmace": {
+      "specialFeatures": [
+        "重型钝器大锤，命中玩家会产生剧烈视角偏移（类似眩晕甩头，CD 1.5s）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "眩晕重锤 → 击杀获防卫 Buff 的速攻卫锤",
+          "summary": "「钢筋卫锤」：攻速提升 20% 但伤害降为 70%、击退降至 200，移除命中甩头特效，改为击杀丧尸时给予自身 15 秒 medrifledefboost 防御加成。",
+          "statChanges": ["攻击间隔 ×0.8", "伤害 ×0.7", "击退 → 200", "击杀获得 15s 防御强化", "移除命中视角偏移"]
+        }
+      }
+    },
+    "weapon_zs_sawedoff": {
+      "specialFeatures": [
+        "双管锯短霰弹枪，右键可一次性打光弹仓内全部剩余弹药（双发齐射）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "8 粒近距散射 → 单发高精度独头弹",
+          "summary": "「裂片」：改为单发高精度独头弹，单发伤害 ×5.5（总伤害降为 68.75%），散布大幅收紧。",
+          "statChanges": ["单发伤害 ×5.5（总伤害 ×0.6875）", "弹丸数 8 → 1", "最小散布 ×0.15", "最大散布 ×0.3"]
+        }
+      }
+    },
+    "weapon_zs_sawhack": {
+      "specialFeatures": [
+        "高速近战锯斧，具备道具拆解效率加成（DismantleDiv = 2）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "常规锯斧 → 流血态增伤锋刃斧",
+          "summary": "「锋刃斧」：攻击间隔拉长 25%，但当持有者处于流血状态（GetBleedDamage() > 1）时，近战伤害临时提升至 1.5 倍。",
+          "statChanges": ["攻击间隔 ×1.25", "流血状态时伤害 ×1.5"]
+        }
+      }
+    },
+    "weapon_zs_slinger": {
+      "specialFeatures": [
+        "单发装填迷你手弩（projectile_arrow_sli），以出枪动作代替拉弦换弹"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "标准弩箭 → 高速弩箭（DTBool 0）",
+          "summary": "「投射者」：伤害降至 90%，箭矢初速提升至 2300，投射物标记 DTBool(0) = true。",
+          "statChanges": ["伤害 ×0.9", "弹速 → 2300", "DTBool(0) = true"]
+        },
+        "2": {
+          "modeChange": "标准弩箭 → 飞行时间蓄力精准箭（DTBool 1）",
+          "summary": "「蓄势」：伤害 ×0.75、最小散布 0.3、标记 DTBool(1) = true，使箭矢伤害随飞行时间递增（1 + 飞行秒数×1.2，最高 ×1.6）。",
+          "statChanges": ["伤害 ×0.75", "最小散布 → 0.3", "飞行时间增伤（最高 ×1.6）"]
+        }
+      }
+    },
+    "weapon_zs_smg": {
+      "specialFeatures": [
+        "使用 smg1 弹药的高射速冲锋枪（Delay = 0.09s）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "常规冲锋枪 → 骨骸克星击退冲锋枪",
+          "summary": "「破坏者」：射速与换弹略降，但对骨骼类（Skeletal）丧尸造成 1.2 倍伤害，且每次命中丧尸有 1/6 概率触发 150 力度击退。",
+          "statChanges": ["射击间隔 0.09s → 0.15s", "换弹速度 → 0.9", "对骨骼类伤害 ×1.2", "1/6 概率击退（150）"]
+        }
+      }
+    },
+    "weapon_zs_spm4": {
+      "specialFeatures": [
+        "特殊变种 M4：600 半径内自动锁定最近敌方玩家并直接命中（无视常规瞄准），墙体厚度 <= 80 时可穿墙直接命中",
+        "提供 512 半径光环（GetAuraRange = 512）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "全自动自瞄步枪 → 三连发步枪（保留 ShootBullets 锁定逻辑）",
+          "summary": "「抱负」：沿用 M4 的 3 发点射（间隔 Delay/6）与散布收紧逻辑，单发伤害 ×1.1，更换金属改装外观。",
+          "statChanges": ["伤害 ×1.1", "射击间隔 ×5.7（三连发）", "最小散布 ×0.6", "最大散布 ×0.5"]
+        }
+      }
+    },
+    "weapon_zs_stabber": {
+      "specialFeatures": [
+        "枪械+近战复合武器：左键发射马格南步枪弹（空匣时播放标志性弹夹弹出叮声），右键发动刺刀近战斩击（MeleeDamage = 90）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "独立枪械/刺刀 → 刺刀标记联动增伤",
+          "summary": "「穿刺者」：子弹基础伤害降至 85%，但右键刺刀命中目标后会施加 3 秒 PuncStabbed 标记，期间左键子弹命中该目标造成 1.7 倍伤害。",
+          "statChanges": ["子弹伤害 ×0.85", "刺刀标记目标 3s", "射击已标记目标伤害 ×1.7"]
+        }
+      }
+    },
+    "weapon_zs_strengthshot": {
+      "specialFeatures": [
+        "发射力量强化飞镖（strengthdartboost）支援人类队友，配合 SKILL_SMARTTARGETING 右键可锁定目标；命中非人类自动退弹"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "力量增益镖 → 防御增益镖（双倍时长）",
+          "summary": "「防御射击枪」：设置 DTBool(0) = true，将力量增益替换为 medrifledefboost 防御增益且持续时间为基础的 2 倍，外观改为蓝紫色。",
+          "statChanges": ["状态 → medrifledefboost（防御增益）", "增益时长 ×2", "外观改为蓝紫色"]
+        }
+      }
+    },
+    "weapon_zs_superde": {
+      "specialFeatures": [
+        "大口径沙漠之鹰变种（单发伤害 128，击退倍率 2）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "高伤实弹沙鹰 → 必燃烈焰沙鹰",
+          "summary": "「白焰」：伤害小幅提升 5%，且每发子弹命中存活丧尸都会必定（100%）点燃目标 2 秒，火焰击杀归属射手。",
+          "statChanges": ["伤害 ×1.05", "100% 概率点燃目标 2s"]
+        }
+      }
+    },
+    "weapon_zs_tempest": {
+      "specialFeatures": [
+        "基础为三连发点射（BurstShots = 3，间隔 Delay/6）自动手枪"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "三连发点射 → 全自动连射",
+          "summary": "取消三连发点射逻辑（改为 BaseClass.PrimaryAttack），配合 Automatic = true 变成全自动连射模式，单发伤害略降但持续火力更平滑。",
+          "statChanges": ["伤害 ×0.9", "射击间隔 ×0.375"]
+        },
+        "2": {
+          "modeChange": "pistol 实弹三连发 → 脉冲弹药电击模式",
+          "summary": "「宇宙」：切换为脉冲弹药（pulse），限制最大射程为 512，更换 tracer_cosmos 曳光、电击音效与能量电池附加模型。",
+          "statChanges": ["伤害 ×0.55", "射击间隔 ×1.5", "最小散布 ×0.75", "最大射程 512", "弹药 pistol → pulse"]
+        }
+      }
+    },
+    "weapon_zs_tithonus": {
+      "specialFeatures": [
+        "脉冲投射蓄能霰弹枪：右键按住持续蓄能（每级消耗 1 发弹药），松开按蓄能级数成倍射出弹丸"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "常规脉冲散射 → 无人机脉冲弹快速蓄能炮",
+          "summary": "「特里同」：更换投射物为 projectile_drone_pulse，弹速 1000、单丸伤害 ×1.3、基础弹丸降至 3 粒，但最大蓄能提升至 5 级且蓄能间隔缩短至 0.4s。",
+          "statChanges": ["伤害 ×1.3", "弹丸数 5 → 3", "弹匣 18 → 15", "最大蓄能 → 5", "蓄能间隔 → 0.4s", "弹速 → 1000", "换弹速度 ×0.8", "投射物 → projectile_drone_pulse"]
+        }
+      }
+    },
+    "weapon_zs_tosser": {
+      "specialFeatures": [
+        "基础全自动 smg1 冲锋枪（弹匣 24 发）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "全自动连射 → 三连发点射",
+          "summary": "改为 3 发点射（补射间隔 Delay/6），单发伤害提升 10%，射击间隔拉长至 3.9 倍。",
+          "statChanges": ["伤害 ×1.1", "射击间隔 ×3.9（三连发）"]
+        }
+      }
+    },
+    "weapon_zs_uzi": {
+      "specialFeatures": [
+        "极高射速轻型冲锋枪（Delay = 0.075s，弹匣 35 发）"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "大容量连射 → 小弹匣高射速残弹跳弹",
+          "summary": "「扩散器」：弹匣缩至约一半（18 发）且射速进一步加快至 0.06s 间隔；当弹匣剩余不足 8 发时，命中世界墙面会产生 1.5 倍伤害的跳弹。",
+          "statChanges": ["弹匣 35 → 18（×0.53）", "射击间隔 0.075s → 0.06s", "残弹<8 时墙面跳弹（伤害 ×1.5）"]
+        }
+      }
+    },
+    "weapon_zs_waraxe": {
+      "specialFeatures": [
+        "半自动三发齐射（NumShots = 3）精确手枪，爆头倍率 2"
+      ],
+      "remantleNotes": {
+        "1": {
+          "modeChange": "常规三发齐射 → 满血斩杀增伤齐射",
+          "summary": "「戟枪」：基础伤害降低 15%，但命中满血存活丧尸时会额外造成其最大生命值 10% 的直接伤害（DMG_DIRECT）。",
+          "statChanges": ["伤害 ×0.85", "命中满血丧尸额外造成 10% 最大生命直伤"]
+        }
+      }
+    },
+    "weapon_zs_cinderrod": {
+      "specialFeatures": [
+        "余烬爆破能量武器：命中点触发 82 半径爆炸（伤害为子弹 75%），25% 概率点燃亡灵（或自己）",
+        "双刃剑机制：每次开火会在射手脚下引发 50 半径、55 伤害的自伤爆炸（DMG_ALWAYSGIB）"
+      ],
+      "remantleNotes": {}
+    },
+    "weapon_zs_drone_pulse": {
+      "specialFeatures": [
+        "可部署脉冲切割无人机（prop_drone_pulse），消耗 pulse_cutter 弹药部署",
+        "部署后无人机使用 pulse 弹药自动作战，补给箱可补充脉冲弹药"
+      ],
+      "remantleNotes": {}
+    },
+    "weapon_zs_gunturret_freeze": {
+      "specialFeatures": [
+        "可部署冰冻光束炮台（prop_gunturret_pulse），锁定丧尸持续叠加冰霜直至冻结",
+        "右键或 R 键旋转方向，对部署炮台按 E（USE）可装填弹药或回收无主炮台"
+      ],
+      "remantleNotes": {}
+    },
+    "weapon_zs_frotkatana": {
+      "specialFeatures": [
+        "6 阶冰霜近战太刀，支持按住 R 键格挡（DefendingDamageBlocked 随格挡消耗与恢复）",
+        "支持左键快斩与右键重蓄力斩（SwingTimeSecondary = 1s），自带冰霜蓄能音效"
+      ],
+      "remantleNotes": {}
+    },
+    "weapon_zs_buffgun": {
+      "specialFeatures": [
+        "管理员专属状态工具枪（0 伤害，不参与品质/改装系统）",
+        "右键打开状态与时长选择面板（含冰冻/燃烧/流血/毒素/眩晕/力量/防御/加速/收割者等 20 种状态，可选永久），左键射击赋予目标，R 键赋予自身"
+      ],
+      "remantleNotes": {}
+    }
+  }
+}

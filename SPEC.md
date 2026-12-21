@@ -73,7 +73,7 @@ AI 可以自动写草稿，但**落盘前必须问**。没问就写进 `docs/mem
 
 - 类别：AI 易错
 - 结论：改完代码必须 `grep -n` 核对文件头里的行号，不能凭记忆写。
-- 依据：`docs/audit/comment-drift*.md` 记录 55 处注释与代码不符；
+- 依据：原 `docs/audit/comment-drift*.md`（已于 2026-12-21 移除）记录 55 处注释与代码不符；
   被否决方案：靠人眼复查（漏检率高）。
 - 落点：`SPEC.md` §3.4。
 - 失效条件：无。
@@ -212,7 +212,7 @@ git diff -U0 -- '*.lua' | grep -E '^\+[^+].*(&&|\|\||!=|//|continue)'
 
 - **游戏内位置**写「什么条件 + 按什么键 + 出现什么界面」，不写「客户端面板」这类废话。
 - **文件位置**分「本文件 / 关联」两列；关联文件**必须双向提示**——`pinventory.lua` 提 `dammobar.lua`，`dammobar.lua` 头部也要提 `pinventory.lua` 以及自己被谁 dock。
-- 关联文件超过 3 个时只列主要的，其余指到 `docs/features/` 对应页。
+- 关联文件超过 3 个时只列主要的，其余指到 `docs/` 对应领域页（`gameplay/`、`ui/`、`ai/`、`ops/`）。
 - **常改**回答「想改 X 去哪里」，写「符号名 + 行号」，行号格式 `L812`；行号会漂，见 3.4 的核对义务。
 - **区域**按功能分，不按代码顺序分；区域名用玩家/开发者看得懂的中文（「列表构建」而不是「第三段」）。
 - 文件头不写作者、不写日期、不写 changelog。
@@ -258,7 +258,7 @@ function GM:EvaluatePropFreeze(ent, usehierarchy)
 - 注释里出现的数字、阈值、调用顺序、键名，必须能在代码里对上；对不上就是 bug。
 - **行号核对**：AI 改完文件后必须用 `grep -n` 重新确认文件头「常改」里的行号与实际一致，不能凭记忆写。改代码导致行号变化时，同提交更新。
 - `TODO` / `FIXME` 必须带月份：`-- TODO(2026-10): 说明`；裸 `TODO` 视为未完成品，不允许提交。
-- 注释审计不在每次提交做；大改前或每季度跑一轮，报告放 `docs/audit/`。
+- 注释审计不在每次提交做；大改前或每季度跑一轮，静态报告可归入 `docs/public/reports/`。
 
 ### 3.5 注解校验
 
@@ -373,7 +373,6 @@ function GM:EvaluatePropFreeze(ent, usehierarchy)
 
 - `docs/guide/architecture.md` — 三条装载腿、realm 判定、新文件放哪。
 - `docs/reference/filemap.md` — 脚本生成的面板/消息/include 索引。
-- `docs/audit/comment-drift*.md` — 注释漂移审计方法与历史。
 - `tools/gmod-test/AGENTS.md` — 无头测试、隔离服务器、截图流程。
 - `d3bot`（同机另一 addon）`lua/d3bot/1_navmesh.lua:31` — `---@class` / `---@field` 写法样例。
 

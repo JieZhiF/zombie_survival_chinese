@@ -1,0 +1,142 @@
+/* ==========================================================================
+   ZSC Docs Design Tokens — Tactical Field Manual × Technical Blueprint
+   60% neutral background / 30% elevated surface / 10% audience semantic accent
+   ========================================================================== */
+
+:root {
+  /* Typography (2 families max: Sans + Mono for code/keybinds/ConVars) */
+  --vp-font-family-base:
+    'Inter', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei',
+    system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --vp-font-family-mono:
+    'JetBrains Mono', 'Cascadia Mono', 'SFMono-Regular', ui-monospace,
+    Menlo, Consolas, monospace;
+
+  /* Light Mode — Field Manual Paper (no pure #fff/#000 glare) */
+  --zsc-bg: #f6f7f5;
+  --zsc-bg-alt: #edf0ec;
+  --zsc-surface: #ffffff;
+  --zsc-surface-hover: #f2f5f2;
+  --zsc-border: #d7ddd6;
+  --zsc-border-strong: #bcc6bc;
+
+  --zsc-ink-1: #161e1b;
+  --zsc-ink-2: #485650;
+  --zsc-ink-3: #64736c;
+
+  /* Dual-Audience Accents (Light — WCAG AA >= 4.5:1 on white & #f6f7f5) */
+  --zsc-player-accent: #1f6b56;
+  --zsc-player-accent-hover: #175343;
+  --zsc-player-soft: rgba(31, 107, 86, 0.09);
+  --zsc-player-border: rgba(31, 107, 86, 0.28);
+
+  --zsc-dev-accent: #255c8a;
+  --zsc-dev-accent-hover: #1c476b;
+  --zsc-dev-soft: rgba(37, 92, 138, 0.09);
+  --zsc-dev-border: rgba(37, 92, 138, 0.28);
+
+  /* Active accent defaults to Player (overridden dynamically by data-audience) */
+  --zsc-accent: var(--zsc-player-accent);
+  --zsc-accent-hover: var(--zsc-player-accent-hover);
+  --zsc-accent-soft: var(--zsc-player-soft);
+  --zsc-accent-border: var(--zsc-player-border);
+  --zsc-on-accent: #ffffff;
+
+  /* Semantic callout colors */
+  --zsc-warn-fg: #92400e;
+  --zsc-warn-soft: rgba(180, 83, 9, 0.09);
+  --zsc-good-fg: #115e3f;
+  --zsc-good-bg: rgba(17, 94, 63, 0.08);
+  --zsc-good-border: rgba(17, 94, 63, 0.22);
+  --zsc-bad-fg: #a61d14;
+  --zsc-bad-bg: rgba(166, 29, 20, 0.08);
+  --zsc-bad-border: rgba(166, 29, 20, 0.22);
+
+  /* Calibrated Motion */
+  --zsc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --zsc-dur-fast: 150ms;
+  --zsc-dur-base: 210ms;
+
+  /* Radii & Spacing Rhythm (4px / 8px grid) */
+  --zsc-radius-sm: 6px;
+  --zsc-radius-md: 10px;
+  --zsc-radius-lg: 14px;
+
+  /* Bind into VitePress Core Variables */
+  --vp-c-bg: var(--zsc-bg);
+  --vp-c-bg-alt: var(--zsc-bg-alt);
+  --vp-c-bg-elv: var(--zsc-surface);
+  --vp-c-bg-soft: var(--zsc-bg-alt);
+
+  --vp-c-border: var(--zsc-border);
+  --vp-c-divider: var(--zsc-border);
+  --vp-c-gutter: var(--zsc-border);
+
+  --vp-c-text-1: var(--zsc-ink-1);
+  --vp-c-text-2: var(--zsc-ink-2);
+  --vp-c-text-3: var(--zsc-ink-3);
+
+  --vp-c-brand-1: var(--zsc-accent);
+  --vp-c-brand-2: var(--zsc-accent-hover);
+  --vp-c-brand-3: var(--zsc-accent);
+  --vp-c-brand-soft: var(--zsc-accent-soft);
+
+  --vp-nav-bg-color: rgba(246, 247, 245, 0.92);
+  --vp-sidebar-bg-color: var(--zsc-bg-alt);
+  --vp-code-block-bg: #eef1ed;
+}
+
+.dark {
+  /* Dark Mode — Night Bunker Terminal */
+  --zsc-bg: #111615;
+  --zsc-bg-alt: #161d1b;
+  --zsc-surface: #1b2421;
+  --zsc-surface-hover: #212c29;
+  --zsc-border: #2a3733;
+  --zsc-border-strong: #394a44;
+
+  --zsc-ink-1: #e6ece9;
+  --zsc-ink-2: #a0b0aa;
+  --zsc-ink-3: #7c8d87;
+
+  /* Dual-Audience Accents (Dark — WCAG AA >= 4.5:1 on #111615 & #1b2421) */
+  --zsc-player-accent: #45b393;
+  --zsc-player-accent-hover: #62c7a9;
+  --zsc-player-soft: rgba(69, 179, 147, 0.14);
+  --zsc-player-border: rgba(69, 179, 147, 0.34);
+
+  --zsc-dev-accent: #6ca8dc;
+  --zsc-dev-accent-hover: #8abde8;
+  --zsc-dev-soft: rgba(108, 168, 220, 0.14);
+  --zsc-dev-border: rgba(108, 168, 220, 0.34);
+
+  --zsc-on-accent: #0d1412;
+
+  --zsc-warn-fg: #f3b562;
+  --zsc-warn-soft: rgba(243, 181, 98, 0.13);
+  --zsc-good-fg: #8ef0c4;
+  --zsc-good-bg: rgba(74, 222, 160, 0.14);
+  --zsc-good-border: rgba(110, 231, 183, 0.28);
+  --zsc-bad-fg: #ffb0aa;
+  --zsc-bad-bg: rgba(248, 113, 113, 0.15);
+  --zsc-bad-border: rgba(252, 165, 165, 0.28);
+
+  --vp-nav-bg-color: rgba(17, 22, 21, 0.92);
+  --vp-sidebar-bg-color: var(--zsc-bg-alt);
+  --vp-code-block-bg: #151c1a;
+}
+
+/* Dynamic audience context switching */
+[data-audience='dev'] {
+  --zsc-accent: var(--zsc-dev-accent);
+  --zsc-accent-hover: var(--zsc-dev-accent-hover);
+  --zsc-accent-soft: var(--zsc-dev-soft);
+  --zsc-accent-border: var(--zsc-dev-border);
+}
+
+[data-audience='player'] {
+  --zsc-accent: var(--zsc-player-accent);
+  --zsc-accent-hover: var(--zsc-player-accent-hover);
+  --zsc-accent-soft: var(--zsc-player-soft);
+  --zsc-accent-border: var(--zsc-player-border);
+}
