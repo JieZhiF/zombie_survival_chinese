@@ -79,12 +79,16 @@ function ENT:SetObjectHealth(health)
 			effectdata:SetOrigin(pos)
 		util.Effect("Explosion", effectdata, true, true)
 
-		-- 散落一半的脉冲弹药（每堆最多 50 发），随机方向抛射
+		-- 散落一半的脉冲弹药（最多 8 个掉落箱、单箱上限 65535 发，防高弹药炸服）
+		local maxBoxes = 8
 		local amount = math.ceil(self:GetAmmo() * 0.5)
-		while amount > 0 do
-			local todrop = math.min(amount, 50)
+		local perBox = math.min(65535, math.max(50, math.ceil(amount / maxBoxes)))
+		local droppedBoxes = 0
+		while amount > 0 and droppedBoxes < maxBoxes do
+			local todrop = math.min(amount, perBox)
 			amount = amount - todrop
-			ent = ents.Create("prop_ammo")
+			droppedBoxes = droppedBoxes + 1
+			local ent = ents.Create("prop_ammo")
 			if ent:IsValid() then
 				local heading = VectorRand():GetNormalized()
 				ent:SetAmmoType("pulse")

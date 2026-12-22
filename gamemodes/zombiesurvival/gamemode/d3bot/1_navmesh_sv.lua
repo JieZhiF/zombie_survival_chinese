@@ -540,6 +540,9 @@ return function(lib)
 		if lib.FlowField and lib.FlowField.Invalidate then
 			lib.FlowField.Invalidate()
 		end
+		if lib.RecastNav and lib.RecastNav.SyncBlockVolumes then
+			lib.RecastNav.SyncBlockVolumes()
+		end
 		if lib.ClearBlacklists then
 			lib.ClearBlacklists()
 		end

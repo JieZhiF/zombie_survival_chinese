@@ -615,11 +615,13 @@ end
 
 function HANDLER.IsEnemy(bot, ply)
 	if not IsValid(ply) or bot == ply or not ply:IsPlayer() then return false end
+	if ply.D3bot_FakeDead or (FL_NOTARGET and ply.IsFlagSet and ply:IsFlagSet(FL_NOTARGET)) then return false end
 	return ply:Team() ~= bot:Team() and ply:GetObserverMode() == OBS_MODE_NONE and ply:Alive()
 end
 
 function HANDLER.IsFriend(bot, ply)
 	if not IsValid(ply) or bot == ply or not ply:IsPlayer() then return false end
+	if ply.D3bot_FakeDead or (FL_NOTARGET and ply.IsFlagSet and ply:IsFlagSet(FL_NOTARGET)) then return false end
 	return ply:Team() == bot:Team() and ply:GetObserverMode() == OBS_MODE_NONE and ply:Alive()
 end
 

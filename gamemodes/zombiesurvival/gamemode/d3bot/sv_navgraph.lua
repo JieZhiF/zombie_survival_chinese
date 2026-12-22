@@ -22,6 +22,24 @@ function NavGraph.IsSourceNav()
 	return not not D3bot.UsingSourceNav
 end
 
+---Returns whether the optional native Phase 3 Recast/Detour backend (`gmsv_zsnav`) is active and ready.
+---@return boolean
+function NavGraph.IsRecastReady()
+	return D3bot.RecastNav ~= nil and D3bot.RecastNav.IsActive ~= nil and D3bot.RecastNav.IsActive() == true
+end
+
+---Direct 3D position-to-position path query backed by native Recast/Detour when available.
+---Returns `(nodes, isPartial)`, or `(nil, false)` to seamlessly fall back to D3botNav/SourceNav.
+---@param startPos GVector
+---@param endPos GVector
+---@param maxPoints number|nil
+---@return table|nil
+---@return boolean
+function NavGraph.FindPosPath(startPos, endPos, maxPoints)
+	if not NavGraph.IsRecastReady() then return nil, false end
+	return D3bot.RecastNav.FindPathNodes(startPos, endPos, maxPoints)
+end
+
 ---Returns the world position Vector of `node`.
 ---@param node any
 ---@return GVector|nil
@@ -307,6 +325,10 @@ end
 ---@return boolean
 function NavGraph.IsNodeBlocked(node, wave)
 	if not node then return false end
+	local params = NavGraph.GetNodeParams(node)
+	if params and params.Volume == "BlockAll" then
+		return true
+	end
 	wave = wave or ((GAMEMODE and GAMEMODE.GetWave and GAMEMODE:GetWave()) or 0)
 
 	if D3bot.IsNodeBlockedCached then
@@ -315,7 +337,44 @@ function NavGraph.IsNodeBlocked(node, wave)
 
 	local pos = NavGraph.GetNodePos(node)
 	if not pos then return false end
-	return D3bot.IsNavMeshNodeBlocked(NavGraph.GetNodeParams(node), pos, wave)
+	return D3bot.IsNavMeshNodeBlocked(params, pos, wave)
+end
+
+---Queries unified Sunrust-style Volume flags + SourceNav area attributes at `pos`.
+---Returns nil when no special volume/zone flags apply (zero-alloc fast path).
+---@param pos GVector
+---@param out table|nil Optional scratch table to reuse
+---@return table|nil flags { BlockAll?, NoJump?, PreferCrouch?, AmbushHint?, Stairs?, Cliff? }
+function NavGraph.GetVolumeFlagsAt(pos, out)
+	if not pos then return nil end
+	local result = nil
+	local liveMesh = D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh()
+	if liveMesh and liveMesh.GetVolumeFlagsAt then
+		result = liveMesh:GetVolumeFlagsAt(pos, out)
+	end
+
+	if NavGraph.IsSourceNav() and navmesh and navmesh.GetNearestNavArea then
+		local area = navmesh.GetNearestNavArea(pos)
+		if area and area.HasAttributes then
+			local noJump = area:HasAttributes(NAV_MESH_NO_JUMP or 8)
+			local crouch = area:HasAttributes(NAV_MESH_CROUCH or 1)
+			local stairs = area:HasAttributes(NAV_MESH_STAIRS or 4096)
+			local cliff = area:HasAttributes(NAV_MESH_CLIFF or 32768)
+			if noJump or crouch or stairs or cliff then
+				if not result then
+					result = out or {}
+					if out then
+						for k in pairs(out) do out[k] = nil end
+					end
+				end
+				if noJump then result.NoJump = true end
+				if crouch then result.PreferCrouch = true end
+				if stairs then result.Stairs = true end
+				if cliff then result.Cliff = true end
+			end
+		end
+	end
+	return result
 end
 
 ---Blacklists traversal from `nodeA` to `nodeB` (or the link between them).

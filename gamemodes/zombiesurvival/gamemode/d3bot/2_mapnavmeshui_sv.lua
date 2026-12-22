@@ -904,8 +904,15 @@ return function(lib)
 	local function restorePreEditOrigin(pl)
 		if not pl.m_EditOriginSaved then return end
 		if pl.m_Spectate then
-			pl:UnSpectate()
-			pl:Spawn()
+			if pl.m_FakeDeadRoam then
+				if lib.SetFakeDead then
+					lib.SetFakeDead(pl, false, "navui_roam", { restorePos = false })
+				end
+				pl.m_FakeDeadRoam = nil
+			else
+				pl:UnSpectate()
+				pl:Spawn()
+			end
 			pl.m_Spectate = nil
 		end
 		if pl.m_EditOriginPos then pl:SetPos(pl.m_EditOriginPos) end
@@ -935,7 +942,16 @@ return function(lib)
 		local curPos = pl:GetPos()
 		local curAng = pl:EyeAngles()
 		pl.m_Spectate = true
-		pl:KillSilent()
+		-- Use safe fake-dead roam when alive so ZS never triggers death / EndRound!
+		if (not pl.Alive or pl:Alive()) and lib.SetFakeDead then
+			pl.m_FakeDeadRoam = true
+			lib.SetFakeDead(pl, true, "navui_roam")
+			pl:SetPos(curPos)
+			pl:SetEyeAngles(curAng)
+			return
+		end
+		-- Fallback only if player is already dead/spectating (never call KillSilent on alive humans)
+		pl.m_FakeDeadRoam = nil
 		pl:Spectate(OBS_MODE_ROAMING)
 		pl:SetPos(curPos)
 		pl:SetEyeAngles(curAng)
@@ -944,6 +960,16 @@ return function(lib)
 	local function enterEntityCamera(pl)
 		local camPos = pl:GetPos()
 		local camAng = pl:EyeAngles()
+		if pl.m_FakeDeadRoam then
+			if lib.SetFakeDead then
+				lib.SetFakeDead(pl, false, "navui_roam", { restorePos = false })
+			end
+			pl.m_FakeDeadRoam = nil
+			pl:SetPos(camPos)
+			pl:SetEyeAngles(camAng)
+			pl.m_Spectate = nil
+			return
+		end
 		pl:UnSpectate()
 		pl:Spawn()
 		pl:StripWeapons()
@@ -1010,6 +1036,16 @@ return function(lib)
 		end
 
 		lib.SendNavMeshEditorState(pl)
+
+		-- WYSIWYG hybrid view: automatically pair Recast 3D triangle mesh + live bot paths
+		-- whenever an admin enters viewmesh/editmesh, and clean up on hidemesh.
+		if lib.RecastNav and lib.RecastNav.SetDrawSubscription then
+			if subscriptionTypeOrNil ~= nil then
+				lib.RecastNav.SetDrawSubscription(pl, true, 1200, 420, "navui")
+			else
+				lib.RecastNav.SetDrawSubscription(pl, false, 900, 0, "navui")
+			end
+		end
 	end
 
 	function lib.UpdateMapNavMeshUiViewers()
@@ -1078,12 +1114,25 @@ return function(lib)
 		end
 		local entA = pathOrEntA
 		local entB = nilOrEntB
+		if lib.RecastNav and lib.RecastNav.SetDebugPathPair then
+			lib.RecastNav.SetDebugPathPair(pl, entA, entB)
+		end
 		local timerId = getPathDebugTimerId(pl)
 		timer.Remove(timerId)
 		timer.Create(timerId, 0.1, 0, function()
 			if not IsValid(pl) or not IsValid(entA) or not IsValid(entB) then
 				timer.Remove(timerId)
 				return
+			end
+			-- If Recast handles this route completely, suppress stale D3botNav path highlight so the
+			-- hybrid overlay shows the single true Recast path instead of two conflicting lines.
+			if lib.NavGraph and lib.NavGraph.IsRecastReady and lib.NavGraph.IsRecastReady() and lib.NavGraph.FindPosPath then
+				local rPath, rPartial = lib.NavGraph.FindPosPath(entA:GetPos(), entB:GetPos(), 24)
+				if rPath and #rPath >= 2 and not rPartial then
+					sendDebugPathIds(pl, {})
+					lib.BeMapNavMeshUiSubscriber(pl)
+					return
+				end
 			end
 			local navMesh = subscriptionTypeOrNilByPl[pl] == "edit" and lib.GetDraftMapNavMesh() or lib.GetLiveMapNavMesh()
 			local nodeA = navMesh:GetNearestNodeOrNil(entA:GetPos())
@@ -1095,6 +1144,9 @@ return function(lib)
 
 	function lib.HideMapNavMeshPath(pl)
 		timer.Remove(getPathDebugTimerId(pl))
+		if lib.RecastNav and lib.RecastNav.SetDebugPathPair then
+			lib.RecastNav.SetDebugPathPair(pl, nil, nil)
+		end
 		if IsValid(pl) then
 			sendDebugPathIds(pl, {})
 		end
@@ -1488,7 +1540,7 @@ return function(lib)
 		local wantRoam = (arg ~= "entity" and arg ~= "foot")
 		lib.SetMapNavMeshUiSubscription(pl, "edit", wantRoam)
 		notifyPlayer(pl, wantRoam
-			and "[DEbot] 已进入路径编辑器（飞行漫游视角；d3bot_nav_camera 可切换原地实体）。"
+			and "[DEbot] 已进入路径编辑器（假死飞行漫游视角，不触发ZS死亡/回合结束；d3bot_nav_camera 可切换原地实体）。"
 			or "[DEbot] 已进入路径编辑器（原地实体模式；已开启 FL_NOTARGET）。")
 	end)
 
@@ -1508,7 +1560,7 @@ return function(lib)
 			wantRoam = not pl.m_Spectate
 		end
 		lib.SetMapNavMeshUiSubscription(pl, cur, wantRoam)
-		notifyPlayer(pl, wantRoam and "[DEbot] 已切换为飞行漫游视角。" or "[DEbot] 已切换为原地实体编辑视角。")
+		notifyPlayer(pl, wantRoam and "[DEbot] 已切换为假死飞行漫游视角（无敌隐身，不触发ZS死亡）。" or "[DEbot] 已切换为原地实体编辑视角。")
 	end)
 
 	addEditorCommand("d3bot_nav_save", false, function(pl)

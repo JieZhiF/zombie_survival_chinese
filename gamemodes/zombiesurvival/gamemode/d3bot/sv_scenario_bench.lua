@@ -455,30 +455,43 @@ local function balanceScenarioBots(state)
 		end
 	end
 
+	local function clearPreviouslyDied(bot)
+		if GAMEMODE and GAMEMODE.PreviouslyDied then
+			if bot.UniqueID then
+				GAMEMODE.PreviouslyDied[bot:UniqueID()] = nil
+			end
+			if bot.SteamID64 and bot:SteamID64() then
+				GAMEMODE.PreviouslyDied[bot:SteamID64()] = nil
+			end
+		end
+	end
+
 	-- Spawn additional bots if needed (works even when 0 human players are connected).
 	local totalneeded = (desiredSurvivors + desiredZombies) - #bots
 	for i = 1, math.min(totalneeded, 6) do
 		if player.GetCount() >= maxAllowed then break end
 		local username = (D3bot.GetUsername and D3bot.GetUsername()) or ("ScenarioBot_" .. math.random(1000, 9999))
+		local wantTeam = (#survivors < desiredSurvivors) and TEAM_HUMAN or TEAM_UNDEAD
+		if D3bot.SetNextSpawnTeam then D3bot.SetNextSpawnTeam(wantTeam) end
 		local bot = player.CreateNextBot(username)
+		if D3bot.SetNextSpawnTeam then D3bot.SetNextSpawnTeam(nil) end
 		if IsValid(bot) then
 			state.spawnedBots[bot] = true
-			if #survivors < desiredSurvivors then
-				bot.D3bot_SpawnTeam = TEAM_HUMAN
-				if GAMEMODE and GAMEMODE.PreviouslyDied then
-					GAMEMODE.PreviouslyDied[bot:UniqueID()] = nil
-					if bot.SteamID64 and bot:SteamID64() then
-						GAMEMODE.PreviouslyDied[bot:SteamID64()] = nil
-					end
+			bot.D3bot_Protected = true
+			bot.D3bot_SpawnTeam = nil
+			if wantTeam == TEAM_HUMAN then
+				clearPreviouslyDied(bot)
+				if bot:Team() ~= TEAM_HUMAN then
+					bot:ChangeTeam(TEAM_HUMAN)
 				end
-				bot:ChangeTeam(TEAM_HUMAN)
 				bot:UnSpectateAndSpawn()
 				giveSurvivorScenarioLoadout(bot, state.tier.wave)
 				positionSurvivorNearBarricade(bot, state.barricadeAnchor)
 				survivors[#survivors + 1] = bot
 			else
-				bot.D3bot_SpawnTeam = TEAM_UNDEAD
-				bot:ChangeTeam(TEAM_UNDEAD)
+				if bot:Team() ~= TEAM_UNDEAD then
+					bot:ChangeTeam(TEAM_UNDEAD)
+				end
 				bot:UnSpectateAndSpawn()
 				zombies[#zombies + 1] = bot
 			end
@@ -488,21 +501,35 @@ local function balanceScenarioBots(state)
 		end
 	end
 
-	-- Rebalance existing bots across teams so survivor count and zombie count stay accurate.
-	for _, bot in ipairs(bots) do
-		if IsValid(bot) then
-			if #survivors < desiredSurvivors and bot:Team() ~= TEAM_HUMAN then
+	-- Rebalance existing bots across teams cleanly without mutating the survivors list out of order.
+	if #survivors < desiredSurvivors then
+		for i = #zombies, 1, -1 do
+			if #survivors >= desiredSurvivors then break end
+			local bot = zombies[i]
+			if IsValid(bot) then
+				bot.D3bot_Protected = true
+				bot.D3bot_SpawnTeam = nil
+				clearPreviouslyDied(bot)
 				bot:ChangeTeam(TEAM_HUMAN)
 				bot:UnSpectateAndSpawn()
 				giveSurvivorScenarioLoadout(bot, state.tier.wave)
 				positionSurvivorNearBarricade(bot, state.barricadeAnchor)
 				if bot.D3bot_InitializeOrReset then bot:D3bot_InitializeOrReset() end
+				table.remove(zombies, i)
 				survivors[#survivors + 1] = bot
-			elseif #survivors > desiredSurvivors and bot:Team() == TEAM_HUMAN then
+			end
+		end
+	elseif #survivors > desiredSurvivors then
+		for i = #survivors, 1, -1 do
+			if #survivors <= desiredSurvivors then break end
+			local bot = survivors[i]
+			if IsValid(bot) then
+				bot.D3bot_Protected = true
+				bot.D3bot_SpawnTeam = nil
 				bot:ChangeTeam(TEAM_UNDEAD)
 				bot:UnSpectateAndSpawn()
 				if bot.D3bot_InitializeOrReset then bot:D3bot_InitializeOrReset() end
-				survivors[#survivors] = nil
+				table.remove(survivors, i)
 				zombies[#zombies + 1] = bot
 			end
 		end
@@ -510,7 +537,10 @@ local function balanceScenarioBots(state)
 
 	-- Keep survivor bots alive/respawned to sustain the target load tier while recording their deaths.
 	for _, bot in ipairs(survivors) do
-		if IsValid(bot) and not bot:Alive() and not (ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(bot)) then
+		if IsValid(bot) and bot:Team() == TEAM_HUMAN and not bot:Alive()
+			and not (ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(bot)) then
+			clearPreviouslyDied(bot)
+			bot.D3bot_SpawnTeam = nil
 			bot:ChangeTeam(TEAM_HUMAN)
 			bot:UnSpectateAndSpawn()
 			giveSurvivorScenarioLoadout(bot, state.tier.wave)

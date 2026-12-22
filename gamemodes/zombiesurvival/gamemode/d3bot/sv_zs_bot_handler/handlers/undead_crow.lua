@@ -124,6 +124,7 @@ end
 
 function HANDLER.CanBeTgt(bot, target)
 	if not IsValid(target) then return false end
+	if target.D3bot_FakeDead or (FL_NOTARGET and target.IsFlagSet and target:IsFlagSet(FL_NOTARGET)) then return false end
 	return target:IsPlayer() and not target.D3bot_Mem and target ~= bot
 		and target:GetObserverMode() == OBS_MODE_NONE and target:Alive()
 end

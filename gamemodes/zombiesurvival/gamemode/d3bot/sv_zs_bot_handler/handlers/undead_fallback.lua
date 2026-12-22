@@ -25,7 +25,7 @@ HANDLER.BotTgtFixationDistMin = 250
 HANDLER.BarricadeCountdown = 10
 HANDLER.BarricadeAttackRange = 150
 HANDLER.BarricadeSkipRange = 50
-HANDLER.BarricadeAmbushTimeout = 30
+HANDLER.BarricadeAmbushTimeout = 12
 HANDLER.AmbushBarricadeAvoidDist = 300
 
 -- Legacy class list preserved for compatibility (D3bot_RerollClass now uses ClassTraits)
@@ -752,13 +752,14 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		D3bot.Basics.ScanBarricadeOnHindrance(bot, mem, facesHindrance == true, scanMoveDir)
 	end
 
-	-- Ambush behavior (DEC-04): travel via NavMesh (PosTgtOrNil set in ThinkFunction); only crouch & watch once arrived!
+	-- Ambush behavior (DEC-04): travel via NavMesh (PosTgtOrNil set in ThinkFunction); only crouch & watch once arrived in 3D!
 	local inAmbushStationary = false
 	if isStandardZSMap() and vol.BehaviorState == "ambush" and vol.AmbushPosition then
 		local botPos = bot:GetPos()
 		local dx = vol.AmbushPosition.x - botPos.x
 		local dy = vol.AmbushPosition.y - botPos.y
-		if (dx * dx + dy * dy) <= 55 * 55 then
+		local dz = vol.AmbushPosition.z - botPos.z
+		if (dx * dx + dy * dy) <= 55 * 55 and math.abs(dz) <= 48 then
 			inAmbushStationary = true
 			forwardSpeed = 0
 			sideSpeed = 0
@@ -805,9 +806,12 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	-- Unified net-displacement staged stuck recovery (stage 1: retarget & repath; stage 2: suicide / Boss clear-neighbor warp)
 	local isBaby = bot.D3bot_IsBabyBot and bot:D3bot_IsBabyBot() or false
 	local isBoss = D3bot.ClassTraits and D3bot.ClassTraits.IsBoss(bot:GetZombieClass()) or false
+	local validAmbushWait = inAmbushStationary == true
+		and vol.AmbushStartTime ~= nil
+		and (CurTime() - vol.AmbushStartTime) <= HANDLER.BarricadeAmbushTimeout
 	if D3bot.Basics.UpdateStuckRecovery then
 		D3bot.Basics.UpdateStuckRecovery(bot, mem, actions, facesHindrance == true, majorStuck == true, {
-			skipStuck = inAmbushStationary == true,
+			skipStuck = validAmbushWait,
 			isBoss = isBoss,
 			isBaby = isBaby,
 			onRetarget = HANDLER.RerollTarget,
@@ -866,6 +870,9 @@ end
 
 -- Module-level reusable path cost callback (avoids per-tick closure allocation in ThinkFunction).
 local function lethalPathCostFunction(node, linkedNode, link)
+	if D3bot.Influence and D3bot.Influence.GetFlankCost then
+		return D3bot.Influence.GetFlankCost(node, linkedNode, link)
+	end
 	if not link then return 0 end
 	local meta = D3bot.GetLinkMetadata and D3bot.GetLinkMetadata(link) or D3bot.LinkMetadata[link]
 	return (meta and meta.ZombieDeathCost) or 0
@@ -892,7 +899,9 @@ function HANDLER.ThinkFunction(bot)
 			bot.NestSpawnBehavior = nil
 			if target then
 				bot:D3bot_SetTgtOrNil(target, false, nil)
-				bot:D3bot_UpdatePath(nil, nil)
+				local recastActive = D3bot.NavGraph and D3bot.NavGraph.IsRecastReady and D3bot.NavGraph.IsRecastReady()
+				local initCostFn = (mem.UtilityFlankActive or (not recastActive and mem.ConsidersPathLethality)) and lethalPathCostFunction or nil
+				bot:D3bot_UpdatePath(initCostFn, nil)
 				if mem.NextNodeOrNil or (mem.RemainingNodes and mem.RemainingNodes[1]) then
 					vol.NestSpawnTarget = target
 					vol.NestSpawnTargetType = targetType
@@ -923,9 +932,15 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
-	-- 2. Staggered Barricade Ambush (DEC-04: NavMesh routing, combat guard, 0.1s reactive exit)
+	-- 2. Phase 1 Utility AI (IAUS) + Lightweight HTN Tactical Brain (falls back cleanly if disabled/unloaded)
+	local utilityHandled = false
+	if D3bot.UtilityBrain and D3bot.UseUtilityBrain ~= false and D3bot.UtilityBrain.EvaluateThink then
+		utilityHandled = D3bot.UtilityBrain.EvaluateThink(bot, HANDLER) == true
+	end
+
+	-- Legacy staggered Barricade Ambush path (only when UtilityBrain is disabled or unloaded in isolated tests)
 	local isBoss = D3bot.ClassTraits and D3bot.ClassTraits.IsBoss(bot:GetZombieClass())
-	if isStandardZSMap() and not isBoss and dir then
+	if not utilityHandled and isStandardZSMap() and not isBoss and dir then
 		local state = vol.BehaviorState or "normal"
 		local checkInterval = (state == "ambush") and 0.1 or 0.4
 		if (vol.NextBehaviorCheck or 0) <= now then
@@ -969,9 +984,13 @@ function HANDLER.ThinkFunction(bot)
 				end
 
 				local shouldEnd = false
-				local allowRetry = false
+				local gm = GAMEMODE
+				local waveInactive = gm and gm.GetWaveActive and not gm:GetWaveActive()
 				local recentlyHurt = vol.LastDamagedAt and vol.AmbushStartTime and (vol.LastDamagedAt >= vol.AmbushStartTime)
-				if recentlyHurt then
+				if waveInactive or recentlyHurt then
+					shouldEnd = true
+				elseif (not vol.AmbushPosition) and vol.AmbushStartTime and (now - vol.AmbushStartTime > 4.0) then
+					-- 4 秒内找不到有效伏击点则立刻放弃伏击，避免发呆
 					shouldEnd = true
 				else
 					local visHuman = findVisibleHumanInRange(bot, 0, 450)
@@ -986,7 +1005,6 @@ function HANDLER.ThinkFunction(bot)
 				end
 				if not shouldEnd and vol.AmbushStartTime and (now - vol.AmbushStartTime > HANDLER.BarricadeAmbushTimeout) then
 					shouldEnd = true
-					allowRetry = true
 				end
 
 				if shouldEnd then
@@ -1000,13 +1018,10 @@ function HANDLER.ThinkFunction(bot)
 					end
 					HANDLER.RerollTarget(bot)
 					mem.ForceRecomputePath = true
-					if allowRetry then
-						vol.AmbushTriggered = nil
-					end
 				end
 			end
 
-			if vol.AmbushWave and currentWave > vol.AmbushWave then
+			if vol.AmbushWave and currentWave ~= vol.AmbushWave then
 				vol.AmbushTriggered = nil
 				vol.AmbushWave = nil
 			end
@@ -1082,8 +1097,11 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
-	-- 5. Pathfinding via unified D3bot.NavGraph & D3bot.GetLinkMetadata (reusable callback)
-	local pathCostFn = mem.ConsidersPathLethality and lethalPathCostFunction or nil
+	-- 5. Pathfinding via unified D3bot.NavGraph & Modular Influence Maps (reusable callback)
+	-- When Recast 3D is active, use lethalPathCostFunction ONLY during active UtilityFlankActive
+	-- so normal pursuit stays consistently on Recast 3D without Recast <-> D3botNav flip-flops.
+	local recastActive = D3bot.NavGraph and D3bot.NavGraph.IsRecastReady and D3bot.NavGraph.IsRecastReady()
+	local pathCostFn = (mem.UtilityFlankActive or (not recastActive and mem.ConsidersPathLethality)) and lethalPathCostFunction or nil
 
 	local hasLegalTarget = HANDLER.CanBeTgt(bot, mem.TgtOrNil) or mem.PosTgtOrNil or mem.NodeTgtOrNil
 	if not hasLegalTarget then
@@ -1118,7 +1136,7 @@ function HANDLER.OnTakeDamageFunction(bot, dmg)
 	local vol = mem.Volatile
 	vol.LastDamagedAt = now
 
-	-- Immediately cancel ambush on any damage (DEC-04)
+	-- Immediately cancel ambush on any damage (DEC-04) & sync UtilityBrain / HTN
 	if vol.BehaviorState == "ambush" then
 		vol.BehaviorState = "normal"
 		vol.AmbushPosition = nil
@@ -1130,10 +1148,21 @@ function HANDLER.OnTakeDamageFunction(bot, dmg)
 			mem.PosTgtOrNil = nil
 			mem.PosTgtProximity = nil
 		end
+		if mem.UtilityIntent == "ambush_choke" then
+			mem.UtilityIntent = "hunt_human"
+			mem.UtilityIntentSince = now
+		end
+		if D3bot.UtilityBrain and D3bot.UtilityBrain.HTN then
+			D3bot.UtilityBrain.HTN.Abort(mem)
+		end
 		mem.ForceRecomputePath = true
 	end
 
 	local attacker = dmg:GetAttacker()
+	if D3bot.Influence and D3bot.Influence.RecordFireThreat and IsValid(attacker) and attacker:IsPlayer() and attacker:Team() ~= TEAM_UNDEAD then
+		local dmgAmt = (dmg.GetDamage and dmg:GetDamage()) or 25
+		D3bot.Influence.RecordFireThreat(bot:GetPos(), math.Clamp(dmgAmt / 120, 0.12, 0.6))
+	end
 	if not HANDLER.CanBeTgt(bot, attacker) then return end
 
 	if vol.NestSpawnTargetLockTime and vol.NestSpawnTargetLockTime > now then
@@ -1404,7 +1433,8 @@ function HANDLER.RerollTarget(bot)
 		return botPos:Distance(tgt:GetPos())
 	end
 
-	local splitPct = D3bot.ObjectiveSplitPct
+	local bd = D3bot.BanditDirector
+	local splitPct = (bd and bd.GetEffectiveObjectiveSplitPct) and bd.GetEffectiveObjectiveSplitPct(D3bot.ObjectiveSplitPct) or D3bot.ObjectiveSplitPct
 	if splitPct == nil then splitPct = 25 end
 
 	local picked = HANDLER.PickWeightedTarget(

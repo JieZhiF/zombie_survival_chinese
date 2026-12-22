@@ -50,6 +50,7 @@ return function(lib)
 
 	lib.BotNodeMinProximitySqr = 40 * 40
 	lib.SpatialGridCellSize = 256
+	lib.SpatialGridCellHeight = 128
 
 	lib.MapNavMeshNetworkStr = (lib.NetMsg and lib.NetMsg.NAVMESH) or "D3bot Map NavMesh"
 
@@ -85,8 +86,12 @@ return function(lib)
 			Path = { "Ladder" },
 			Ladder = { "NoDismount" },
 			MaxHeight = {},
+			MaxWidth = {},
 			DMGPerSecond = {},
 			BotMod = {},
+			Volume = { "BlockAll", "NoJump", "PreferCrouch", "AmbushHint" },
+			VolumeZMin = {},
+			VolumeZMax = {},
 		},
 		Replace = {
 			Unidir = "Direction",
@@ -156,10 +161,12 @@ return function(lib)
 	end
 
 	-- ============================================================================
-	-- 2D Spatial Hash Grid Helpers (CellSize = 256)
+	-- 3D Spatial Hash Grid Helpers (XY CellSize = 256, Z CellHeight = 128)
 	-- ============================================================================
 	local CELL_SIZE = lib.SpatialGridCellSize
 	local INV_CELL_SIZE = 1 / CELL_SIZE
+	local CELL_HEIGHT = lib.SpatialGridCellHeight or 128
+	local INV_CELL_HEIGHT = 1 / CELL_HEIGHT
 	local MAX_SPAN_CELLS = 32
 
 	local function removeNodeFromGrid(navMesh, node)
@@ -178,6 +185,7 @@ return function(lib)
 
 		local posX = node.PosX or 0
 		local posY = node.PosY or 0
+		local posZ = node.PosZ or 0
 		local minX, maxX = posX, posX
 		local minY, maxY = posY, posY
 
@@ -197,6 +205,7 @@ return function(lib)
 		local cxMax = mathFloor(maxX * INV_CELL_SIZE)
 		local cyMin = mathFloor(minY * INV_CELL_SIZE)
 		local cyMax = mathFloor(maxY * INV_CELL_SIZE)
+		local cz = mathFloor(posZ * INV_CELL_HEIGHT)
 
 		if cxMax - cxMin > MAX_SPAN_CELLS then cxMax = cxMin + MAX_SPAN_CELLS end
 		if cyMax - cyMin > MAX_SPAN_CELLS then cyMax = cyMin + MAX_SPAN_CELLS end
@@ -210,16 +219,31 @@ return function(lib)
 				grid[cx] = col
 			end
 			for cy = cyMin, cyMax do
-				local bucket = col[cy]
+				local zCol = col[cy]
+				if not zCol then
+					zCol = {}
+					col[cy] = zCol
+				end
+				local bucket = zCol[cz]
 				if not bucket then
 					bucket = {}
-					col[cy] = bucket
+					zCol[cz] = bucket
 				end
 				bucket[node] = true
 				cells[#cells + 1] = bucket
 			end
 		end
 		navMesh.NodeCells[node] = cells
+	end
+
+	local function updateVolumeIndex(navMesh, node)
+		if not navMesh or not navMesh.VolumeNodes then return end
+		local vol = node.Params and node.Params.Volume
+		if vol and vol ~= "" then
+			navMesh.VolumeNodes[node] = vol
+		else
+			navMesh.VolumeNodes[node] = nil
+		end
 	end
 
 	function lib.NewNavMesh()
@@ -231,6 +255,7 @@ return function(lib)
 			NextNodeId = 1,
 			SpatialGrid = {},
 			NodeCells = {},
+			VolumeNodes = {},
 		}, lib.NavMeshMeta)
 	end
 
@@ -287,6 +312,7 @@ return function(lib)
 				and clonedNode.Params.AreaYMax
 			)
 			updateNodeInGrid(copy, clonedNode)
+			updateVolumeIndex(copy, clonedNode)
 		end
 
 		for _, link in pairs(self.LinkById) do
@@ -407,6 +433,9 @@ return function(lib)
 		if isSpatialParam[paramName] and item.NavMesh then
 			updateNodeInGrid(item.NavMesh, item)
 		end
+		if paramName == "Volume" and item.NavMesh then
+			updateVolumeIndex(item.NavMesh, item)
+		end
 	end
 
 	function itemFallback:SetParam(name, numOrSerializedNumOrStrOrEmpty)
@@ -457,16 +486,16 @@ return function(lib)
 	---@return boolean
 	function nodeFallback:GetContains(pos, verticalLimit)
 		local nodeZ = self.PosZ or self.Pos.z
-		local z = verticalLimit and math.Clamp(nodeZ, pos.z - verticalLimit, pos.z + verticalLimit) or nodeZ
+		if verticalLimit and mathAbs(pos.z - nodeZ) > verticalLimit then
+			return false
+		end
 		if not self.HasArea then
 			local dx = pos.x - (self.PosX or self.Pos.x)
 			local dy = pos.y - (self.PosY or self.Pos.y)
-			local dz = z - nodeZ
-			return (dx * dx + dy * dy + dz * dz) < lib.BotNodeMinProximitySqr
+			return (dx * dx + dy * dy) < lib.BotNodeMinProximitySqr
 		end
 		local params = self.Params
-		return mathAbs(z - nodeZ) <= 1
-			and pos.x >= params.AreaXMin
+		return pos.x >= params.AreaXMin
 			and pos.x <= params.AreaXMax
 			and pos.y >= params.AreaYMin
 			and pos.y <= params.AreaYMax
@@ -559,8 +588,54 @@ return function(lib)
 	end
 	lib.IsBrushWallBetween = checkBrushWallBetween
 
-	---Returns the node that is closest to the given position using the 2D Spatial Hash Grid
-	---with mathematically exact expanding-ring termination, linear fallback, and thin-wall brush LOS verification.
+	---Queries Sunrust-style spatial correction Volumes overlapping `pos`.
+	---Returns nil when no Volumes match (zero allocations on maps without Volumes).
+	---@param pos GVector
+	---@param out table|nil Optional scratch table to fill & reuse
+	---@return table|nil flags { BlockAll?, NoJump?, PreferCrouch?, AmbushHint? }
+	function fallback:GetVolumeFlagsAt(pos, out)
+		local vols = self.VolumeNodes
+		if not vols or next(vols) == nil or not pos then return nil end
+		local px, py, pz
+		if pos.Unpack then
+			px, py, pz = pos:Unpack()
+		else
+			px, py, pz = pos.x or 0, pos.y or 0, pos.z or 0
+		end
+		local matched = nil
+		for node, volType in pairs(vols) do
+			local p = node.Params
+			if p then
+				local nodeZ = node.PosZ or (node.Pos and node.Pos.z) or 0
+				local zMin = tonumber(p.VolumeZMin) or (nodeZ - 16)
+				local zMax = tonumber(p.VolumeZMax) or (nodeZ + 96)
+				if pz >= zMin and pz <= zMax then
+					local insideXY = false
+					if node.HasArea then
+						insideXY = px >= p.AreaXMin and px <= p.AreaXMax and py >= p.AreaYMin and py <= p.AreaYMax
+					else
+						local dx = px - (node.PosX or 0)
+						local dy = py - (node.PosY or 0)
+						insideXY = (dx * dx + dy * dy) <= lib.BotNodeMinProximitySqr
+					end
+					if insideXY then
+						if not matched then
+							matched = out or {}
+							if out then
+								for k in pairs(out) do out[k] = nil end
+							end
+						end
+						matched[volType] = true
+					end
+				end
+			end
+		end
+		return matched
+	end
+
+	---Returns the node that is closest to the given position using the 3D Spatial Hash Grid
+	---with mathematically exact expanding-ring termination, linear fallback, BlockAll volume exclusion,
+	---and thin-wall brush LOS verification.
 	---@param pos GVector
 	---@param opts table|nil
 	---@return D3NavmeshNode|nil
@@ -572,6 +647,7 @@ return function(lib)
 		else
 			posX, posY, posZ = pos.x or 0, pos.y or 0, pos.z or 0
 		end
+		local includeBlocked = opts and opts.includeBlockedVolumes == true
 
 		local nearestNodeOrNil
 		local bestX, bestY, bestZ = 0, 0, 0
@@ -581,56 +657,68 @@ return function(lib)
 		local foundInGrid = false
 
 		local grid = self.SpatialGrid
-		local centerCellX, centerCellY
+		local centerCellX, centerCellY, centerCellZ
 		if grid and next(grid) ~= nil then
 			centerCellX = mathFloor(posX * INV_CELL_SIZE)
 			centerCellY = mathFloor(posY * INV_CELL_SIZE)
+			centerCellZ = mathFloor(posZ * INV_CELL_HEIGHT)
 			local seen = {}
 			local maxRings = 8
 
 			for r = 0, maxRings do
+				-- Exact 3D shell expansion: cover all Z buckets reachable within current horizontal ring radius
+				local zSpan = mathMin(6, r * 2 + 1)
 				for cx = centerCellX - r, centerCellX + r do
 					local col = grid[cx]
 					if col then
 						local isBorderX = (cx == centerCellX - r) or (cx == centerCellX + r)
 						for cy = centerCellY - r, centerCellY + r do
-							if isBorderX or cy == centerCellY - r or cy == centerCellY + r then
-								local bucket = col[cy]
-								if bucket then
-									for node in pairs(bucket) do
-										if not seen[node] then
-											seen[node] = true
-											local nodeX = node.PosX
-											local nodeY = node.PosY
-											local nodeZ = node.PosZ
-											if not nodeX then
-												nodeX, nodeY, nodeZ = node.Pos:Unpack()
-											end
+							local zCol = col[cy]
+							if zCol then
+								local isBorderXY = isBorderX or (cy == centerCellY - r) or (cy == centerCellY + r)
+								for cz = centerCellZ - zSpan, centerCellZ + zSpan do
+									local isBorderZ = (r == 0) or (mathAbs(cz - centerCellZ) >= (r * 2 - 1))
+									if isBorderXY or isBorderZ then
+										local bucket = zCol[cz]
+										if bucket then
+											for node in pairs(bucket) do
+												if not seen[node] then
+													seen[node] = true
+													if includeBlocked or not (node.Params and node.Params.Volume == "BlockAll") then
+														local nodeX = node.PosX
+														local nodeY = node.PosY
+														local nodeZ = node.PosZ
+														if not nodeX then
+															nodeX, nodeY, nodeZ = node.Pos:Unpack()
+														end
 
-											if node.HasArea then
-												local params = node.Params
-												local areaXMin = params.AreaXMin
-												local areaXMax = params.AreaXMax
-												local areaYMin = params.AreaYMin
-												local areaYMax = params.AreaYMax
+														if node.HasArea then
+															local params = node.Params
+															local areaXMin = params.AreaXMin
+															local areaXMax = params.AreaXMax
+															local areaYMin = params.AreaYMin
+															local areaYMax = params.AreaYMax
 
-												nodeX = (posX > areaXMax and areaXMax) or (posX < areaXMin and areaXMin) or posX
-												nodeY = (posY > areaYMax and areaYMax) or (posY < areaYMin and areaYMin) or posY
-											end
+															nodeX = (posX > areaXMax and areaXMax) or (posX < areaXMin and areaXMin) or posX
+															nodeY = (posY > areaYMax and areaYMax) or (posY < areaYMin and areaYMin) or posY
+														end
 
-											local diffX = posX - nodeX
-											if diffX < distMin and diffX > distMinNeg then
-												local diffY = posY - nodeY
-												if diffY < distMin and diffY > distMinNeg then
-													local diffZ = posZ - nodeZ
-													if diffZ < distMin and diffZ > distMinNeg then
-														local distSqr = diffX * diffX + diffY * diffY + diffZ * diffZ
-														if distSqr < distSqrMin then
-															nearestNodeOrNil = node
-															bestX, bestY, bestZ = nodeX, nodeY, nodeZ
-															distSqrMin = distSqr
-															distMin = mathSqrt(distSqr)
-															distMinNeg = -distMin
+														local diffX = posX - nodeX
+														if diffX < distMin and diffX > distMinNeg then
+															local diffY = posY - nodeY
+															if diffY < distMin and diffY > distMinNeg then
+																local diffZ = posZ - nodeZ
+																if diffZ < distMin and diffZ > distMinNeg then
+																	local distSqr = diffX * diffX + diffY * diffY + diffZ * diffZ
+																	if distSqr < distSqrMin then
+																		nearestNodeOrNil = node
+																		bestX, bestY, bestZ = nodeX, nodeY, nodeZ
+																		distSqrMin = distSqr
+																		distMin = mathSqrt(distSqr)
+																		distMinNeg = -distMin
+																	end
+																end
+															end
 														end
 													end
 												end
@@ -643,7 +731,7 @@ return function(lib)
 					end
 				end
 
-				-- Any cell in ring (r + 1) or beyond has 2D distance >= r * CELL_SIZE from (posX, posY).
+				-- Any cell outside shell r has distance >= min(r * CELL_SIZE, zSpan * CELL_HEIGHT) == r * CELL_SIZE.
 				if nearestNodeOrNil and (r * CELL_SIZE) >= distMin then
 					foundInGrid = true
 					break
@@ -654,37 +742,39 @@ return function(lib)
 		-- Fallback linear scan when grid is empty or nearest node lies beyond maxRings * CELL_SIZE.
 		if not foundInGrid then
 			for _, node in pairs(self.NodeById) do
-				local nodeX = node.PosX
-				local nodeY = node.PosY
-				local nodeZ = node.PosZ
-				if not nodeX then
-					nodeX, nodeY, nodeZ = node.Pos:Unpack()
-				end
+				if includeBlocked or not (node.Params and node.Params.Volume == "BlockAll") then
+					local nodeX = node.PosX
+					local nodeY = node.PosY
+					local nodeZ = node.PosZ
+					if not nodeX then
+						nodeX, nodeY, nodeZ = node.Pos:Unpack()
+					end
 
-				if node.HasArea then
-					local params = node.Params
-					local areaXMin = params.AreaXMin
-					local areaXMax = params.AreaXMax
-					local areaYMin = params.AreaYMin
-					local areaYMax = params.AreaYMax
+					if node.HasArea then
+						local params = node.Params
+						local areaXMin = params.AreaXMin
+						local areaXMax = params.AreaXMax
+						local areaYMin = params.AreaYMin
+						local areaYMax = params.AreaYMax
 
-					nodeX = (posX > areaXMax and areaXMax) or (posX < areaXMin and areaXMin) or posX
-					nodeY = (posY > areaYMax and areaYMax) or (posY < areaYMin and areaYMin) or posY
-				end
+						nodeX = (posX > areaXMax and areaXMax) or (posX < areaXMin and areaXMin) or posX
+						nodeY = (posY > areaYMax and areaYMax) or (posY < areaYMin and areaYMin) or posY
+					end
 
-				local diffX = posX - nodeX
-				if diffX < distMin and diffX > distMinNeg then
-					local diffY = posY - nodeY
-					if diffY < distMin and diffY > distMinNeg then
-						local diffZ = posZ - nodeZ
-						if diffZ < distMin and diffZ > distMinNeg then
-							local distSqr = diffX * diffX + diffY * diffY + diffZ * diffZ
-							if distSqr < distSqrMin then
-								nearestNodeOrNil = node
-								bestX, bestY, bestZ = nodeX, nodeY, nodeZ
-								distSqrMin = distSqr
-								distMin = mathSqrt(distSqr)
-								distMinNeg = -distMin
+					local diffX = posX - nodeX
+					if diffX < distMin and diffX > distMinNeg then
+						local diffY = posY - nodeY
+						if diffY < distMin and diffY > distMinNeg then
+							local diffZ = posZ - nodeZ
+							if diffZ < distMin and diffZ > distMinNeg then
+								local distSqr = diffX * diffX + diffY * diffY + diffZ * diffZ
+								if distSqr < distSqrMin then
+									nearestNodeOrNil = node
+									bestX, bestY, bestZ = nodeX, nodeY, nodeZ
+									distSqrMin = distSqr
+									distMin = mathSqrt(distSqr)
+									distMinNeg = -distMin
+								end
 							end
 						end
 					end
@@ -709,6 +799,7 @@ return function(lib)
 		local candidates = {}
 		local function considerCandidate(node)
 			if node == nearestNodeOrNil then return end
+			if not includeBlocked and node.Params and node.Params.Volume == "BlockAll" then return end
 			local nodeX = node.PosX
 			local nodeY = node.PosY
 			local nodeZ = node.PosZ
@@ -736,16 +827,22 @@ return function(lib)
 		if grid and centerCellX ~= nil then
 			local seenCand = {}
 			local ringRange = mathMin(8, mathFloor(searchRadius * INV_CELL_SIZE) + 1)
+			local zRange = mathMin(8, mathFloor(searchRadius * INV_CELL_HEIGHT) + 1)
 			for cx = centerCellX - ringRange, centerCellX + ringRange do
 				local col = grid[cx]
 				if col then
 					for cy = centerCellY - ringRange, centerCellY + ringRange do
-						local bucket = col[cy]
-						if bucket then
-							for node in pairs(bucket) do
-								if not seenCand[node] then
-									seenCand[node] = true
-									considerCandidate(node)
+						local zCol = col[cy]
+						if zCol then
+							for cz = centerCellZ - zRange, centerCellZ + zRange do
+								local bucket = zCol[cz]
+								if bucket then
+									for node in pairs(bucket) do
+										if not seenCand[node] then
+											seenCand[node] = true
+											considerCandidate(node)
+										end
+									end
 								end
 							end
 						end
@@ -972,6 +1069,9 @@ return function(lib)
 	function nodeFallback:Remove()
 		if not self.NavMesh then return end
 		removeNodeFromGrid(self.NavMesh, self)
+		if self.NavMesh.VolumeNodes then
+			self.NavMesh.VolumeNodes[self] = nil
+		end
 		local linksToRemove = {}
 		for _, link in pairs(self.LinkByLinkedNode) do
 			linksToRemove[#linksToRemove + 1] = link

@@ -204,6 +204,13 @@ function meta:D3bot_CanWalkDirectlyTo(target)
 		return false
 	end
 
+	-- 向下大落差（>140u 且非贴脸）禁止抛弃导航直接冲向阳台/断崖
+	local hdx, hdy = tgtPos.x - botPos.x, tgtPos.y - botPos.y
+	local horizSqr = hdx * hdx + hdy * hdy
+	if (botPos.z - tgtPos.z) > 140 and horizSqr > (48 * 48) then
+		return false
+	end
+
 	local hullHeight = (mem and mem.Height) or 72
 	local topZ = math.max(24, math.min(hullHeight - 18, 52))
 	local halfW = math.min(15, math.max(6, ((mem and mem.HullWidth) or 32) * 0.45))
@@ -222,6 +229,28 @@ function meta:D3bot_CanWalkDirectlyTo(target)
 			return true
 		end
 		return false
+	end
+
+	-- 隔沟/隔天井检验：仅在确认脚下存在真实地面且水平跨度 >96u 时，校验中点下方 120u 内有连续地面支撑
+	if horizSqr > (96 * 96) and util and util.TraceLine then
+		local footGround = util.TraceLine({
+			start = Vector(botPos.x, botPos.y, botPos.z + 8),
+			endpos = Vector(botPos.x, botPos.y, botPos.z - 24),
+			mask = MASK_SOLID_BRUSHONLY,
+		})
+		if footGround and footGround.Hit then
+			local midX = (botPos.x + tgtPos.x) * 0.5
+			local midY = (botPos.y + tgtPos.y) * 0.5
+			local midZ = math.min(botPos.z, tgtPos.z) + 18
+			local midGround = util.TraceLine({
+				start = Vector(midX, midY, midZ),
+				endpos = Vector(midX, midY, midZ - 120),
+				mask = MASK_SOLID_BRUSHONLY,
+			})
+			if midGround and not midGround.Hit then
+				return false
+			end
+		end
 	end
 
 	return true
@@ -451,7 +480,24 @@ function D3bot.ChooseRerollMode(bot, randFn)
 	local cadeCount = cades and #cades or 0
 	local mem = bot and bot.D3bot_Mem
 	local diedOnCade = mem and IsValid(mem.BarricadeAttackEntity) or false
-	if diedOnCade or cadeCount >= 2 then
+	if diedOnCade then
+		return (randFn() < 0.7) and "barricade" or "balanced"
+	end
+
+	-- Phase 2: Online Contextual Bandit macro reroll bias (clamped & guarded against 0-barricade waste)
+	local bd = D3bot.BanditDirector
+	if bd and D3bot.UseBanditDirector ~= false and bd.GetRerollBias then
+		local bias = bd.GetRerollBias()
+		if bias == "barricade" and cadeCount > 0 then
+			return (randFn() < 0.75) and "barricade" or "balanced"
+		elseif bias == "chase" then
+			return (randFn() < 0.7) and "chase" or "balanced"
+		elseif bias == "balanced" then
+			return "balanced"
+		end
+	end
+
+	if cadeCount >= 2 then
 		return (randFn() < 0.7) and "barricade" or "balanced"
 	end
 	if cadeCount == 0 then
@@ -863,9 +909,10 @@ function meta:D3bot_ShouldRecomputePath()
 				or nil
 			local linkParams = link and ((nav and nav.GetLinkParams and nav.GetLinkParams(link)) or link.Params) or nil
 			local wep = self.GetActiveWeapon and self:GetActiveWeapon() or nil
+			local activelyClimbing = IsValid(wep) and wep.GetClimbing and wep:GetClimbing() == true
 			local canVertical = (nextParams and nextParams.Climbing == "Needed")
 				or (linkParams and (linkParams.Climbing == "Needed" or linkParams.Pouncing == "Needed" or linkParams.CrabPouncing == "Needed"))
-				or (IsValid(wep) and (wep.GetClimbing ~= nil or wep.PounceVelocity ~= nil))
+				or activelyClimbing
 			if not canVertical and (nextPos.z - botPos.z) > 78 then
 				return true
 			end
@@ -914,8 +961,65 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 	if not IsValid(mem.TgtOrNil) and not mem.PosTgtOrNil and not mem.NodeTgtOrNil then return end
 
 	local nav = getNav()
+	local nowBeforePath = CurTime and CurTime() or 0
+	local pathStartSys = SysTime and SysTime() or nil
+	local hasPenalties = pruneAndHasEdgePenalties(mem, nowBeforePath)
+
+	-- Phase 3 Fast Seam: Native 64-bit Recast/Detour 3D pathfinding (~1-5us in C++, zero A* budget cost).
+	-- Complete paths are accepted immediately; partial paths (disconnected doorway/ladder/jump/sealed room)
+	-- let Phase 1 D3botNav/SourceNav attempt a complete route first, and only serve as a last-resort fallback.
+	local recastPartialFallback = nil
+	local fallbackReason = nil
+	local recastReady = nav and nav.FindPosPath and nav.IsRecastReady and nav.IsRecastReady()
+	if recastReady then
+		if nowBeforePath < (mem.RecastBypassUntil or 0) then
+			fallbackReason = "脱困绕过"
+		elseif pathCostFunction or heuristicCostFunction then
+			fallbackReason = "绕后/热区避险"
+		elseif hasPenalties then
+			fallbackReason = "局部边罚分"
+		elseif mem.NodeTgtOrNil then
+			fallbackReason = "节点目标"
+		else
+			local targetPos = (IsValid(mem.TgtOrNil) and mem.TgtOrNil:GetPos()) or mem.PosTgtOrNil
+			if targetPos then
+				local rPath, rPartial = nav.FindPosPath(self:GetPos(), targetPos, 64)
+				if rPath and #rPath >= 1 then
+					if not rPartial then
+						local now = CurTime and CurTime() or 0
+						mem.ForceRecomputePath = nil
+						mem.LastPathComputeTime = now
+						mem.LastPathComputeMs = pathStartSys and ((SysTime() - pathStartSys) * 1000) or 0
+						mem.PathSource = "Recast"
+						mem.PathFallbackReason = nil
+						mem.NextPathRecompute = now + 0.5 + math.random() * 0.3
+						self:D3bot_SetPath(rPath, true)
+						return true
+					else
+						recastPartialFallback = rPath
+						fallbackReason = "Recast半路径回退"
+					end
+				else
+					fallbackReason = "Recast无路径"
+				end
+			end
+		end
+	end
+
 	local mapNavMesh = (not (nav and nav.GetNearestNode)) and D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh() or nil
-	if not (nav and nav.GetNearestNode) and not mapNavMesh then return end
+	if not (nav and nav.GetNearestNode) and not mapNavMesh then
+		if recastPartialFallback then
+			local now = CurTime and CurTime() or 0
+			mem.ForceRecomputePath = nil
+			mem.LastPathComputeTime = now
+			mem.LastPathComputeMs = pathStartSys and ((SysTime() - pathStartSys) * 1000) or 0
+			mem.PathSource = "Recast(partial)"
+			mem.NextPathRecompute = now + 0.5 + math.random() * 0.3
+			self:D3bot_SetPath(recastPartialFallback, true)
+			return true
+		end
+		return
+	end
 
 	local bypassCache = mem.ForceRecomputePath == true
 	local startNode = getCachedNearestNode(mem, self:GetPos(), nav, mapNavMesh, bypassCache)
@@ -929,7 +1033,19 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 	end
 
 	mem.TgtNodeOrNil = tgtNode
-	if not startNode or not tgtNode then return end
+	if not startNode or not tgtNode then
+		if recastPartialFallback then
+			local now = CurTime and CurTime() or 0
+			mem.ForceRecomputePath = nil
+			mem.LastPathComputeTime = now
+			mem.LastPathComputeMs = pathStartSys and ((SysTime() - pathStartSys) * 1000) or 0
+			mem.PathSource = "Recast(partial)"
+			mem.NextPathRecompute = now + 0.5 + math.random() * 0.3
+			self:D3bot_SetPath(recastPartialFallback, true)
+			return true
+		end
+		return
+	end
 
 	local abilities = mem._PathAbilities
 	if not abilities then
@@ -950,8 +1066,6 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 		if weapon.GetClimbing then abilities.Climb = true end
 	end
 
-	local nowBeforePath = CurTime and CurTime() or 0
-	local hasPenalties = pruneAndHasEdgePenalties(mem, nowBeforePath)
 	local effectiveCostFn = pathCostFunction
 	if hasPenalties then
 		local pens = mem.EdgePenalties
@@ -967,6 +1081,7 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 	end
 
 	local path = nil
+	local pathSource = nil
 	-- Fast path: ONLY standard-sized walking undead without personal edge penalties use shared FlowField.
 	-- Large bosses (Tickle Monster, Titan, Giga Child, Doom/Extinction Crab, Ass Kicker, Shit Slapper) run individual A* with true Hull bounds.
 	local flowField = D3bot.FlowField
@@ -976,6 +1091,7 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 		and (abilities.Height or 36) <= 36 and (abilities.Width or 32) <= 32 and (abilities.Jump or 70) >= 65
 		and IsValid(mem.TgtOrNil) and mem.TgtOrNil:IsPlayer() and mem.TgtOrNil:Team() == TEAM_HUMAN then
 		path = flowField.ExtractPathToHuman(startNode, 128, tgtNode)
+		if path then pathSource = "FlowField" end
 	end
 
 	if not path then
@@ -987,15 +1103,27 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 		else
 			path = D3bot.GetBestMeshPathOrNil(startNode, tgtNode, effectiveCostFn, heuristicCostFunction, abilities)
 		end
+		if path then
+			pathSource = D3bot.UsingSourceNav and "SourceNav" or "D3botNav"
+		end
 	end
 
 	local now = CurTime and CurTime() or 0
 	mem.ForceRecomputePath = nil
 	mem.LastPathComputeTime = now
+	mem.LastPathComputeMs = pathStartSys and ((SysTime() - pathStartSys) * 1000) or 0
+	if not path and recastPartialFallback then
+		path = recastPartialFallback
+		pathSource = "Recast(partial)"
+	end
 	if not path then
+		mem.PathSource = nil
+		mem.PathFallbackReason = fallbackReason
 		mem.NodeOrNil, mem.NextNodeOrNil, mem.RemainingNodes, mem.PathEndPos = nil, nil, {}, nil
 		return false
 	end
+	mem.PathSource = pathSource
+	mem.PathFallbackReason = (pathSource == "Recast(partial)") and "Recast半路径" or fallbackReason
 	mem.NextPathRecompute = now + 0.6 + math.random() * 0.4
 	self:D3bot_SetPath(path, true)
 	return true
@@ -1028,7 +1156,7 @@ function meta:D3bot_UpdatePathProgress()
 			end
 		end
 
-		local verticalLimit = isVerticalTransition and 24 or 100
+		local verticalLimit = isVerticalTransition and 24 or 52
 		local inside
 		if nav and nav.ContainsPos then
 			inside = nav.ContainsPos(nextNode, pos, verticalLimit)

@@ -69,6 +69,13 @@ end
 
 local spawnAsTeam = nil
 
+---Set intended team before calling player.CreateNextBot so PlayerInitialSpawn / AutoAssignTeam
+---assigns the exact team on frame 0 without triggering a next-frame KillSilent() race.
+---@param teamId number|nil
+function D3bot.SetNextSpawnTeam(teamId)
+	spawnAsTeam = teamId
+end
+
 hook.Add("PlayerInitialSpawn", (D3bot.BotHooksId or "D3bot") .. "_InitialSpawn", function(pl)
 	if not IsValid(pl) then return end
 
@@ -143,6 +150,21 @@ end
 function D3bot.MaintainBotRoles()
 	local hasOverride = type(D3bot.ScenarioOverrideCounts) == "table"
 	if not hasOverride and #player.GetHumans() == 0 then return end
+
+	-- When ScenarioBench is active, sv_scenario_bench.lua exclusively owns bot spawning,
+	-- team balancing, and respawning. Never kill/convert/kick scenario bots here (prevents
+	-- the 1s kill->respawn tug-of-war when a real human player is also connected).
+	if hasOverride then
+		local bots = player.GetBots()
+		for i = 1, #bots do
+			local bot = bots[i]
+			if IsValid(bot) and bot.GetBarricadeGhosting and bot:GetBarricadeGhosting()
+				and bot:Team() == TEAM_UNDEAD and bot:Alive() then
+				bot:SetBarricadeGhosting(false)
+			end
+		end
+		return
+	end
 
 	local desiredCountByTeam = {}
 	local allowedTotal

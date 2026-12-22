@@ -898,7 +898,7 @@ return function(lib)
 							fontSmall, boxX + UI(12), anchorY + UI(38), Color(115, 200, 255), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 					else
 						-- 简洁模式（默认）：纯文字 HUD + 3D 编图，不强制弹出侧边栏
-						local camLabel = st.cameraMode == "roam" and "飞行漫游" or "原地实体"
+						local camLabel = st.cameraMode == "roam" and "飞行漫游(假死)" or "原地实体"
 						local modeTag = st.subType == "edit" and ("简洁模式 · " .. camLabel) or ("预览 Live · " .. camLabel)
 						local syncTag = "已同步"
 						local syncCol = Color(98, 198, 126)

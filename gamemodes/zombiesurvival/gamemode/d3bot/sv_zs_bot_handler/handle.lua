@@ -130,7 +130,8 @@ function D3bot.PickSpawnBehavior(isBoss, randFn)
 	if not sigils or #sigils == 0 then
 		return "attack_humans"
 	end
-	local splitPct = D3bot.ObjectiveSplitPct
+	local bd = D3bot.BanditDirector
+	local splitPct = (bd and bd.GetEffectiveObjectiveSplitPct) and bd.GetEffectiveObjectiveSplitPct(D3bot.ObjectiveSplitPct) or D3bot.ObjectiveSplitPct
 	if splitPct == nil then splitPct = 25 end
 	splitPct = math.Clamp(tonumber(splitPct) or 25, 0, 80)
 	local r = (randFn or math.random)() * 100
@@ -150,7 +151,7 @@ hook.Add("Think", (D3bot.BotHooksId or "D3bot") .. "_supervisor", function()
 	for i = 1, #bots do
 		local bot = bots[i]
 		if IsValid(bot) and bot.D3bot_Mem then
-			if not D3bot.UseConsoleBots and bot.OldAlive and not bot:OldAlive() then
+			if not D3bot.UseConsoleBots and bot:Team() == TEAM_UNDEAD and bot.OldAlive and not bot:OldAlive() then
 				-- Skip respawn logic if the player is downed (waiting for revive in ZSDowned)
 				if not (ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(bot)) then
 					local inSpectatorMode = bot:GetObserverMode() ~= OBS_MODE_NONE

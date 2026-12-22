@@ -58,11 +58,15 @@ function ENT:SetObjectHealth(health)
 			effectdata:SetOrigin(pos)
 		util.Effect("Explosion", effectdata, true, true)
 
+		local maxBoxes = 8
 		local amount = math.ceil(self:GetAmmo() * 0.5)
-		while amount > 0 do
-			local todrop = math.min(amount, 50)
+		local perBox = math.min(65535, math.max(50, math.ceil(amount / maxBoxes)))
+		local droppedBoxes = 0
+		while amount > 0 and droppedBoxes < maxBoxes do
+			local todrop = math.min(amount, perBox)
 			amount = amount - todrop
-			ent = ents.Create("prop_ammo")
+			droppedBoxes = droppedBoxes + 1
+			local ent = ents.Create("prop_ammo")
 			if ent:IsValid() then
 				local heading = VectorRand():GetNormalized()
 				ent:SetAmmoType("Battery")

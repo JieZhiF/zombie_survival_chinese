@@ -428,6 +428,9 @@ local function BuildRow(canvas, opt, width, y)
 		btn:SetTextColor(COL_TEXT)
 		btn.DoClick = function()
 			ZS_DEBUG.RunOption(opt)
+			if opt.closeMenu and IsValid(pDebugMenu) then
+				pDebugMenu:Close()
+			end
 		end
 
 		nameX = controlX + 80 * scale

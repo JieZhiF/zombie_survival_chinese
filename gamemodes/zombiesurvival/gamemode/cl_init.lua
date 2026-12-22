@@ -1099,14 +1099,18 @@ function GM:_HUDPaint()
 		self:RescueProgressHUD(screenscale)
 	end
 
-	if self:GetWave() > 0 then
-		self:DrawFearMeter(self:CachedFearPower(), screenscale)
-	end
+	-- DEbot Tracert 视角追踪期间隐藏恐惧计与自身人类 HUD，避免遮挡屏幕中下追踪面板
+	local tracingZombie = D3bot and D3bot.TracertUI and D3bot.TracertUI.Active
+	if not tracingZombie then
+		if self:GetWave() > 0 then
+			self:DrawFearMeter(self:CachedFearPower(), screenscale)
+		end
 
-	if myteam == TEAM_UNDEAD then
-		self:ZombieHUD()
-	elseif myteam == TEAM_HUMAN then
-		self:HumanHUD(screenscale)
+		if myteam == TEAM_UNDEAD then
+			self:ZombieHUD()
+		elseif myteam == TEAM_HUMAN then
+			self:HumanHUD(screenscale)
+		end
 	end
 
 	if GetGlobalBool("classicmode") then

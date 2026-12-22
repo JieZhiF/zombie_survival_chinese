@@ -373,6 +373,26 @@ ZS_OPTION_DESCRIPTORS = {
 		kind = "int", label = "Option_D3botObjectiveSplitPct",
 		debug = { realm = "server", kind = "int", default = "25", min = 0, max = 80 },
 	},
+	["d3bot_utility_brain"] = {
+		kind = "bool", label = "Option_D3botUtilityBrain",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
+	["d3bot_context_steering"] = {
+		kind = "bool", label = "Option_D3botContextSteering",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
+	["d3bot_bandit_director"] = {
+		kind = "bool", label = "Option_D3botBanditDirector",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
+	["d3bot_recast_nav"] = {
+		kind = "bool", label = "Option_D3botRecastNav",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
+	["d3bot_recast_barricades"] = {
+		kind = "bool", label = "Option_D3botRecastBarricades",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
 }
 
 function ZS_OPTION.Get(key)
@@ -431,7 +451,7 @@ end
 ZS_DEBUG = ZS_DEBUG or {}
 
 -- 注册表版本号：改动结构时递增，便于排查“菜单与注册表不匹配”
-ZS_DEBUG.Version = "1.0"
+ZS_DEBUG.Version = "1.1"
 
 -- ============================================================================
 -- 访问权限等级（对应服务端 ConVar zs_debugmenu_access）
@@ -486,6 +506,23 @@ ZS_DEBUG.Options = {
 				.. "Requires developer 1 to be visible.",
 		},
 		source = "gamemode/cl_tpik.lua",
+	},
+
+	{
+		id = "act_d3bot_recast_draw",
+		realm = "server",
+		kind = "action",
+		command = "d3bot_recast_draw",
+		category = "draw",
+		closeMenu = true,
+		name = { zh = "Recast 3D 混合导航网格与实时路径（开关）", en = "Recast 3D Hybrid NavMesh & Live Paths (Toggle)" },
+		desc = {
+			zh = "开关 Sunrust 风格 Recast 3D 可行走三角网格叠加层，并同步绘制附近机器人的真实实时路径折线（青色=Recast 3D，橙色=D3botNav 回退）。\n"
+				.. "点击后自动关闭调试菜单方便直接观察 3D 画面。",
+			en = "Toggles the Sunrust-style 3D Recast walkable triangle overlay along with live bot path polylines (cyan = Recast 3D, amber = D3botNav fallback).\n"
+				.. "Closes the debug menu automatically for an unobstructed 3D view.",
+		},
+		source = "gamemode/d3bot/sv_recast_bridge.lua",
 	},
 
 	-- ========================================================================
@@ -730,14 +767,90 @@ ZS_DEBUG.Options = {
 		kind = "action",
 		command = "d3bot_nav_edit",
 		category = "tools",
+		closeMenu = true,
 		name = { zh = "DEbot 路径编辑器（开关）", en = "DEbot NavMesh Editor (Toggle)" },
 		desc = {
-			zh = "开关 DEbot 导航网格路径编辑器（默认进入飞行漫游视角，支持 Undo/Redo、自动备份、连画与手动发布到 Live）。\n"
+			zh = "开关 DEbot 混合导航网格路径编辑器（默认进入假死飞行漫游视角，不触发 ZS 死亡/回合结束；自动联动 Recast 3D 三角面与实时路径，支持 Undo/Redo、自动备份、连画与发布同步 BlockAll）。\n"
 				.. "仅超级管理员可执行；退出后自动还原原位置与武器。",
-			en = "Toggles the DEbot navmesh editor (defaults to free-roam camera with Undo/Redo, auto-backup, chain-draw, and manual Publish to Live).\n"
+			en = "Toggles the DEbot hybrid navmesh editor (defaults to safe fake-dead roam camera without triggering ZS round end; auto-pairs Recast 3D triangles & live bot paths, Undo/Redo, auto-backup, and BlockAll publish sync).\n"
 				.. "SuperAdmin only; restores original position and weapons on exit.",
 		},
 		source = "gamemode/d3bot/2_mapnavmeshui_sv.lua",
+		danger = true,
+	},
+
+	{
+		id = "act_d3bot_tracert",
+		realm = "server",
+		kind = "action",
+		command = "d3bot_tracert",
+		category = "tools",
+		closeMenu = true,
+		name = { zh = "DEbot 僵尸全过程追踪器 (Tracert)", en = "DEbot Zombie Lifecycle Tracer (Tracert)" },
+		desc = {
+			zh = "打开僵尸选择面板（若准星正对僵尸则直接锁定），将视角切换为目标僵尸（空格切 1P/3P），并在屏幕中间下方实时展示其决策意图、HTN、Bandit、寻路引擎与完整生命周期时间线。\n"
+				.. "追踪期间管理员处于安全假死保护（不触发回合结束），并可自主选择处死僵尸、禁僵尸自杀或自身自杀。",
+			en = "Opens the zombie selector (or locks the aimed zombie), switches camera to the bot (Space toggles 1P/3P), and renders a bottom-center live tracert HUD with UtilityBrain/HTN/Bandit/Nav telemetry and full lifecycle timeline.\n"
+				.. "Keeps the viewer in safe fake-dead protection (never ends round) with optional suicide controls.",
+		},
+		source = "gamemode/d3bot/sv_tracert.lua",
+	},
+
+	{
+		id = "act_d3bot_recast_status",
+		realm = "server",
+		kind = "action",
+		command = "d3bot_recast_status",
+		category = "tools",
+		name = { zh = "查看 Recast 原生 3D 导航状态", en = "Recast Native 3D Nav Status" },
+		desc = {
+			zh = "在控制台输出原生 64 位 gmsv_zsnav 的运行状态：瓦片数、多边形数、内存占用、缓存加载耗时与动态障碍物 OBB 数量。",
+			en = "Prints native 64-bit gmsv_zsnav status to console: tiles, polygons, RAM usage, cache load time, and dynamic OBB obstacles.",
+		},
+		source = "gamemode/d3bot/sv_recast_bridge.lua",
+	},
+
+	{
+		id = "act_d3bot_recast_reload",
+		realm = "server",
+		kind = "action",
+		command = "d3bot_recast_reload",
+		category = "tools",
+		name = { zh = "重新加载/烘焙当前地图 Recast 网格", en = "Reload / Rebake Current Map Recast Mesh" },
+		desc = {
+			zh = "在后台单线程异步重新加载或重建当前地图的原生 Recast/Detour 3D 导航网格缓存（不卡主线程）。",
+			en = "Queues an asynchronous background reload/rebake of the current map's native Recast/Detour 3D navmesh cache.",
+		},
+		source = "gamemode/d3bot/sv_recast_bridge.lua",
+		danger = true,
+	},
+
+	{
+		id = "act_d3bot_bandit_status",
+		realm = "server",
+		kind = "action",
+		command = "d3bot_bandit_status",
+		category = "tools",
+		name = { zh = "查看 Bandit 宏观导演状态", en = "Bandit Macro Director Status" },
+		desc = {
+			zh = "在控制台输出 Phase 2 在线 Contextual Bandit 当前局势分桶、激活策略臂、累计拉动次数与破防/绕后/拆目标倍率。",
+			en = "Prints Phase 2 online Contextual Bandit context bucket, active strategy arm, pulls, and breach/flank/objective multipliers to console.",
+		},
+		source = "gamemode/d3bot/sv_bandit_director.lua",
+	},
+
+	{
+		id = "act_d3bot_bandit_reset",
+		realm = "server",
+		kind = "action",
+		command = "d3bot_bandit_reset",
+		category = "tools",
+		name = { zh = "重置当前地图 Bandit 学习统计", en = "Reset Current Map Bandit Stats" },
+		desc = {
+			zh = "清空当前地图的在线 Bandit 策略臂统计并恢复均衡初始权重（同时重写对应地图 JSON 存档）。",
+			en = "Clears online Bandit arm statistics for the current map and resets strategy multipliers to balanced defaults.",
+		},
+		source = "gamemode/d3bot/sv_bandit_director.lua",
 		danger = true,
 	},
 
@@ -880,6 +993,66 @@ ZS_DEBUG.Options = {
 		desc = {
 			zh = "僵尸重选全局目标时，分流去拆毁炮塔、补给箱、军火箱与未腐化符印的百分比；其余僵尸按距离加权压迫人类与救人者。",
 			en = "Percentage of zombie target rerolls routed to turrets, crates, deployables, and uncorrupted sigils; the rest pressure humans and rescuers.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_utility_brain",
+		key = "d3bot_utility_brain",
+		category = "system",
+		name = { zh = "DEbot Utility AI + HTN 战术决策脑", en = "DEbot Utility AI + HTN Tactical Brain" },
+		desc = {
+			zh = "启用基于 IAUS 响应曲线的 6 意图连续决策脑与轻量 HTN 战术执行器（追击、破防、绕后、拆目标、伏击、战术撤退）。",
+			en = "Enables the IAUS 6-intent Utility AI brain and lightweight HTN tactical runner (hunt, breach, flank, objective, ambush, regroup).",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_context_steering",
+		key = "d3bot_context_steering",
+		category = "system",
+		name = { zh = "DEbot 8 槽位 Context Steering 避障", en = "DEbot 8-Slot Context Steering" },
+		desc = {
+			zh = "启用局部 8 方向 Context Steering 避障与尸群侧向分流，减少僵尸挤在门框、拐角与队友身后互卡。",
+			en = "Enables local 8-slot Context Steering obstacle and crowd separation to reduce doorway/corner clumping.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_bandit_director",
+		key = "d3bot_bandit_director",
+		category = "system",
+		name = { zh = "DEbot 在线 Bandit 宏观导演", en = "DEbot Online Contextual Bandit Director" },
+		desc = {
+			zh = "启用零真人遥测的在线 Discounted-UCB1 宏观导演，按局势分桶自动微调破防/绕后/拆目标/刷兵倾向并按地图持久化。",
+			en = "Enables the zero-telemetry online Discounted-UCB1 macro director that adapts breach/flank/objective/reroll bias per context bucket.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_recast_nav",
+		key = "d3bot_recast_nav",
+		category = "system",
+		name = { zh = "DEbot 原生 64 位 Recast 3D 导航", en = "DEbot Native 64-bit Recast 3D Nav" },
+		desc = {
+			zh = "启用原生 C++ gmsv_zsnav (Recast & Detour) 3D 寻路后端；遇到梯子/断层/缺失模块时自动无感回退至 D3botNav/SourceNav。",
+			en = "Enables native C++ gmsv_zsnav (Recast & Detour) 3D pathfinding with automatic seamless fallback to D3botNav/SourceNav on partial routes.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_recast_barricades",
+		key = "d3bot_recast_barricades",
+		category = "system",
+		name = { zh = "DEbot 路障动态同步至 Recast 障碍", en = "DEbot Dynamic Barricade OBB Sync to Recast" },
+		desc = {
+			zh = "将玩家钉好的路障与编辑器的 BlockAll 区域动态同步为 DetourTileCache OBB 障碍物，使僵尸自动绕开封死通道。",
+			en = "Dynamically syncs nailed player barricades and editor BlockAll volumes into DetourTileCache OBB obstacles.",
 		},
 		source = "gamemode/d3bot/sv_config.lua",
 	},

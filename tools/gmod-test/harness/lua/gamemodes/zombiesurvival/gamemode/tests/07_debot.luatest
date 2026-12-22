@@ -35,6 +35,11 @@ ZS_TEST.register("debot/config: 新增策略 ConVar 与调试菜单同步且无 
 		"d3bot_stuck_suicide",
 		"d3bot_stuck_suicide_sec",
 		"d3bot_objective_split_pct",
+		"d3bot_utility_brain",
+		"d3bot_context_steering",
+		"d3bot_bandit_director",
+		"d3bot_recast_nav",
+		"d3bot_recast_barricades",
 	}
 	for _, name in ipairs(cvarsExpected) do
 		if not GetConVar(name) then
@@ -130,8 +135,11 @@ ZS_TEST.register("debot/naveditor_core: 路径编辑器安全底座、网络消�
 			return false, "网络消息未注册: " .. tostring(k)
 		end
 	end
-	if not (ZS_DEBUG and ZS_DEBUG.ServerCommandWhitelist and ZS_DEBUG.ServerCommandWhitelist["d3bot_nav_edit"]) then
-		return false, "!debugmenu 未收录 d3bot_nav_edit 工具入口"
+	local wlCmds = { "d3bot_nav_edit", "d3bot_tracert", "d3bot_recast_draw", "d3bot_recast_status", "d3bot_bandit_status" }
+	for _, cmd in ipairs(wlCmds) do
+		if not (ZS_DEBUG and ZS_DEBUG.ServerCommandWhitelist and ZS_DEBUG.ServerCommandWhitelist[cmd]) then
+			return false, "!debugmenu 未收录工具入口: " .. cmd
+		end
 	end
 	return true, "编辑器接口、4 条网络消息与调试菜单入口均就绪"
 end)

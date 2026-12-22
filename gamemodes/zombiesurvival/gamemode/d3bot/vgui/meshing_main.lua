@@ -591,6 +591,12 @@ local LEGEND_ITEMS = {
 	{ col = Color(215, 175, 55), txt = "高代价边 (Cost)" },
 	{ col = Color(255, 45, 165), txt = "危险 / 黑名单边" },
 	{ col = Color(50, 255, 190), txt = "FlowField 流向" },
+	{ col = Color(70, 255, 235), txt = "Recast 3D 三角网格" },
+	{ col = Color(40, 255, 180), txt = "实时路径: Recast 3D" },
+	{ col = Color(255, 175, 40), txt = "实时路径: D3botNav" },
+	{ col = Color(180, 255, 60), txt = "调试路径 (DebugPath)" },
+	{ col = Color(255, 85, 85), txt = "追踪锁定目标 (Tracert)" },
+	{ col = Color(255, 210, 60), txt = "追踪锁定路障 (Tracert)" },
 }
 
 function VIEW:Init()

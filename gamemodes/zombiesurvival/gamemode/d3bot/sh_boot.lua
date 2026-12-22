@@ -19,6 +19,10 @@ local function BootBuiltinDEbot()
 		NAVMESH_EDITOR_STATE = (NET_MSG and NET_MSG.D3BOT_NAVMESH_EDITOR_STATE) or "D3bot NavMesh Editor State",
 		NAVMESH_DEBUG_OVERLAY = (NET_MSG and NET_MSG.D3BOT_NAVMESH_DEBUG_OVERLAY) or "D3bot NavMesh Debug Overlay",
 		NAVMESH_VALIDATE = (NET_MSG and NET_MSG.D3BOT_NAVMESH_VALIDATE) or "D3bot NavMesh Validate",
+		RECAST_OVERLAY = (NET_MSG and NET_MSG.D3BOT_RECAST_OVERLAY) or "D3bot Recast Overlay",
+		TRACERT_STATE = (NET_MSG and NET_MSG.D3BOT_TRACERT_STATE) or "D3bot Tracert State",
+		TRACERT_CMD = (NET_MSG and NET_MSG.D3BOT_TRACERT_CMD) or "D3bot Tracert Cmd",
+		TRACERT_LIST = (NET_MSG and NET_MSG.D3BOT_TRACERT_LIST) or "D3bot Tracert List",
 	}
 
 	if SERVER then
@@ -74,6 +78,8 @@ local function BootBuiltinDEbot()
 	-- Client UI & ConVars
 	loadClient("cl_convars.lua")
 	loadClient("cl_ui.lua")
+	loadClient("cl_recast_overlay.lua")
+	loadClient("cl_tracert.lua")
 	loadClient("vgui/meshing_main.lua")
 
 	-- Built-in bot language files (gamemode/d3bot/languages/d3bot_*.lua)
@@ -100,6 +106,7 @@ local function BootBuiltinDEbot()
 		loadServer("sv_config.lua")
 		loadServer("sv_utilities.lua")
 		loadServer("sv_navmeta.lua")
+		loadServer("sv_recast_bridge.lua")
 		loadServer("sv_navgraph.lua")
 		loadServer("sv_path.lua")
 		loadServer("sv_flowfield.lua")
@@ -114,12 +121,16 @@ local function BootBuiltinDEbot()
 		loadServer("sv_zs_utilities.lua")
 		loadServer("sv_extend_player.lua")
 		loadServer("sv_zs_director.lua")
+		loadServer("sv_bandit_director.lua")
 		loadServer("sv_zs_bot_handler/node_metadata.lua")
+		loadServer("sv_context_steering.lua")
+		loadServer("sv_utility_brain.lua")
 		loadServer("sv_zs_bot_handler/supervisor.lua")
 		loadServer("sv_zs_bot_handler/basics.lua")
 		loadServer("sv_zs_bot_handler/handle.lua")
 		loadServer("sv_mini_profiler.lua")
 		loadServer("sv_scenario_bench.lua")
+		loadServer("sv_tracert.lua")
 	end
 
 	return D3bot

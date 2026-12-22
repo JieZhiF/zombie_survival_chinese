@@ -401,6 +401,16 @@ end)
 
 registerSuperadminCmd("ResetPath", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.HideMapNavMeshPath(pl) end end)
 
+registerAdminCmd("Tracert", optionalStrParam, function(caller, targetArg)
+	if not requirePlayer(caller) then return end
+	if not D3bot.Tracert or not D3bot.Tracert.HandleCommand then
+		reply(caller, "[DEbot] Tracert module is not loaded.")
+		return
+	end
+	local args = (targetArg and targetArg ~= "") and { targetArg } or {}
+	D3bot.Tracert.HandleCommand(caller, args)
+end)
+
 registerSuperadminCmd("KickBot", strRestParam, function(caller, botName)
 	local targetBot = nil
 	for _, pl in ipairs(player.GetAll()) do
@@ -871,6 +881,8 @@ local d3botUlxZhCN = {
 	["cmd_help.d3bot debugpath"] = "调试显示目标玩家到准星所指（或指定编号）实体的导航路径。",
 	["cmd_title.d3bot resetpath"] = "清除路径显示",
 	["cmd_help.d3bot resetpath"] = "隐藏目标玩家身上的导航路径调试显示。",
+	["cmd_title.tracert"] = "追踪僵尸全过程 (!tracert)",
+	["cmd_help.tracert"] = "选择并追踪一只僵尸机器人，切换视角并在屏幕中间下方显示其 AI 决策与寻路全过程。",
 	["cmd_title.d3bot kickbot"] = "踢出指定机器人",
 	["cmd_help.d3bot kickbot"] = "按名称模糊匹配并踢出指定的机器人。",
 	["cmd_title.d3bot kickzombies"] = "踢出所有僵尸机器人",

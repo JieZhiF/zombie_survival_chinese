@@ -79,7 +79,7 @@ function ENT:GiveToActivator(activator, caller)
 			activator:GiveAmmo(self:GetAmmo(), self:GetAmmoType())
 
 			net.Start(NET_MSG.AMMOPICKUP)
-				net.WriteUInt(self:GetAmmo(), 16)
+				net.WriteUInt(math.Clamp(math.floor(self:GetAmmo()), 0, 65535), 16)
 				net.WriteString(self:GetAmmoType())
 			net.Send(activator)
 

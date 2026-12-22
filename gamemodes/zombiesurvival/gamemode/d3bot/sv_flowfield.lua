@@ -187,6 +187,7 @@ local function canTraverseForward(fromNode, toNode, link, wave)
 
 	local toParams = (istable(toNode) and toNode.Params) or (navGraph and navGraph.GetNodeParams and navGraph.GetNodeParams(toNode))
 	if toParams then
+		if toParams.Volume == "BlockAll" then return false end
 		if toParams.Climbing == "Needed" then return false end
 		local maxH = tonumber(toParams.MaxHeight)
 		if maxH and maxH < 36 then return false end
@@ -224,6 +225,15 @@ local function canTraverseForward(fromNode, toNode, link, wave)
 		end
 	end
 
+	local isLadderEdge = linkParams and linkParams.Path == "Ladder"
+	if not isLadderEdge then
+		local fromPos = (istable(fromNode) and fromNode.Pos) or (navGraph and navGraph.GetNodePos and navGraph.GetNodePos(fromNode))
+		local toPos = (istable(toNode) and toNode.Pos) or (navGraph and navGraph.GetNodePos and navGraph.GetNodePos(toNode))
+		if fromPos and toPos and ((toPos.z or 0) - (fromPos.z or 0)) > 70 then
+			return false
+		end
+	end
+
 	return true
 end
 
@@ -234,8 +244,12 @@ local function getStepCost(fromNode, toNode, link)
 			edgeDist = vecDist(fromNode.Pos, toNode.Pos)
 			link.CachedDist = edgeDist
 		end
+		local dz = (toNode.Pos.z or 0) - (fromNode.Pos.z or 0)
+		local isLadder = link.Params and link.Params.Path == "Ladder"
+		local climbPenalty = (not isLadder and dz > 18) and (dz * 0.5) or 0
 		local extra = (tonumber(toNode.Params and toNode.Params.Cost) or 0)
 			+ (tonumber(link.Params and link.Params.Cost) or 0)
+			+ climbPenalty
 		return mathMax(edgeDist + extra, 1)
 	end
 
@@ -244,7 +258,12 @@ local function getStepCost(fromNode, toNode, link)
 	local posB = navGraph and navGraph.GetNodePos(toNode)
 	local toParams = navGraph and navGraph.GetNodeParams and navGraph.GetNodeParams(toNode)
 	local linkParams = link and navGraph and navGraph.GetLinkParams and navGraph.GetLinkParams(link)
-	local extra = (tonumber(toParams and toParams.Cost) or 0) + (tonumber(linkParams and linkParams.Cost) or 0)
+	local dz = (posA and posB) and ((posB.z or 0) - (posA.z or 0)) or 0
+	local isLadder = linkParams and linkParams.Path == "Ladder"
+	local climbPenalty = (not isLadder and dz > 18) and (dz * 0.5) or 0
+	local extra = (tonumber(toParams and toParams.Cost) or 0)
+		+ (tonumber(linkParams and linkParams.Cost) or 0)
+		+ climbPenalty
 	return mathMax(vecDist(posA, posB) + extra, 1)
 end
 

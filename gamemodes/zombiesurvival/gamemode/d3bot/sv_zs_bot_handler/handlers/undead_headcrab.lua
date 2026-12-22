@@ -234,17 +234,20 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
+	local recastActive = D3bot.NavGraph and D3bot.NavGraph.IsRecastReady and D3bot.NavGraph.IsRecastReady()
+	local effectiveCostFn = (mem.ConsidersPathLethality and not recastActive) and pathCostFunction or nil
+
 	local hasLegalTarget = HANDLER.CanBeTgt(bot, mem.TgtOrNil) or mem.PosTgtOrNil or mem.NodeTgtOrNil
 	if not hasLegalTarget then
 		if not mem.NextNoTargetRetry or mem.NextNoTargetRetry < now then
 			mem.NextNoTargetRetry = now + 2
 			HANDLER.RerollTarget(bot)
 			if HANDLER.CanBeTgt(bot, mem.TgtOrNil) then
-				bot:D3bot_UpdatePath(pathCostFunction, nil, true)
+				bot:D3bot_UpdatePath(effectiveCostFn, nil, true)
 			end
 		end
 	elseif bot:D3bot_ShouldRecomputePath() and (not mem.NextPathFailRetry or mem.NextPathFailRetry <= now) then
-		local pathResult = bot:D3bot_UpdatePath(pathCostFunction, nil, true)
+		local pathResult = bot:D3bot_UpdatePath(effectiveCostFn, nil, true)
 		if pathResult == "deferred" then
 			-- Per-tick A* budget reached; keep current path and retry on a subsequent Think
 		elseif not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then

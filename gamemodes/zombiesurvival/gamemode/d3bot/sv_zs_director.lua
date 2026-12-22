@@ -527,6 +527,13 @@ function DIR.ShouldStartAmbush(bot)
 	local gm = GAMEMODE
 	if not gm or gm.ZombieEscape or gm.ObjectiveMap then return false end
 
+	-- 仅在地图上确实存在活跃路障/防线时启用防线伏击，避免空旷图僵尸无故蹲地
+	local wc = getWorldCache()
+	local barricades = wc and wc.GetBarricades and wc.GetBarricades()
+	if not barricades or #barricades == 0 then
+		return false
+	end
+
 	local timeLeft = DIR.GetWaveTimeRemaining()
 	if timeLeft <= 0 or timeLeft > DIR.AmbushCountdown then
 		return false
@@ -699,15 +706,29 @@ function DIR.RequestAmbushSpot(bot)
 		local bestScore = -math.huge
 		local avoidDist = DIR.AmbushBarricadeAvoidDist
 
+		local volScratch = {}
 		for i = 1, #candidates do
 			local pos = candidates[i]
 			-- Must be away from barricades (via WorldCache, O(barricades), zero ents.GetAll)
 			if not wc or not wc.IsNearBarricade(pos, avoidDist) then
 				local score = 0
 				local hiddenBehindWall = false
+				local sameFloorRelevant = false
+
+				-- Sunrust-style AmbushHint Volume gives strong bonus; BlockAll Volume vetoes spot
+				local vFlags = (nav and nav.GetVolumeFlagsAt) and nav.GetVolumeFlagsAt(pos, volScratch) or nil
+				if vFlags and vFlags.BlockAll then
+					score = -math.huge
+				elseif vFlags and vFlags.AmbushHint then
+					score = score + 140
+				end
 
 				for j = 1, #humanPositions do
 					local hPos = humanPositions[j]
+					local zGap = math.abs(pos.z - hPos.z)
+					if zGap <= 160 then
+						sameFloorRelevant = true
+					end
 					local wallTr = util.TraceLine({
 						start = pos + Vector(0, 0, 36),
 						endpos = hPos + Vector(0, 0, 36),
@@ -721,25 +742,35 @@ function DIR.RequestAmbushSpot(bot)
 					end
 
 					local dist = pos:Distance(hPos)
-					if dist >= 220 and dist <= 650 then
+					if dist >= 220 and dist <= 650 and zGap <= 160 then
 						score = score + 35
 					elseif dist < 220 then
 						score = score - 60
+					elseif zGap > 160 then
+						score = score - 120
 					end
 				end
 
-				if hiddenBehindWall and score > bestScore then
-					-- Verify direct path from bot does not cross a barricade
-					local pathTr = util.TraceLine({
-						start = botPos + Vector(0, 0, 36),
-						endpos = pos + Vector(0, 0, 36),
-						filter = wc and wc.GetPlayers() or nil,
-						mask = MASK_SOLID,
+				if hiddenBehindWall and sameFloorRelevant and score > bestScore then
+					-- 校验头顶至少有蹲伏净空（+48u），避免钻进低矮缝隙卡死
+					local headTr = util.TraceLine({
+						start = pos + Vector(0, 0, 8),
+						endpos = pos + Vector(0, 0, 48),
+						mask = MASK_SOLID_BRUSHONLY,
 					})
-					local blockedByBarricade = pathTr.Hit and IsValid(pathTr.Entity) and wc and wc.IsBarricadeEntity(pathTr.Entity)
-					if not blockedByBarricade then
-						bestScore = score
-						bestSpot = pos
+					if not headTr.Hit then
+						-- Verify direct path from bot does not cross a barricade
+						local pathTr = util.TraceLine({
+							start = botPos + Vector(0, 0, 36),
+							endpos = pos + Vector(0, 0, 36),
+							filter = wc and wc.GetPlayers() or nil,
+							mask = MASK_SOLID,
+						})
+						local blockedByBarricade = pathTr.Hit and IsValid(pathTr.Entity) and wc and wc.IsBarricadeEntity(pathTr.Entity)
+						if not blockedByBarricade then
+							bestScore = score
+							bestSpot = pos
+						end
 					end
 				end
 			end

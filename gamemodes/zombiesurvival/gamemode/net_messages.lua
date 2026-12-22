@@ -155,6 +155,10 @@ NET_MSG = {
 	D3BOT_NAVMESH_EDITOR_STATE = "D3bot NavMesh Editor State", -- 服务端 → 客户端：路径编辑器状态/选区/撤销栈同步
 	D3BOT_NAVMESH_DEBUG_OVERLAY = "D3bot NavMesh Debug Overlay", -- 服务端 → 客户端：按需下发 Live 流场/黑名单/死亡热区叠加层
 	D3BOT_NAVMESH_VALIDATE = "D3bot NavMesh Validate",           -- 服务端 → 客户端：网格质检报告同步
+	D3BOT_RECAST_OVERLAY = "D3bot Recast Overlay",               -- 服务端 → 客户端：按需下发 Recast 3D 可行走三角网格可视化
+	D3BOT_TRACERT_STATE = "D3bot Tracert State",                 -- 服务端 → 客户端：僵尸全过程追踪 HUD 与视角同步
+	D3BOT_TRACERT_CMD = "D3bot Tracert Cmd",                     -- 客户端 → 服务端：追踪器目标切换/视角/自杀控制指令
+	D3BOT_TRACERT_LIST = "D3bot Tracert List",                   -- 服务端 → 客户端：僵尸机器人选择列表同步
 	-- 轻量 UI 音效与开发热重载消息（替代 SendLua 字符串编译与 254B 截断）
 	UI_SOUND = "zs_uisound",
 	DEVRELOAD = "zs_devreload",

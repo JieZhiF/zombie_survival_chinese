@@ -95,11 +95,15 @@ function ENT:SetObjectHealth(health)
 			self:GetObjectOwner():SendDeployableLostMessage(self) -- 发送丢失提示
 		end
 
-		-- 损毁时返还一半弹药作为掉落物
+		-- 损毁时返还一半弹药作为掉落物（合并装箱上限 8 个实体、单箱上限 65535 发，防止 !turretammo 高弹药炸出海量实体崩服）
+		local maxBoxes = 8
 		local amount = math.ceil(self:GetAmmo() * 0.5)
-		while amount > 0 do
-			local todrop = math.min(amount, 50)
+		local perBox = math.min(65535, math.max(50, math.ceil(amount / maxBoxes)))
+		local droppedBoxes = 0
+		while amount > 0 and droppedBoxes < maxBoxes do
+			local todrop = math.min(amount, perBox)
 			amount = amount - todrop
+			droppedBoxes = droppedBoxes + 1
 			local ent = ents.Create("prop_ammo")
 			if ent:IsValid() then
 				local heading = VectorRand():GetNormalized()

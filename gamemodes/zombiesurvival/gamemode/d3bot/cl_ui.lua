@@ -336,8 +336,12 @@ NavUI.ParamLabels = {
 	Path = "路径类型",
 	Ladder = "梯子行为",
 	MaxHeight = "最大高度",
+	MaxWidth = "最大宽度",
 	DMGPerSecond = "区域秒伤",
 	BotMod = "触发增减僵尸",
+	Volume = "修正体积",
+	VolumeZMin = "体积底高",
+	VolumeZMax = "体积顶高",
 }
 
 NavUI.ParamValueLabels = {
@@ -355,6 +359,10 @@ NavUI.ParamValueLabels = {
 	Needed = "必需",
 	Ladder = "梯子",
 	NoDismount = "禁中途下梯",
+	BlockAll = "全禁入",
+	NoJump = "禁自动跳",
+	PreferCrouch = "优先蹲伏",
+	AmbushHint = "伏击推荐点",
 }
 
 NavUI.MapParamLabels = {
@@ -375,8 +383,11 @@ NavUI.ParamInputHints = {
 	BlockBeforeWave = { zh = "整数波次，该波之前封锁（如 3）", en = "Integer wave, blocked before this wave (e.g. 3)" },
 	BlockAfterWave = { zh = "整数波次，该波之后封锁（如 4）", en = "Integer wave, blocked after this wave (e.g. 4)" },
 	MaxHeight = { zh = "正数，最大通道净高（单位 u，蹲伏通道填 40）", en = "Positive number, max ceiling height in units (e.g. 40)" },
+	MaxWidth = { zh = "正数，最大通道净宽（单位 u，大体型 Boss 绕行判定，如 48）", en = "Positive number, max corridor width in units (e.g. 48)" },
 	DMGPerSecond = { zh = "正数，区域每秒伤害（如 10）", en = "Positive number, damage per second (e.g. 10)" },
 	BotMod = { zh = "数字，前面 ± 表示增减僵尸数（如 +2 / -1）", en = "Number with +/- to add or remove zombies (e.g. +2 / -1)" },
+	VolumeZMin = { zh = "数字，修正体积生效的最低 Z 坐标（默认节点 Z-16）", en = "Number, volume min Z world coordinate (default node Z-16)" },
+	VolumeZMax = { zh = "数字，修正体积生效的最高 Z 坐标（默认节点 Z+96）", en = "Number, volume max Z world coordinate (default node Z+96)" },
 }
 
 NavUI.MapParamInputHints = {
@@ -741,7 +752,7 @@ function D3bot.OpenMeshingWindow()
 		if D3bot.SendNavMeshEditorCmd then D3bot.SendNavMeshEditorCmd("publish") end
 	end)
 
-	local btnCam = NavUI.MakeButton(row2, "视角: 漫游", { bg = C.card }, function()
+	local btnCam = NavUI.MakeButton(row2, "视角: 漫游(假死)", { bg = C.card }, function()
 		if D3bot.SendNavMeshEditorCmd then D3bot.SendNavMeshEditorCmd("set_camera", "toggle") end
 	end)
 	local btnReload = NavUI.MakeButton(row2, "重载磁盘", { bg = C.card }, function()
@@ -786,7 +797,7 @@ function D3bot.OpenMeshingWindow()
 		end
 		btnUndo:SetLabelText("撤销 (" .. tostring(st.undoCount or 0) .. ")")
 		btnRedo:SetLabelText("重做 (" .. tostring(st.redoCount or 0) .. ")")
-		btnCam:SetLabelText(st.cameraMode == "roam" and "视角: 漫游" or "视角: 实体")
+		btnCam:SetLabelText(st.cameraMode == "roam" and "视角: 漫游(假死)" or "视角: 实体")
 		btnClearSel:SetLabelText("清选 (" .. tostring(#(st.selectedIds or {})) .. ")")
 	end
 

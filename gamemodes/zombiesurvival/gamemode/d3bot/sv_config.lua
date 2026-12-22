@@ -75,6 +75,11 @@ D3bot.LinkBlacklistTTL = 25						-- Seconds before a blacklisted nav edge expire
 D3bot.StuckSuicideEnabled = true				-- Allow regular zombies to suicide & respawn after prolonged majorStuck.
 D3bot.StuckSuicideSec = 15						-- Seconds of prolonged majorStuck before fallback recovery triggers.
 D3bot.ObjectiveSplitPct = 25					-- Percentage of zombie rerolls targeting deployables/sigils instead of humans.
+D3bot.UseUtilityBrain = true					-- Phase 1: Enable IAUS Utility AI + lightweight HTN tactical brain.
+D3bot.UseContextSteering = true					-- Phase 1: Enable 8-slot Context Steering local obstacle/crowd avoidance.
+D3bot.UseBanditDirector = true					-- Phase 2: Enable online Discounted-UCB1 Contextual Bandit macro strategy director.
+D3bot.UseRecastNav = true						-- Phase 3: Enable optional native gmsv_zsnav Recast/Detour 3D nav backend (auto-fallback if absent).
+D3bot.RecastSyncBarricades = true				-- Phase 3: Sync nailed ZS barricades to DetourTileCache as dynamic OBB obstacles.
 
 --------------------------------------------------------------------------------
 -- ConVar-backed runtime config synchronization
@@ -93,6 +98,11 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 	local cvStuckSuicide = CreateConVar("d3bot_stuck_suicide", D3bot.StuckSuicideEnabled and "1" or "0", cvarFlags, "允许普通僵尸在长时间严重卡死脱困失败后自动自杀重刷")
 	local cvStuckSuicideSec = CreateConVar("d3bot_stuck_suicide_sec", tostring(D3bot.StuckSuicideSec or 15), cvarFlags, "僵尸严重卡死触发自杀重刷或 Boss 拉回的基础超时秒数（5-120）")
 	local cvObjectiveSplitPct = CreateConVar("d3bot_objective_split_pct", tostring(D3bot.ObjectiveSplitPct or 25), cvarFlags, "僵尸目标重选时分流拆毁关键部署物与未腐化符印的权重占比（0-80%）")
+	local cvUtilityBrain = CreateConVar("d3bot_utility_brain", D3bot.UseUtilityBrain and "1" or "0", cvarFlags, "启用 Phase 1 Utility AI (IAUS) + 轻量 HTN 战术决策脑")
+	local cvContextSteering = CreateConVar("d3bot_context_steering", D3bot.UseContextSteering and "1" or "0", cvarFlags, "启用 Phase 1 8 槽位 Context Steering 局部避障与群体分流")
+	local cvBanditDirector = CreateConVar("d3bot_bandit_director", D3bot.UseBanditDirector and "1" or "0", cvarFlags, "启用 Phase 2 在线 Contextual Bandit 宏观战术自适应导演（零真人遥测）")
+	local cvRecastNav = CreateConVar("d3bot_recast_nav", D3bot.UseRecastNav and "1" or "0", cvarFlags, "启用 Phase 3 原生 64 位 gmsv_zsnav Recast/Detour 3D 导航引擎（缺失时自动无感降级）")
+	local cvRecastBarricades = CreateConVar("d3bot_recast_barricades", D3bot.RecastSyncBarricades and "1" or "0", cvarFlags, "将玩家搭建的路障动态同步为 DetourTileCache OBB 障碍物")
 
 	local function syncFromConVars()
 		D3bot.ConfigEnabled = cvEnabled:GetBool()
@@ -111,6 +121,11 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 		D3bot.StuckSuicideEnabled = cvStuckSuicide:GetBool()
 		D3bot.StuckSuicideSec = math.Clamp(cvStuckSuicideSec:GetInt(), 5, 120)
 		D3bot.ObjectiveSplitPct = math.Clamp(cvObjectiveSplitPct:GetInt(), 0, 80)
+		D3bot.UseUtilityBrain = cvUtilityBrain:GetBool()
+		D3bot.UseContextSteering = cvContextSteering:GetBool()
+		D3bot.UseBanditDirector = cvBanditDirector:GetBool()
+		D3bot.UseRecastNav = cvRecastNav:GetBool()
+		D3bot.RecastSyncBarricades = cvRecastBarricades:GetBool()
 		if D3bot.Scheduler then
 			D3bot.Scheduler.MaxBudgetMs = math.Clamp(cvSchedulerBudget:GetFloat(), 0.2, 10.0)
 		end
@@ -171,6 +186,26 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 
 	cvars.AddChangeCallback("d3bot_objective_split_pct", function(_, _, newVal)
 		D3bot.ObjectiveSplitPct = math.Clamp(tonumber(newVal) or 25, 0, 80)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_utility_brain", function(_, _, newVal)
+		D3bot.UseUtilityBrain = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_context_steering", function(_, _, newVal)
+		D3bot.UseContextSteering = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_bandit_director", function(_, _, newVal)
+		D3bot.UseBanditDirector = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_recast_nav", function(_, _, newVal)
+		D3bot.UseRecastNav = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_recast_barricades", function(_, _, newVal)
+		D3bot.RecastSyncBarricades = tobool(newVal)
 	end, "D3bot_ConfigSync")
 
 	-- Apply initial ConVar values once sv_utilities.lua has also loaded.
