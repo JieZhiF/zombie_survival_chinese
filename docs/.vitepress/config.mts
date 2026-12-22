@@ -179,7 +179,7 @@ export default defineConfig({
             { text: '玩法总览', link: '/gameplay/' },
             { text: '倒地与救援', link: '/gameplay/downed' },
             { text: '武器基础类', link: '/gameplay/weapons' },
-            { text: '武器配件改造（骨架）', link: '/gameplay/weapon-customize' },
+            { text: '武器配件改造', link: '/gameplay/weapon-customize' },
             { text: '技能树', link: '/gameplay/skillweb' },
             { text: '职业选择', link: '/gameplay/class-select' }
           ]
@@ -194,7 +194,7 @@ export default defineConfig({
             { text: '商店与军械库', link: '/ui/shop' },
             { text: '设置面板', link: '/ui/settings' },
             { text: '名片系统', link: '/ui/namecards' },
-            { text: 'CS2 风格准星（骨架）', link: '/ui/crosshair' },
+            { text: 'CS2 风格准星', link: '/ui/crosshair' },
             { text: '翻译与文案', link: '/ui/translate' }
           ]
         }
@@ -203,8 +203,8 @@ export default defineConfig({
         {
           text: '机器人与导航（DEbot）',
           items: [
-            { text: 'DEbot 总览（骨架）', link: '/ai/' },
-            { text: 'NavMesh 与 FlowField（骨架）', link: '/ai/navmesh' }
+            { text: 'DEbot 总览', link: '/ai/' },
+            { text: 'NavMesh 与 FlowField', link: '/ai/navmesh' }
           ]
         }
       ],
@@ -214,8 +214,8 @@ export default defineConfig({
           items: [
             { text: '运维总览', link: '/ops/' },
             { text: '调试菜单', link: '/ops/debugmenu' },
-            { text: '自动化测试（骨架）', link: '/ops/testing' },
-            { text: '文档站构建与部署（骨架）', link: '/ops/deploy' }
+            { text: '自动化测试', link: '/ops/testing' },
+            { text: '文档站构建与部署', link: '/ops/deploy' }
           ]
         }
       ],
