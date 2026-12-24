@@ -1,0 +1,82 @@
+================================================================================
+gmsv_zsnav (Recast & Detour 3D 导航模块) 自行编译与安装说明
+================================================================================
+
+一、为什么创意工坊包不包含该模块？
+--------------------------------------------------------------------------------
+- Steam 创意工坊 / gmad.exe 白名单禁止上传原生二进制模块（.dll / .so）与 C++ 源码。
+- 该模块为**可选加速组件**：不安装时，sv_recast_bridge.lua 会自动静默回退到
+  内置的纯 Lua 寻路（D3botNav / SourceNav），不会报错，也不影响正常游玩。
+- 仅在需要更高精度 3D NavMesh 烘焙、DetourTileCache 动态路障/门板 OBB 障碍同步的
+  64 位 Linux 独立服务器上推荐自行编译安装。
+
+二、适用环境与前置依赖
+--------------------------------------------------------------------------------
+- 当前源码仅支持：**Linux x86-64** 专用服务器（SRCDS 64-bit 分支）。
+  说明：src/lua_capi.h 使用 <dlfcn.h> / <link.h> 的 dl_iterate_phdr + dlsym
+  在运行时解析 bin/linux64/lua_shared.so 符号（应对 RTLD_LOCAL），Windows 端
+  暂未提供构建脚本，需自行移植。
+- 构建工具：
+  * g++（支持 C++17，如 Ubuntu/Debian: sudo apt install build-essential git）
+  * make
+  * git
+  * 无需额外安装 Lua 开发包（已内置运行时 C API 符号解析）
+  * Makefile 默认启用 -static-libstdc++ -static-libgcc，减少目标机运行库依赖
+
+三、获取源码与编译步骤
+--------------------------------------------------------------------------------
+1. 克隆仓库（如已下载完整仓库，可跳过本步）：
+   git clone https://github.com/JieZhiF/zombie_survival_chinese.git
+   cd zombie_survival_chinese/native/gmsv_zsnav
+
+   注：仓库的 third_party/ 目录应包含 recastnavigation 与 gmod-module-base；
+   请以 GitHub 仓库当前 main 分支（0356a55 及后续提交）为准。
+
+2. 执行编译：
+   make clean
+   make -j$(nproc)
+
+3. 编译产物位于 build/ 目录：
+   - build/gmsv_zsnav_linux64.dll   （GMod 64 位 Linux 服务端原生模块）
+   - build/zsnav_cli_test           （离线命令行烘焙测试工具，可选）
+
+四、离线测试（可选）
+--------------------------------------------------------------------------------
+可用任意 .bsp 地图文件验证冷烘焙与缓存读写是否正常：
+  ./build/zsnav_cli_test /path/to/your_map.bsp /tmp/zsnav_test_cache.dat
+
+正常输出示例字段：
+  [COLD] tiles=... polys=... verts=... mem=... MB buildMs=... ms fromCache=0
+
+五、安装到 GMod 服务端
+--------------------------------------------------------------------------------
+1. 将模块复制到服务端 lua/bin/ 目录（不存在则先创建）：
+   mkdir -p /path/to/serverfiles/garrysmod/lua/bin
+   cp build/gmsv_zsnav_linux64.dll /path/to/serverfiles/garrysmod/lua/bin/
+
+2. 确认服务端运行的是 **64 位分支**（x86-64 SRCDS）。
+3. 重启服务器或切换地图即可自动加载（module 版本号：0.2.0-recast-linux64）。
+4. 地图烘焙缓存默认保存在：
+   garrysmod/data/d3bot/recast/<地图名>.dat
+   说明：若地图来自创意工坊/VPK 且无松散 .bsp，sv_recast_bridge.lua 会在冷烘焙时
+   临时流式提取到 garrysmod/data/d3bot/recast/bsp_cache/<地图名>.dat，完成后自动删除。
+
+六、相关 ConVar 与管理员指令
+--------------------------------------------------------------------------------
+ConVar：
+  d3bot_recast_nav 1           启用/停用原生 gmsv_zsnav Recast/Detour 3D 导航（缺失自动降级）
+  d3bot_recast_barricades 1    将玩家搭建的路障动态同步为 DetourTileCache OBB 障碍物
+
+管理员控制台指令：
+  d3bot_recast_status                 查看当前 Recast 模块加载状态、就绪状态与回退原因
+  d3bot_recast_reload                 重新触发当前地图 Recast 导航加载/烘焙
+  d3bot_recast_draw [半径] [上限]     开启 3D 三角面与实时机器人路径叠加层（输入 d3bot_recast_draw 0 关闭）
+
+七、常见问题
+--------------------------------------------------------------------------------
+- 提示 "gmsv_zsnav binary not installed in garrysmod/lua/bin/"：
+  未放入 lua/bin/ 或文件名不是 gmsv_zsnav_linux64.dll，此时会自动走纯 Lua 寻路。
+- 提示缺少符号或无法加载：
+  确认服务端为 x86-64 Linux 分支，且使用 ldd build/gmsv_zsnav_linux64.dll 检查无缺失依赖。
+- 想彻底关闭原生模块：
+  设置 d3bot_recast_nav 0 或直接删除 lua/bin/gmsv_zsnav_linux64.dll。

@@ -407,7 +407,8 @@ registerAdminCmd("Tracert", optionalStrParam, function(caller, targetArg)
 		reply(caller, "[DEbot] Tracert module is not loaded.")
 		return
 	end
-	local args = (targetArg and targetArg ~= "") and { targetArg } or {}
+	local trimmed = isstring(targetArg) and string.Trim(targetArg) or ""
+	local args = (trimmed ~= "") and { trimmed } or { "menu" }
 	D3bot.Tracert.HandleCommand(caller, args)
 end)
 
@@ -881,8 +882,8 @@ local d3botUlxZhCN = {
 	["cmd_help.d3bot debugpath"] = "调试显示目标玩家到准星所指（或指定编号）实体的导航路径。",
 	["cmd_title.d3bot resetpath"] = "清除路径显示",
 	["cmd_help.d3bot resetpath"] = "隐藏目标玩家身上的导航路径调试显示。",
-	["cmd_title.tracert"] = "追踪僵尸全过程 (!tracert)",
-	["cmd_help.tracert"] = "选择并追踪一只僵尸机器人，切换视角并在屏幕中间下方显示其 AI 决策与寻路全过程。",
+	["cmd_title.tracert"] = "追踪僵尸面板 (!tracert)",
+	["cmd_help.tracert"] = "打开僵尸追踪选择面板（不填参数直接开面板；也可填编号/名字/nearest/off/1p/3p）。",
 	["cmd_title.d3bot kickbot"] = "踢出指定机器人",
 	["cmd_help.d3bot kickbot"] = "按名称模糊匹配并踢出指定的机器人。",
 	["cmd_title.d3bot kickzombies"] = "踢出所有僵尸机器人",

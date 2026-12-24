@@ -473,7 +473,7 @@ function GM:AddResources()
 
 	resource.AddFile("particles/vman_explosion.pcf")
 
-	-- ARC9 枪口焰资源：两个 PCF 在 gamemode/particles/，材质在 content/materials/。
+	-- ARC9 枪口焰资源：两个 PCF 在 addon 根目录 particles/，材质在 content/materials/。
 	-- 客户端没装 ZS 完整内容时必须在这里登记，否则只有 Lua 下来，
 	-- game.AddParticles 找不到 PCF，枪口焰会报 unknown particle system。
 	local muzzlefx_resources = {
