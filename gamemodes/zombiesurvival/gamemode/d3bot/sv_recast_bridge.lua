@@ -21,6 +21,7 @@ RN._LoadAttempted = RN._LoadAttempted or false
 RN._LoadError = RN._LoadError or nil
 RN._Ready = RN._Ready or false
 RN._ActiveMap = RN._ActiveMap or nil
+RN._TempBspCacheRel = RN._TempBspCacheRel or nil
 RN._SyncedObstacles = RN._SyncedObstacles or {}
 RN._SyncedBlockVolumes = RN._SyncedBlockVolumes or {}
 RN._SyncedDoors = RN._SyncedDoors or {}
@@ -145,7 +146,68 @@ local function sanitizeMapName(name)
 	return (s ~= "") and s or "unknown"
 end
 
----Resolve on-disk path to `<map>.bsp` relative to SRCDS root (`garrysmod/maps/<map>.bsp`).
+---Extract a VFS-mounted Workshop/VPK BSP into `garrysmod/data/d3bot/recast/bsp_cache/<map>.dat`
+---so the native C++ `gmsv_zsnav` module can `stat()` and read it directly from disk.
+---Reuses existing cache when byte size matches (preserving mtime for warm navmesh cache hits).
+---@param mapName string
+---@param rawBsp string
+---@return string|nil osPath
+local function extractVfsBspToDataCache(mapName, rawBsp)
+	if not (file and file.Open and file.Exists and file.CreateDir) then
+		return nil
+	end
+	local vfsPath = "maps/" .. rawBsp
+	if not file.Exists(vfsPath, "GAME") then
+		return nil
+	end
+
+	file.CreateDir("d3bot")
+	file.CreateDir("d3bot/recast")
+	file.CreateDir("d3bot/recast/bsp_cache")
+
+	local relCache = "d3bot/recast/bsp_cache/" .. sanitizeMapName(mapName) .. ".dat"
+	local osCache = "garrysmod/data/" .. relCache
+	local srcSize = file.Size and file.Size(vfsPath, "GAME") or -1
+	local dstSize = (file.Exists(relCache, "DATA") and file.Size and file.Size(relCache, "DATA")) or -1
+	if srcSize > 0 and dstSize == srcSize then
+		RN._TempBspCacheRel = relCache
+		return osCache
+	end
+
+	local src = file.Open(vfsPath, "rb", "GAME")
+	if not src then return nil end
+	local dst = file.Open(relCache, "wb", "DATA")
+	if not dst then
+		src:Close()
+		return nil
+	end
+
+	local chunkSize = 1048576 -- 1 MiB streaming chunks to stay gentle on server RAM
+	local totalWritten = 0
+	while not src:EndOfFile() do
+		local remaining = src:Size() - src:Tell()
+		if remaining <= 0 then break end
+		local toRead = (remaining < chunkSize) and remaining or chunkSize
+		local buf = src:Read(toRead)
+		if not buf or #buf == 0 then break end
+		dst:Write(buf)
+		totalWritten = totalWritten + #buf
+	end
+
+	dst:Close()
+	src:Close()
+
+	if totalWritten <= 0 then
+		if file.Delete then file.Delete(relCache) end
+		return nil
+	end
+	RN._TempBspCacheRel = relCache
+	return osCache
+end
+
+---Resolve on-disk path to `<map>.bsp` relative to SRCDS root.
+---Prefers loose `garrysmod/maps/<map>.bsp` (`MOD`), and falls back to extracting
+---Workshop/VPK maps from GMod's `GAME` VFS into `garrysmod/data/d3bot/recast/bsp_cache/<map>.dat`.
 ---@param mapName string
 ---@return string
 function RN.ResolveBspPath(mapName)
@@ -153,6 +215,12 @@ function RN.ResolveBspPath(mapName)
 	if raw == "" then return "" end
 	if string.sub(raw, -4) ~= ".bsp" then
 		raw = raw .. ".bsp"
+	end
+	if file and file.Exists and not file.Exists("maps/" .. raw, "MOD") and file.Exists("maps/" .. raw, "GAME") then
+		local extracted = extractVfsBspToDataCache(string.sub(raw, 1, -5), raw)
+		if extracted then
+			return extracted
+		end
 	end
 	return "garrysmod/maps/" .. raw
 end
@@ -170,14 +238,29 @@ function RN.LoadMapAsync(mapName, bspPathOverride, cachePathOverride)
 	local map = mapName or (game and game.GetMap and game.GetMap()) or ""
 	if map == "" then return false end
 
-	local bspPath = bspPathOverride or RN.ResolveBspPath(map)
 	local cachePath = cachePathOverride
+	local relNavCache = "d3bot/recast/" .. sanitizeMapName(map) .. ".dat"
 	if not cachePath then
 		if file and file.CreateDir then
 			file.CreateDir("d3bot")
 			file.CreateDir("d3bot/recast")
 		end
-		cachePath = "garrysmod/data/d3bot/recast/" .. sanitizeMapName(map) .. ".dat"
+		cachePath = "garrysmod/data/" .. relNavCache
+	end
+
+	-- Fast cache-only path: if navmesh cache already exists on disk and no loose MOD BSP exists,
+	-- skip extracting Workshop BSP to bsp_cache entirely!
+	local bspPath = bspPathOverride
+	if not bspPath then
+		local rawBsp = (string.sub(map, -4) == ".bsp") and map or (map .. ".bsp")
+		local hasLooseMod = file and file.Exists and file.Exists("maps/" .. rawBsp, "MOD")
+		local hasNavCache = (not cachePathOverride) and file and file.Exists and file.Exists(relNavCache, "DATA")
+			and ((file.Size and file.Size(relNavCache, "DATA")) or 0) > 0
+		if hasNavCache and not hasLooseMod then
+			bspPath = ""
+		else
+			bspPath = RN.ResolveBspPath(map)
+		end
 	end
 
 	RN._Ready = false
@@ -198,6 +281,10 @@ function RN.Poll()
 	if not ev then return nil end
 	if ev.type == "ready" then
 		RN._Ready = true
+		if RN._TempBspCacheRel and file and file.Delete then
+			file.Delete(RN._TempBspCacheRel)
+			RN._TempBspCacheRel = nil
+		end
 		RN.SyncBlockVolumes()
 		RN.SyncOpenDoorObstacles()
 		if D3bot.DebugAI then
@@ -209,6 +296,10 @@ function RN.Poll()
 		end
 	elseif ev.type == "error" then
 		RN._Ready = false
+		if RN._TempBspCacheRel and file and file.Delete then
+			file.Delete(RN._TempBspCacheRel)
+			RN._TempBspCacheRel = nil
+		end
 		RN._LoadError = tostring(ev.error or "unknown error")
 		if D3bot.DebugAI then
 			print("[D3bot RecastNav] Fallback to Phase 1 nav: " .. RN._LoadError)

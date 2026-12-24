@@ -22,7 +22,7 @@ namespace {
 
 constexpr uint16_t POLYFLAGS_WALK = 0x01;
 constexpr uint32_t CACHE_MAGIC    = 0x564E535Au; // "ZSNV"
-constexpr uint32_t CACHE_VERSION  = 2;
+constexpr uint32_t CACHE_VERSION  = 3;
 
 // Simple zero-dependency PackBits-style RLE compressor for DetourTileCache layers.
 // Keeps memory & disk cache compact without pulling external fastlz/zlib dependencies.
@@ -454,9 +454,16 @@ bool NavEngine::executeLoadMap(const WorkerJob& job, PollEvent& evOut) {
     int64_t bspMtime = 0;
     const bool hasBspStat = getFileFingerprint(job.bspPath, bspSize, bspMtime);
 
-    if (!job.cachePath.empty() && hasBspStat) {
-        if (tryLoadDiskCache(job.cachePath, bspSize, bspMtime, job.cfg, nextRt)) {
-            fromCache = true;
+    if (!job.cachePath.empty()) {
+        if (hasBspStat) {
+            if (tryLoadDiskCache(job.cachePath, bspSize, bspMtime, job.cfg, nextRt)) {
+                fromCache = true;
+            }
+        } else {
+            // Allow warm cache-only loading when temporary extracted Workshop BSPs were cleaned up
+            if (tryLoadDiskCache(job.cachePath, 0, 0, job.cfg, nextRt)) {
+                fromCache = true;
+            }
         }
     }
 
@@ -669,7 +676,10 @@ bool NavEngine::tryLoadDiskCache(const std::string& cachePath,
     DiskCacheHeader hdr {};
     if (!ifs.read(reinterpret_cast<char*>(&hdr), sizeof(hdr))) return false;
     if (hdr.magic != CACHE_MAGIC || hdr.version != CACHE_VERSION) return false;
-    if (hdr.bspSize != expectedBspSize || hdr.bspMtime != expectedBspMtime) return false;
+    if ((expectedBspSize != 0 || expectedBspMtime != 0) &&
+        (hdr.bspSize != expectedBspSize || hdr.bspMtime != expectedBspMtime)) {
+        return false;
+    }
     if (hdr.cfg.cellSize != cfg.cellSize || hdr.cfg.cellHeight != cfg.cellHeight ||
         hdr.cfg.tileSize != cfg.tileSize || hdr.cfg.agentHeight != cfg.agentHeight ||
         hdr.cfg.agentRadius != cfg.agentRadius || hdr.cfg.agentMaxClimb != cfg.agentMaxClimb) {

@@ -15,6 +15,12 @@ struct BspGeometry {
     int64_t fileMtime = 0;
     int worldFaceCount = 0;
     int dispFaceCount = 0;
+    int propStaticCount = 0;
+    int propSolidCount = 0;
+    int propMissingPhyCount = 0;
+    int propPakPhyCount = 0;
+    int propVpkPhyCount = 0;
+    int propTriCount = 0;
 };
 
 // Coordinate conversion between Source Engine (Z-up) and Recast (Y-up, right-handed)

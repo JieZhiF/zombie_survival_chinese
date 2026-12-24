@@ -31,7 +31,7 @@ int readOptIntField(lua_State* L, int tblIdx, const char* key, int defVal) {
 }
 
 int l_Version(lua_State* L) {
-    lua_pushstring(L, "0.1.0-recast-linux64");
+    lua_pushstring(L, "0.2.0-recast-linux64");
     return 1;
 }
 

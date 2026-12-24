@@ -1,4 +1,5 @@
 #include "bsp_loader.h"
+#include "static_prop_loader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -363,6 +364,16 @@ bool loadSourceBspGeometry(const std::string& bspPath, BspGeometry& out, std::st
         }
         ++out.worldFaceCount;
     }
+
+    // Include solid prop_static (.phy) collision geometry without expanding world bounds.
+    StaticPropStats propStats;
+    appendStaticPropGeometry(buf, bspPath, out, &propStats);
+    out.propStaticCount = propStats.loadedProps;
+    out.propSolidCount = propStats.solidProps;
+    out.propMissingPhyCount = propStats.missingPhyModels;
+    out.propPakPhyCount = propStats.fromPakCount;
+    out.propVpkPhyCount = propStats.fromVpkCount;
+    out.propTriCount = propStats.triCount;
 
     if (out.tris.empty() || out.verts.empty()) {
         errOut = "extracted zero walkable triangles from BSP";

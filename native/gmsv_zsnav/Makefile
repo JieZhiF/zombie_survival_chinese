@@ -13,7 +13,7 @@ RECAST_SRCS := $(wildcard $(RECAST_DIR)/Recast/Source/*.cpp)
 DETOUR_SRCS := $(wildcard $(RECAST_DIR)/Detour/Source/*.cpp)
 TC_SRCS     := $(wildcard $(RECAST_DIR)/DetourTileCache/Source/*.cpp)
 
-CORE_SRCS := src/bsp_loader.cpp src/nav_engine.cpp
+CORE_SRCS := src/bsp_loader.cpp src/static_prop_loader.cpp src/nav_engine.cpp
 MOD_SRCS  := src/module_main.cpp
 CLI_SRCS  := src/cli_test.cpp
 
