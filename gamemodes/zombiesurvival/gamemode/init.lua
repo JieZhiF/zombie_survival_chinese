@@ -470,6 +470,7 @@ function GM:AddResources()
 	resource.AddFile("resource/fonts/hidden.ttf")
 	resource.AddFile("resource/fonts/ghoulfriaoe.ttf")
 	resource.AddFile("resource/fonts/remingtonnoiseless.ttf")
+	resource.AddFile("resource/fonts/harmonyos_sans_sc_regular.ttf")
 
 	resource.AddFile("particles/vman_explosion.pcf")
 

@@ -57,8 +57,11 @@ function ENT:Initialize()
 end
 
 function ENT:OnRemove()
-    if self.AmbientSound then
-        self.AmbientSound:Stop()
+    if self.AmbientSound_Open then
+        self.AmbientSound_Open:Stop()
+    end
+    if self.AmbientSound_Loop then
+        self.AmbientSound_Loop:Stop()
     end
     for _, rockData in ipairs(self.Rocks or {}) do
         if IsValid(rockData.ent) then rockData.ent:Remove() end

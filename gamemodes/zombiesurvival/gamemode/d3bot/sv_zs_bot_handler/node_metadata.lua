@@ -241,7 +241,12 @@ function INF.RefreshBarricadePressure()
 		local ent = barricades[i]
 		if IsValid(ent) and ent.GetPos then
 			local pos = ent:GetPos()
-			local node = (nav and nav.GetNearestNode) and nav.GetNearestNode(pos) or liveMesh:GetNearestNodeOrNil(pos)
+			local node
+			if nav and nav.GetNearestNode then
+				node = nav.GetNearestNode(pos)
+			elseif liveMesh then
+				node = liveMesh:GetNearestNodeOrNil(pos)
+			end
 			if node then
 				local meta = getNodeMetaTable(node)
 				if meta then

@@ -137,8 +137,11 @@ timer.Create("StatTrackingSaveTimer", 60, 0, function()
 
 	-- 将各技能激活人数计入技能统计（按分钟累加）
 	for k,v in pairs(skc) do
-		-- 以技能名称为键累加技能分钟数
-		stattrack:IncreaseElementKV(STATTRACK_TYPE_SKILL, GAMEMODE.Skills[k].Name, "SkillMinutes", v)
+		local skill = GAMEMODE.Skills and GAMEMODE.Skills[k]
+		if skill and skill.Name then
+			-- 以技能名称为键累加技能分钟数
+			stattrack:IncreaseElementKV(STATTRACK_TYPE_SKILL, skill.Name, "SkillMinutes", v)
+		end
 	end
 
 	-- 定时保存一次统计文件

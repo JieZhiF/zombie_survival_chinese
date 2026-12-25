@@ -75,15 +75,58 @@ function ZSDowned.Enter(pl, attacker)
 end
 
 -- ---------------------------------------------------------------------------
--- 虚血归零 / 倒地次数耗尽：真死（变僵尸，走原版"被感染"循环）
+-- 虚血归零 / 倒地次数耗尽：真死（掉装备 + 变僵尸，走原版"被感染"循环）
 -- ---------------------------------------------------------------------------
-function ZSDowned.TrueDeath(pl)
+function ZSDowned.TrueDeath(pl, dropPos)
 	if not pl:IsValid() then return end
 
-	pl:RemoveStatus("zsdowned", true, true)
+	local status = pl.ZSDowned
+	local pos = dropPos or (status and status:IsValid() and status:GetPos()) or pl:GetPos()
+	local savedWeapons = pl.ZSDownedWeapons
 	pl.ZSDownedWeapons = nil -- 真死变僵尸，不再需要补回武器
 
+	pl:RemoveStatus("zsdowned", true, true)
+
 	if pl:Team() == TEAM_HUMAN then
+		if not gm.RoundEnded then
+			local liveClasses = {}
+			for _, wep in pairs(pl:GetWeapons()) do
+				if wep and wep:IsValid() and wep.GetClass then
+					liveClasses[wep:GetClass()] = true
+				end
+			end
+
+			pl:DropAll()
+
+			-- 若引擎在死亡时已清空武器列表，则按倒地前保存的清单兜底掉出 prop_weapon（避免与 DropAll 重复）
+			if savedWeapons and not GAMEMODE.ZombieEscape then
+				local zmax = pl:OBBMaxs().z * 0.75
+				for _, data in ipairs(savedWeapons) do
+					if data.Class and not liveClasses[data.Class] then
+						local ent = ents.Create("prop_weapon")
+						if ent and ent:IsValid() then
+							ent:SetWeaponType(data.Class)
+							ent:Spawn()
+							if data.Clip1 and data.Clip1 >= 0 and ent.SetClip1 then
+								ent:SetClip1(data.Clip1)
+							end
+							if data.Clip2 and data.Clip2 >= 0 and ent.SetClip2 then
+								ent:SetClip2(data.Clip2)
+							end
+							ent.DroppedTime = CurTime()
+							ent:SetPos(pos + Vector(math.Rand(-16, 16), math.Rand(-16, 16), math.Rand(2, zmax)))
+							ent:SetAngles(VectorRand():Angle())
+							local phys = ent:GetPhysicsObject()
+							if phys:IsValid() then
+								phys:AddAngleVelocity(Vector(math.Rand(-720, 720), math.Rand(-720, 720), math.Rand(-720, 720)))
+								phys:ApplyForceCenter(phys:GetMass() * (math.Rand(32, 328) * VectorRand():GetNormalized()))
+							end
+						end
+					end
+				end
+			end
+		end
+
 		timer.Simple(0, function()
 			if pl:IsValid() then
 				ZSDowned.ChangeToZombieDelayed(pl)
@@ -343,9 +386,10 @@ function ZSDowned.StatusThink(pl, status)
 		health = health - drain * FrameTime()
 		status._DownedHealth = health
 		if health <= 0 then
-			-- 虚血归零：真死（变僵尸，走原版"被感染"循环）
+			-- 虚血归零：真死（掉装备 + 变僵尸，走原版"被感染"循环）
+			local dropPos = status:GetPos()
 			status:Remove()
-			ZSDowned.TrueDeath(owner)
+			ZSDowned.TrueDeath(owner, dropPos)
 			return
 		end
 		if not status._NextHealthSync or fCurTime >= status._NextHealthSync
@@ -440,3 +484,14 @@ function ZSDowned.RescueThink(pl)
 		end
 	end
 end
+
+-- 回合重启时彻底清理倒地残留状态，防止上局保存的武器/倒地次数/自救次数跨回合继承
+hook.Add("PreRestartRound", "ZSDowned_RoundReset", function()
+	for _, pl in ipairs(player.GetAll()) do
+		pl.ZSDownedWeapons = nil
+		pl.ZSDownedCount = nil
+		pl.ZSRescuing = nil
+		pl.ZSSelfRevives = nil
+		pl:RemoveStatus("zsdowned", true, true)
+	end
+end)

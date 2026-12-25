@@ -238,7 +238,12 @@ local optionalStrParam = { type = ULib.cmds.StringArg, ULib.cmds.optional }
 
 registerAdminCmd("BotMod", numParam, function(caller, num)
 	local formerZombiesCountAddition = D3bot.ZombiesCountAddition
-	D3bot.ZombiesCountAddition = math.Round(num)
+	local nextVal = math.Round(num)
+	local cvZombiesMod = GetConVar and GetConVar("d3bot_zombies_mod")
+	if cvZombiesMod then
+		cvZombiesMod:SetInt(nextVal)
+	end
+	D3bot.ZombiesCountAddition = nextVal
 	local function format(num) return "[formula + (" .. num .. ")]" end
 	if IsValid(caller) then
 		reply(caller, "Zombies count changed from " .. format(formerZombiesCountAddition) .. " to " .. format(D3bot.ZombiesCountAddition) .. ".")

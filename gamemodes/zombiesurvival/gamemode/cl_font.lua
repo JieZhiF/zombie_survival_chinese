@@ -38,7 +38,7 @@ ZSFont.Family = {
     TYPENOKSIDI = "typenoksidi",
     HIDDEN = "hidden",
     HARMONY = "HarmonyOS Sans SC",
-    SOURCE_SANS = "Source Sans Pro",
+    SOURCE_SANS = "HarmonyOS Sans SC",
 }
 
 local F_GHOULISH = ZSFont.Family.GHOULISH

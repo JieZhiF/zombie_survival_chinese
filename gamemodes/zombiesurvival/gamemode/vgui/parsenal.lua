@@ -730,22 +730,31 @@ function GM:AttachKillicon(kitbl, itempan, mdlframe, ammo, missing_skill)
 		local label = vgui.Create("DLabel", mdlframe)
 		label:SetText(kitbl[2])
 		local screenscale = BetterScreenScale()
-		local basefont = kitbl[1]:match("cs$") and "csd" or "HL2MP"
-		local iconfont = kitbl[1] .. "pa"
-		-- pa 字体(72px)超出卡片图标区高度(52px)，按区域高度动态缩放字号
-		surface.SetFont(iconfont)
+		local isZSFont = (kitbl[1] == "zsdeathnotice" or kitbl[1] == "zsdeathnoticecs")
+		local basefont = isZSFont and (kitbl[1]:match("cs$") and "csd" or "HL2MP") or nil
+		local iconfont = isZSFont and (kitbl[1] .. "pa") or kitbl[1]
+		-- 仅对内置 zsdeathnotice* 字体拼 "pa" 并动态缩放；外部 killicon 字体直接使用原字体名，避免拼出不存在的字体
+		local ok = pcall(surface.SetFont, iconfont)
+		if not ok then
+			isZSFont = true
+			basefont = "HL2MP"
+			iconfont = "zsdeathnoticepa"
+			surface.SetFont(iconfont)
+		end
 		local _, fh = surface.GetTextSize(kitbl[2])
 		local maxh = mdlframe:GetTall() - 4
-		if fh > maxh then
+		if isZSFont and fh and fh > maxh then
 			-- fit 字号按图标框高度计算，不同框高需要不同字号：字体名内嵌字号
 			-- （同名同号、异名异号），缓存命中即跳过 CreateFont——既免每次重建
 			-- 重复创建字体（渲染侧卡顿源），又避免不同尺寸图标共用一个字号导致错位
 			local fitpx = math.max(8, math.ceil(72 * screenscale * maxh / fh))
-			iconfont = kitbl[1] .. "pafit" .. fitpx
-			if not PinvFitFontCache[iconfont] then
-				surface.CreateFont(iconfont, {font = basefont, size = fitpx, weight = 100, antialias = true})
-				PinvFitFontCache[iconfont] = true
+			local fitBase = ok and kitbl[1] or "zsdeathnotice"
+			local fitfont = fitBase .. "pafit" .. fitpx
+			if not PinvFitFontCache[fitfont] then
+				surface.CreateFont(fitfont, {font = basefont, size = fitpx, weight = 100, antialias = true})
+				PinvFitFontCache[fitfont] = true
 			end
+			iconfont = fitfont
 		end
 		label:SetFont(iconfont)
 		label:SetTextColor(kitbl[3] or color_white)

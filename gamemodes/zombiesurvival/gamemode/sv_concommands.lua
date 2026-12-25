@@ -112,6 +112,19 @@ concommand.Add("zs_pointsshopbuy", function(sender, command, arguments)
 	-- 计算最终价格（弹药按请求数目比例换算，其余物品沿用废料向上取整 / 点数折扣向下取整）
 	local purchaseAmount
 	local purchaseName = itemtab.Name
+	if (not purchaseName or purchaseName == "?") and itemtab.SWEP then
+		local localized = translate.ClientGet(sender, itemtab.SWEP)
+		if localized and localized ~= ("@" .. itemtab.SWEP .. "@") then
+			purchaseName = localized
+		else
+			local swepData = GAMEMODE.ZSInventoryItemData[itemtab.SWEP] or (weapons and weapons.GetStored(itemtab.SWEP))
+			if swepData and swepData.PrintName then
+				purchaseName = swepData.PrintName
+			else
+				purchaseName = itemtab.SWEP
+			end
+		end
+	end
 	if itemtab.AmmoAmount then
 		purchaseAmount, cost, purchaseName = GAMEMODE:GetAmmoItemPurchaseInfo(itemtab, requestedAmount, sender.ArsenalDiscount, usescrap)
 	else

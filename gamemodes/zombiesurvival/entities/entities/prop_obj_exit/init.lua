@@ -16,7 +16,11 @@ function ENT:Initialize()
 		phys:Wake()
 	end
 
-	self:SetCreationTime(CurTime())
+	local now = CurTime()
+	self:SetCreationTime(now)
+	-- 逃脱门生成后立即自动开始开启（无需人类按 E 或触碰触发）
+	self:SetOpenStartTime(now)
+	self:EmitSound("plats/hall_elev_door.wav")
 
 	self:SetCollisionGroup(COLLISION_GROUP_DEBRIS_TRIGGER)
 
