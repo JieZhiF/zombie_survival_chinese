@@ -2,8 +2,33 @@ D3bot.Names = D3bot.Names or {"Bot"}
 
 local names = {}
 
--- GMod resolves include() relative to the currently executing file (sv_names.lua),
--- so "names/<BotNameFile>.lua" works in both standalone and embedded modes.
+-- Resolve an explicit Lua include path so D3bot.LoadNameFile() works both during
+-- boot and when invoked later from ConVar callbacks / InitPostEntity / lua_run.
+local function resolveNameFileIncludePath(nameFile)
+	local relPath = "names/" .. nameFile .. ".lua"
+	local searchRoot = D3bot.LuaSearchRoot or "d3bot/"
+	local includePrefix = D3bot.IncludePrefix or "d3bot/"
+	local candidates = {
+		searchRoot .. relPath,
+		includePrefix .. relPath,
+		relPath,
+	}
+
+	if file and file.Exists then
+		for _, candidate in ipairs(candidates) do
+			if file.Exists(candidate, "LUA") then
+				return candidate
+			end
+		end
+		if file.Exists("gamemodes/" .. searchRoot .. relPath, "LUA") then
+			return searchRoot .. relPath
+		end
+		return nil
+	end
+
+	return relPath
+end
+
 function D3bot.LoadNameFile(nameFile)
 	if not nameFile or nameFile == "" then return false end
 	if not string.match(nameFile, "^[%w_%-]+$") then
@@ -11,23 +36,19 @@ function D3bot.LoadNameFile(nameFile)
 		return false
 	end
 
-	local relPath = "names/" .. nameFile .. ".lua"
-	local searchRoot = D3bot.LuaSearchRoot or "d3bot/"
-	local exists = true
-	if file and file.Exists then
-		exists = file.Exists(searchRoot .. relPath, "LUA")
-			or file.Exists("gamemodes/" .. searchRoot .. relPath, "LUA")
-	end
-	if not exists then
-		ErrorNoHalt("[D3bot] Name file not found: " .. searchRoot .. relPath .. "\n")
+	local includePath = resolveNameFileIncludePath(nameFile)
+	if not includePath then
+		ErrorNoHalt("[D3bot] Name file not found: " .. (D3bot.LuaSearchRoot or "d3bot/") .. "names/" .. nameFile .. ".lua\n")
 		return false
 	end
 
 	local prevNames = D3bot.Names
-	D3bot.Names = {"Bot"}
-	include(relPath)
-	if type(D3bot.Names) ~= "table" or #D3bot.Names == 0 then
-		D3bot.Names = prevNames or {"Bot"}
+	local sentinel = {}
+	D3bot.Names = sentinel
+	include(includePath)
+	if D3bot.Names == sentinel or type(D3bot.Names) ~= "table" or #D3bot.Names == 0 then
+		D3bot.Names = (type(prevNames) == "table" and #prevNames > 0) and prevNames or {"Bot"}
+		ErrorNoHalt("[D3bot] Failed to load name file: " .. tostring(includePath) .. "\n")
 		return false
 	end
 
