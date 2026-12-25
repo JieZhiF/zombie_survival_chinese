@@ -161,12 +161,20 @@ function PANEL:SetPlayer(pl, col, misc, misccol, overridename)
 		local name = overridename or pl:Name()
 		local scale = BetterScreenScale()
 
-		-- 玩家头像
-		local avatar = vgui.Create("AvatarImage", self)
-		avatar:SetPos(2 * scale, 2 * scale)
-		avatar:SetSize(32 * scale, 32 * scale)
-		avatar:SetPlayer(pl)
-		avatar:SetTooltip(translate.Get("endboard_ClickHereToViewProfile"))
+		-- 玩家头像（机器人走 botavatar 专属/哈希头像，真人走 Steam 头像）
+		local avatar
+		if pl:IsBot() and GAMEMODE and GAMEMODE.GetBotAvatarByNick then
+			avatar = vgui.Create("DImage", self)
+			avatar:SetPos(2 * scale, 2 * scale)
+			avatar:SetSize(32 * scale, 32 * scale)
+			avatar:SetImage(GAMEMODE:GetBotAvatarByNick(pl:Name()))
+		else
+			avatar = vgui.Create("AvatarImage", self)
+			avatar:SetPos(2 * scale, 2 * scale)
+			avatar:SetSize(32 * scale, 32 * scale)
+			avatar:SetPlayer(pl)
+			avatar:SetTooltip(translate.Get("endboard_ClickHereToViewProfile"))
+		end
 
 		self.m_pAvatar = avatar
 

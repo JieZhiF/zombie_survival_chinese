@@ -155,11 +155,18 @@ function PANEL:SetNotification(...)
 				self:AddImage(v.image, v.color)
 			end
 		elseif vtype == "Player" then
-			local avatar = vgui.Create("AvatarImage", self)
 			local size = self:GetTall() >= 32 * BetterScreenScale() and math.floor(32 * BetterScreenScale()) or math.floor(16 * BetterScreenScale())
-			avatar:SetSize(size, size)
-			if v:IsValid() then
-				avatar:SetPlayer(v, size)
+			local avatar
+			if v:IsValid() and v:IsBot() and GAMEMODE and GAMEMODE.GetBotAvatarByNick then
+				avatar = vgui.Create("DImage", self)
+				avatar:SetSize(size, size)
+				avatar:SetImage(GAMEMODE:GetBotAvatarByNick(v:Name()))
+			else
+				avatar = vgui.Create("AvatarImage", self)
+				avatar:SetSize(size, size)
+				if v:IsValid() then
+					avatar:SetPlayer(v, size)
+				end
 			end
 			avatar:SetAlpha(220)
 			avatar:Dock(LEFT)

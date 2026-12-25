@@ -54,7 +54,7 @@ D3bot.StartBonus = nil							-- Number of additional points players get at the s
 D3bot.DisableBotCrows = true					-- Disable crows from being controlled by the bot.
 
 -- Name file to use for bot names (loaded from names/<BotNameFile>.lua).
-D3bot.BotNameFile = "fng_usernames"
+D3bot.BotNameFile = "zs_chinese"
 
 D3bot.UseConsoleBots = false					-- If true, bots are spawned via console command "bot".
 

@@ -64,95 +64,28 @@ function GM:ScoreboardHide()
 end
 
 -- ============================================================
--- 机器人头像系统（按名字分配）
--- 约定：机器人名字以拼音码结尾（方便用指令定位），同时按该码分配专属头像。
--- 例如 "狼少年今天也在說謊LSN" -> materials/botavatar/LSN.vmt（引用同目录的 LSN.vtf）。
--- 新增一个机器人只需：d3bot 名字表里加上"中文名+拼音码"，再把 同码.vmt/.vtf 放进 botavatar 文件夹。
+-- 机器人头像系统（实现已抽至 cl_botavatar.lua，供计分板/结算面板/通知/透视共用）
+-- 约定：机器人名字以拼音码结尾（如 "狼少年今天也在說謊LSN" -> materials/botavatar/LSN.vmt）
+-- 新增一个机器人只需：在 d3bot/names/zs_chinese.lua 加上"中文名+拼音码"，
+-- 需要专属头像时把 同码.vmt/.vtf 放进 materials/botavatar/ 即可（大小写不敏感）。
 -- ============================================================
-local botAvatarList = nil
--- 头像码 -> 材质路径 的查询缓存；false 表示该码没有任何对应的头像文件
-local botAvatarCache = {}
--- 兜底头像（文件夹为空时使用）
 local DEFAULT_BOT_AVATAR = "botavatar/odoko"
 
--- 前置声明（实现在下方）：给没有专属头像的机器人随机分配一张
-local GetRandomBotAvatar
-
--- 从机器人名字中提取头像码：名字末尾的连续英文字母（即拼音缩写）
--- 例如 "狼少年今天也在說謊LSN" -> "LSN"；重名后缀 "(2)" 会被先去掉
 local function ExtractBotAvatarCode(nick)
+	if GAMEMODE and GAMEMODE.ExtractBotAvatarCode then
+		return GAMEMODE:ExtractBotAvatarCode(nick)
+	end
 	if not nick or nick == "" then return nil end
-
-	-- 去掉尾部空白，避免干扰字母提取
 	nick = string.gsub(nick, "%s+$", "")
-
-	-- 去掉重名时自动追加的 "(2)"、"(3)" 等后缀，避免干扰字母提取
 	nick = string.gsub(nick, "%s*%(%d+%)$", "")
-
+	nick = string.gsub(nick, "%s+$", "")
 	return string.match(nick, "([A-Za-z]+)$")
 end
 
--- 根据机器人名字获取头像材质路径
--- 依次尝试 原样拼音码 -> 全大写拼音码 对应的 botavatar/<码>.vmt；都没有则回退为随机头像
--- 返回值：材质路径字符串（如 "botavatar/LSN"）
 local function GetBotAvatarByNick(nick)
-	local code = ExtractBotAvatarCode(nick)
-
-	if code then
-		local material = botAvatarCache[code]
-		if material == nil then
-			-- 头像文件按惯例用大写拼音码命名，这里两种写法都查一遍并缓存结果
-			local filename = code
-			if not file.Exists("materials/botavatar/" .. filename .. ".vmt", "GAME") then
-				filename = string.upper(code)
-			end
-
-			if file.Exists("materials/botavatar/" .. filename .. ".vmt", "GAME") then
-				material = "botavatar/" .. filename
-			else
-				material = false
-			end
-			botAvatarCache[code] = material
-		end
-
-		if material then
-			return material
-		end
+	if GAMEMODE and GAMEMODE.GetBotAvatarByNick then
+		return GAMEMODE:GetBotAvatarByNick(nick)
 	end
-
-	return GetRandomBotAvatar()
-end
-
--- 获取一个随机的机器人头像材质路径（回退方案：给没有专属头像的机器人用）
--- 返回值：材质路径字符串（如 "botavatar/odoko"）
-GetRandomBotAvatar = function()
-    -- 如果缓存列表为空，则搜索文件系统
-	if not botAvatarList then
-        -- 搜索 .vmt 材质文件（GMod UI 可识别的格式）
-        -- "GAME" 表示在游戏主目录和所有插件中搜索
-		local files, _ = file.Find("materials/botavatar/*.vmt", "GAME", "sorted")
-		
-        -- 如果找到了文件，填充缓存列表
-		if files and #files > 0 then
-			botAvatarList = {} -- 创建新列表
-			for _, vmtFile in ipairs(files) do
-                -- SetImage 使用相对于 materials 文件夹且不带扩展名的路径
-                -- 例如 materials/botavatar/bot1.vmt -> "botavatar/bot1"
-				table.insert(botAvatarList, "botavatar/" .. string.gsub(vmtFile, "%.vmt$", ""))
-			end
-		else
-            -- 未找到文件时打印错误并返回默认头像
-			print("[BotAvatars] Error: No .vmt files found in materials/botavatar/. Using default.")
-			return DEFAULT_BOT_AVATAR -- 默认头像兜底
-		end
-	end
-    
-    -- 从有效列表中随机返回一个头像路径
-	if botAvatarList and #botAvatarList > 0 then
-		return botAvatarList[math.random(1, #botAvatarList)]
-	end
-
-    -- 最终保险：返回默认头像
 	return DEFAULT_BOT_AVATAR
 end
 
@@ -632,10 +565,22 @@ function PANEL:RefreshPlayer()
 	-- 缓存名片材质（内部已处理屏蔽他人与未佩戴的情况）
 	self.m_NameCardMaterial = GAMEMODE:GetPlayerNameCardMaterial(pl)
 
-	-- 更新玩家名称（超过23字符则截断）
-	local name = pl:Name()
-	if #name > 23 then
-		name = string.sub(name, 1, 21)..".."
+	-- 更新玩家名称（按 UTF-8 字符数截断，避免切碎中文字符或截掉末尾拼音码）
+	local rawName = pl:Name()
+	if pl:IsBot() and rawName ~= self._LastBotNick then
+		self._LastBotNick = rawName
+		self.m_BotAvatarMaterial = GetBotAvatarByNick(rawName)
+		self.m_BotAvatar:SetImage(self.m_BotAvatarMaterial)
+	end
+
+	local name = rawName
+	local charLen = utf8 and utf8.len and utf8.len(name)
+	if charLen then
+		if charLen > 23 then
+			name = utf8.sub(name, 1, 21) .. ".."
+		end
+	elseif #name > 23 then
+		name = string.sub(name, 1, 21) .. ".."
 	end
 	if name ~= self._LastName then
 		self._LastName = name
@@ -751,6 +696,7 @@ end
 function PANEL:SetPlayer(pl)
 	self.m_Player = pl or NULL
     self.m_BotAvatarMaterial = nil -- 默认先清空机器人头像材质
+    self._LastBotNick = nil
 
 	if not IsValid(pl) then return end
 
@@ -758,8 +704,10 @@ function PANEL:SetPlayer(pl)
 		self.m_Avatar:SetVisible(false)
 		self.m_SpecialImage:SetVisible(false)
 
-		-- 按机器人名字末尾的拼音码查找专属头像（如 ...LSN -> botavatar/LSN），找不到则随机分配
-		self.m_BotAvatarMaterial = GetBotAvatarByNick(pl:Name()) -- 保存材质路径
+		-- 按机器人名字末尾的拼音码查找专属头像（如 ...LSN -> botavatar/LSN），未命中则哈希稳定分配
+		local botNick = pl:Name()
+		self._LastBotNick = botNick
+		self.m_BotAvatarMaterial = GetBotAvatarByNick(botNick) -- 保存材质路径
 		self.m_BotAvatar:SetImage(self.m_BotAvatarMaterial) -- 设置图片
 		self.m_BotAvatar:SetVisible(true)
 	else

@@ -509,16 +509,42 @@ local avatarMaterials = {}
 local function GetPlayerAvatar(ply)
     if not IsValid(ply) then return end
 
-    if not avatarMaterials[ply] then
+    local size = Hud(HUD_CONFIG.AVATAR_SIZE)
+    local cached = avatarMaterials[ply]
+    if ply:IsBot() then
+        local nick = ply:Name()
+        if cached and cached._ZSBotNick ~= nick then
+            cached:Remove()
+            cached = nil
+            avatarMaterials[ply] = nil
+        end
+        if not cached then
+            local matPath = GAMEMODE and GAMEMODE.GetBotAvatarByNick and GAMEMODE:GetBotAvatarByNick(nick)
+            if matPath then
+                local avatar = vgui.Create("DImage")
+                avatar:SetSize(size, size)
+                avatar:SetImage(matPath)
+                avatar:ParentToHUD()
+                avatar:SetPaintedManually(true)
+                avatar._ZSBotNick = nick
+                avatarMaterials[ply] = avatar
+                cached = avatar
+            end
+        end
+        return cached
+    end
+
+    if not cached then
         local avatar = vgui.Create("AvatarImage")
-        avatar:SetSize(Hud(HUD_CONFIG.AVATAR_SIZE), Hud(HUD_CONFIG.AVATAR_SIZE))
-        avatar:SetPlayer(ply, math.floor(Hud(HUD_CONFIG.AVATAR_SIZE)))
+        avatar:SetSize(size, size)
+        avatar:SetPlayer(ply, math.floor(size))
         avatar:ParentToHUD()
         avatar:SetPaintedManually(true)
         avatarMaterials[ply] = avatar
+        cached = avatar
     end
 
-    return avatarMaterials[ply]
+    return cached
 end
 
 hook.Add("PlayerDisconnected", "ZSInstinctCleanupAvatars", function(ply)
