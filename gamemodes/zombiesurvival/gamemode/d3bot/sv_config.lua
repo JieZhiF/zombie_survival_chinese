@@ -54,7 +54,7 @@ D3bot.StartBonus = nil							-- Number of additional points players get at the s
 D3bot.DisableBotCrows = true					-- Disable crows from being controlled by the bot.
 
 -- Name file to use for bot names (loaded from names/<BotNameFile>.lua).
-D3bot.BotNameFile = "zs_chinese"
+D3bot.BotNameFile = "fng_usernames"
 
 D3bot.UseConsoleBots = false					-- If true, bots are spawned via console command "bot".
 
@@ -103,6 +103,7 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 	local cvBanditDirector = CreateConVar("d3bot_bandit_director", D3bot.UseBanditDirector and "1" or "0", cvarFlags, "启用 Phase 2 在线 Contextual Bandit 宏观战术自适应导演（零真人遥测）")
 	local cvRecastNav = CreateConVar("d3bot_recast_nav", D3bot.UseRecastNav and "1" or "0", cvarFlags, "启用 Phase 3 原生 64 位 gmsv_zsnav Recast/Detour 3D 导航引擎（缺失时自动无感降级）")
 	local cvRecastBarricades = CreateConVar("d3bot_recast_barricades", D3bot.RecastSyncBarricades and "1" or "0", cvarFlags, "将玩家搭建的路障动态同步为 DetourTileCache OBB 障碍物")
+	local cvNameFile = CreateConVar("d3bot_name_file", "", FCVAR_ARCHIVE, "可选：覆盖 D3bot.BotNameFile 的名字表文件名（留空则沿用 sv_config.lua 默认值）")
 
 	local function syncFromConVars()
 		D3bot.ConfigEnabled = cvEnabled:GetBool()
@@ -128,6 +129,13 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 		D3bot.RecastSyncBarricades = cvRecastBarricades:GetBool()
 		if D3bot.Scheduler then
 			D3bot.Scheduler.MaxBudgetMs = math.Clamp(cvSchedulerBudget:GetFloat(), 0.2, 10.0)
+		end
+		if D3bot.LoadNameFile then
+			local overrideName = cvNameFile:GetString()
+			local targetName = (overrideName ~= "") and overrideName or D3bot.BotNameFile
+			if targetName ~= D3bot.LoadedNameFile then
+				D3bot.LoadNameFile(targetName)
+			end
 		end
 	end
 
@@ -206,6 +214,15 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 
 	cvars.AddChangeCallback("d3bot_recast_barricades", function(_, _, newVal)
 		D3bot.RecastSyncBarricades = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_name_file", function(_, _, newVal)
+		if D3bot.LoadNameFile then
+			local targetName = (newVal and newVal ~= "") and newVal or D3bot.BotNameFile
+			if targetName ~= D3bot.LoadedNameFile then
+				D3bot.LoadNameFile(targetName)
+			end
+		end
 	end, "D3bot_ConfigSync")
 
 	-- Apply initial ConVar values once sv_utilities.lua has also loaded.

@@ -136,11 +136,11 @@ local _, charCount = string.gsub(lsnNick, "[^\128-\191]", "")
 assertEq(#lsnNick, 30, "LSN nick byte length")
 assertEq(charCount, 12, "LSN nick UTF-8 char length")
 
--- 8. Verify sv_config.lua selects zs_chinese
+-- 8. Verify sv_config.lua keeps default upstream bot name file (fng_usernames)
 local cfgFile = io.open(ROOT .. "/gamemodes/zombiesurvival/gamemode/d3bot/sv_config.lua", "r")
 assertTrue(cfgFile ~= nil, "sv_config.lua readable")
 local cfgContent = cfgFile:read("*a")
 cfgFile:close()
-assertTrue(string.find(cfgContent, 'D3bot%.BotNameFile%s*=%s*"zs_chinese"') ~= nil, "sv_config.lua must set D3bot.BotNameFile = \"zs_chinese\"")
+assertTrue(string.find(cfgContent, 'D3bot%.BotNameFile%s*=%s*"fng_usernames"') ~= nil, "sv_config.lua must default D3bot.BotNameFile = \"fng_usernames\"")
 
 print("[PASS] 38_bot_avatar_and_names: all assertions passed (" .. #D3bot.Names .. " Chinese bot names verified)")
