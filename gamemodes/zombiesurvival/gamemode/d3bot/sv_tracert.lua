@@ -202,6 +202,11 @@ end
 --------------------------------------------------------------------------------
 -- 3. Pure, Unit-Testable Bot Picking, Telemetry Snapshot & Timeline Differ
 --------------------------------------------------------------------------------
+local function isHumanTeam(teamId)
+	local teamHuman = TEAM_SURVIVOR or TEAM_HUMAN or 4
+	return teamId == teamHuman or (TEAM_REDEEMER and teamId == TEAM_REDEEMER)
+end
+
 local function isZombieBot(ent)
 	if not ent or (IsValid and not IsValid(ent)) then return false end
 	if ent.IsPlayer and not ent:IsPlayer() then return false end
@@ -211,7 +216,62 @@ local function isZombieBot(ent)
 	return ent.Team and ent:Team() == teamUndead
 end
 
----Collect all zombie bots sorted stably by EntIndex.
+local function isHumanBot(ent)
+	if not ent or (IsValid and not IsValid(ent)) then return false end
+	if ent.IsPlayer and not ent:IsPlayer() then return false end
+	local isBot = (ent.IsBot and ent:IsBot()) or (ent.D3bot_Mem ~= nil)
+	if not isBot then return false end
+	return ent.Team and isHumanTeam(ent:Team())
+end
+
+local function isTraceableBot(ent)
+	return isZombieBot(ent) or isHumanBot(ent)
+end
+
+local function getBotDisplayClass(bot)
+	if isHumanBot(bot) then
+		local mem = bot.D3bot_Mem
+		local vol = mem and mem.Volatile
+		local role = vol and vol.SurvRole
+		if role and role ~= "" then
+			return "人类·" .. tostring(role)
+		end
+		return "人类"
+	end
+	local clsTab = bot.GetZombieClassTable and bot:GetZombieClassTable() or nil
+	return (clsTab and clsTab.Name) or "Undead"
+end
+
+local function getBotIntentInfo(bot)
+	local mem = bot and bot.D3bot_Mem
+	if isHumanBot(bot) then
+		local intent = (mem and mem.SurvIntent) or "hold_defense"
+		local score = (mem and tonumber(mem.SurvIntentScore)) or 0
+		local htn = mem and mem.SurvHTNPlan or nil
+		local htnText = htn and (tostring(htn.name or "") .. " -> " .. tostring(htn.step or "")) or "-"
+		local pts = (bot.GetPoints and bot:GetPoints()) or 0
+		return intent, score, htnText, stringFormat("点数:%d", mathFloor(pts))
+	end
+	local intent = (mem and mem.UtilityIntent) or "hunt_human"
+	local intentScore = (mem and tonumber(mem.UtilityScore)) or 0
+	local htnPlan = mem and mem.HTNPlan or nil
+	local htnText = htnPlan and (tostring(htnPlan.name or "") .. " -> " .. tostring(htnPlan.step or "")) or "-"
+	local banditText = "-"
+	local bd = D3bot.BanditDirector
+	if bd and bd.GetCurrentBucket and bd.GetActiveArmName then
+		local flankM, breachM = 1.0, 1.0
+		if bd.GetUtilityMultipliers then
+			flankM, breachM = bd.GetUtilityMultipliers()
+		end
+		banditText = stringFormat("%s/%s (破%.2f 绕%.2f)",
+			tostring(bd.GetCurrentBucket() or "?"),
+			tostring(bd.GetActiveArmName() or "?"),
+			breachM or 1.0, flankM or 1.0)
+	end
+	return intent, intentScore, htnText, banditText
+end
+
+---Collect all zombie bots sorted stably by EntIndex (kept for backward compatibility).
 ---@param sourceList table|nil Optional list for unit testing
 ---@return table
 function TR.GetZombieBots(sourceList)
@@ -234,6 +294,32 @@ function TR.GetZombieBots(sourceList)
 	return list
 end
 
+---Collect all traceable bots (both zombie AND human/survivor bots) sorted stably by team then EntIndex.
+---@param sourceList table|nil Optional list for unit testing
+---@return table
+function TR.GetTraceableBots(sourceList)
+	local raw = sourceList
+	if not raw then
+		raw = (D3bot.GetBots and D3bot.GetBots()) or (player and player.GetBots and player.GetBots()) or {}
+	end
+	local list = {}
+	for i = 1, #raw do
+		local b = raw[i]
+		if isTraceableBot(b) then
+			list[#list + 1] = b
+		end
+	end
+	table.sort(list, function(a, b)
+		local ha = isHumanBot(a) and 0 or 1
+		local hb = isHumanBot(b) and 0 or 1
+		if ha ~= hb then return ha < hb end
+		local ia = (a.EntIndex and a:EntIndex()) or 0
+		local ib = (b.EntIndex and b:EntIndex()) or 0
+		return ia < ib
+	end)
+	return list
+end
+
 ---Resolve a zombie bot from a user query, current selection, eye trace, or distance.
 ---@param bots table
 ---@param query string|nil ("nearest"|"auto"|"next"|"prev"|<entIdx>|<partialNick>)
@@ -247,7 +333,7 @@ function TR.PickBot(bots, query, currentBot, eyeEnt, viewerPos)
 
 	local q = query and stringLower(tostring(query)) or ""
 
-	if q == "" and isZombieBot(eyeEnt) then
+	if q == "" and isTraceableBot(eyeEnt) then
 		return eyeEnt
 	end
 
@@ -389,37 +475,40 @@ function TR.BuildBotSnapshot(bot, now)
 	local vel = (bot.GetVelocity and bot:GetVelocity()) or Vector(0, 0, 0)
 	local speed = mathFloor(mathSqrt(vel.x * vel.x + vel.y * vel.y) + 0.5)
 
-	local clsTab = bot.GetZombieClassTable and bot:GetZombieClassTable() or nil
-	local className = (clsTab and clsTab.Name) or "Undead"
+	local className = getBotDisplayClass(bot)
 	local hp = (bot.Health and bot:Health()) or 0
 	local maxHp = (bot.GetMaxHealth and bot:GetMaxHealth()) or math.max(hp, 1)
 
 	local navEngine, isRecast, isPartial = resolveNavEngineLabel(mem)
 	local waypoints = extractWaypoints(bot, mem, 16)
 
-	local intent = (mem and mem.UtilityIntent) or "hunt_human"
-	local intentScore = (mem and tonumber(mem.UtilityScore)) or 0
-	local htnPlan = mem and mem.HTNPlan or nil
-	local htnText = htnPlan and (tostring(htnPlan.name or "") .. " -> " .. tostring(htnPlan.step or "")) or "-"
-
-	local banditText = "-"
-	local bd = D3bot.BanditDirector
-	if bd and bd.GetCurrentBucket and bd.GetActiveArmName then
-		local flankM, breachM = 1.0, 1.0
-		if bd.GetUtilityMultipliers then
-			flankM, breachM = bd.GetUtilityMultipliers()
-		end
-		banditText = stringFormat("%s/%s (破%.2f 绕%.2f)",
-			tostring(bd.GetCurrentBucket() or "?"),
-			tostring(bd.GetActiveArmName() or "?"),
-			breachM or 1.0, flankM or 1.0)
-	end
+	local intent, intentScore, htnText, banditText = getBotIntentInfo(bot)
 
 	local targetName, targetDist, targetPos = "无目标", 0, nil
 	if mem then
-		if mem.TgtOrNil and (not IsValid or IsValid(mem.TgtOrNil)) then
-			targetName = getEntityShortLabel(mem.TgtOrNil)
-			targetPos = mem.TgtOrNil.GetPos and mem.TgtOrNil:GetPos() or nil
+		local picked = nil
+		local prefix = ""
+		if isHumanBot(bot) then
+			if vol and vol.RescueTarget and (not IsValid or IsValid(vol.RescueTarget)) then
+				picked, prefix = vol.RescueTarget, "救:"
+			elseif vol and vol.HealTarget and (not IsValid or IsValid(vol.HealTarget)) and not vol.SelfHeal then
+				picked, prefix = vol.HealTarget, "奶:"
+			elseif vol and vol.RepairTarget and (not IsValid or IsValid(vol.RepairTarget)) then
+				picked, prefix = vol.RepairTarget, "修:"
+			elseif vol and vol.SupplyTarget and (not IsValid or IsValid(vol.SupplyTarget)) then
+				picked, prefix = vol.SupplyTarget, "补:"
+			elseif mem.AttackTgtOrNil and (not IsValid or IsValid(mem.AttackTgtOrNil)) then
+				picked, prefix = mem.AttackTgtOrNil, "敌:"
+			elseif mem.TgtOrNil and (not IsValid or IsValid(mem.TgtOrNil)) then
+				picked, prefix = mem.TgtOrNil, ""
+			end
+		elseif mem.TgtOrNil and (not IsValid or IsValid(mem.TgtOrNil)) then
+			picked = mem.TgtOrNil
+		end
+
+		if picked then
+			targetName = prefix .. getEntityShortLabel(picked)
+			targetPos = picked.GetPos and picked:GetPos() or nil
 			if targetPos then
 				targetDist = mathFloor(pos:Distance(targetPos) + 0.5)
 			end
@@ -461,6 +550,14 @@ function TR.BuildBotSnapshot(bot, now)
 	end
 	if bot.D3bot_TracertNoSuicide then
 		flags[#flags + 1] = "禁自杀"
+	end
+	if isHumanBot(bot) then
+		if bot.GetBarricadeGhosting and bot:GetBarricadeGhosting() then flags[#flags + 1] = "虚化穿障" end
+		if vol and vol.BreakObstacleTarget and (not IsValid or IsValid(vol.BreakObstacleTarget)) and (vol.BreakObstacleUntil or 0) > now then
+			flags[#flags + 1] = "打窗"
+		end
+		if vol and (vol.DodgeUrgency or 0) > 0 then flags[#flags + 1] = "闪避" end
+		if vol and vol.SelfHeal then flags[#flags + 1] = "自奶" end
 	end
 	local flagsText = (#flags > 0) and table.concat(flags, " · ") or "正常行进"
 
@@ -718,7 +815,7 @@ end
 
 function TR.SendBotList(pl, openMenu)
 	if not net or not net.Start or not pl or (IsValid and not IsValid(pl)) then return end
-	local bots = TR.GetZombieBots()
+	local bots = TR.GetTraceableBots()
 	local myPos = pl.GetPos and pl:GetPos() or Vector(0, 0, 0)
 	local sess = TR._Sessions[pl]
 	local activeId = (sess and sess.bot and (not IsValid or IsValid(sess.bot)) and sess.bot:EntIndex()) or 0
@@ -735,17 +832,17 @@ function TR.SendBotList(pl, openMenu)
 		for i = 1, count do
 			local b = bots[i]
 			local mem = b.D3bot_Mem
-			local clsTab = b.GetZombieClassTable and b:GetZombieClassTable() or nil
 			local navLabel = resolveNavEngineLabel(mem)
 			local dist = (b.GetPos and b:GetPos()) and mathFloor(myPos:Distance(b:GetPos()) + 0.5) or 0
+			local bIntent = getBotIntentInfo(b)
 			net.WriteInt(clampInt16(b:EntIndex()), 16)
 			net.WriteString(b:Nick() or "Bot")
-			net.WriteString((clsTab and clsTab.Name) or "Undead")
+			net.WriteString(getBotDisplayClass(b))
 			net.WriteBool(b:Alive())
 			net.WriteInt(clampInt16(b:Health()), 16)
 			net.WriteInt(clampInt16(b:GetMaxHealth()), 16)
 			net.WriteString(navLabel)
-			net.WriteString((mem and mem.UtilityIntent) or "hunt_human")
+			net.WriteString(bIntent)
 			net.WriteUInt(mathClamp(dist, 0, 65535), 16)
 		end
 	net.Send(pl)
@@ -754,7 +851,7 @@ end
 ---Start or switch a tracert session for `pl` targeting `bot`.
 function TR.Start(pl, bot, viewMode)
 	if not pl or (IsValid and not IsValid(pl)) then return false end
-	if not isZombieBot(bot) then return false end
+	if not isTraceableBot(bot) then return false end
 
 	local prevSess = TR._Sessions[pl]
 	local prevBot = prevSess and prevSess.bot or nil
@@ -993,11 +1090,11 @@ if hook and hook.Add then
 		if D3bot.IsMapNavMeshEditor and D3bot.IsMapNavMeshEditor(pl) then return end
 
 		if key == IN_ATTACK then
-			local bots = TR.GetZombieBots()
+			local bots = TR.GetTraceableBots()
 			local nxt = TR.PickBot(bots, "next", sess.bot)
 			if nxt and nxt ~= sess.bot then TR.Start(pl, nxt) end
 		elseif key == IN_ATTACK2 then
-			local bots = TR.GetZombieBots()
+			local bots = TR.GetTraceableBots()
 			local prv = TR.PickBot(bots, "prev", sess.bot)
 			if prv and prv ~= sess.bot then TR.Start(pl, prv) end
 		elseif key == IN_JUMP then
@@ -1051,11 +1148,11 @@ if hook and hook.Add then
 				TR.Stop(pl)
 			elseif not IsValid(sess.bot) then
 				-- Bot was kicked/disconnected; try switching to nearest surviving zombie or exit
-				local fallback = TR.PickBot(TR.GetZombieBots(), "nearest", nil, nil, pl:GetPos())
+				local fallback = TR.PickBot(TR.GetTraceableBots(), "nearest", nil, nil, pl:GetPos())
 				if fallback then
 					TR.Start(pl, fallback)
 				else
-					replyConsole(pl, "[Tracert] 被追踪的僵尸已离线且当前无其他僵尸机器人，已自动退出追踪。")
+					replyConsole(pl, "[Tracert] 被追踪的机器人已离线且当前无其他机器人，已自动退出追踪。")
 					TR.Stop(pl)
 				end
 			elseif now >= (sess.nextSend or 0) then
@@ -1104,7 +1201,7 @@ if net and net.Receive then
 		local arg = net.ReadString()
 
 		if op == "pick" then
-			local bot = TR.PickBot(TR.GetZombieBots(), arg, TR._Sessions[pl] and TR._Sessions[pl].bot, nil, pl:GetPos())
+			local bot = TR.PickBot(TR.GetTraceableBots(), arg, TR._Sessions[pl] and TR._Sessions[pl].bot, nil, pl:GetPos())
 			if bot then
 				TR.Start(pl, bot)
 			else
@@ -1112,7 +1209,7 @@ if net and net.Receive then
 			end
 		elseif op == "next" or op == "prev" then
 			local cur = TR._Sessions[pl] and TR._Sessions[pl].bot
-			local bot = TR.PickBot(TR.GetZombieBots(), op, cur, nil, pl:GetPos())
+			local bot = TR.PickBot(TR.GetTraceableBots(), op, cur, nil, pl:GetPos())
 			if bot then TR.Start(pl, bot) end
 		elseif op == "view" then
 			TR.SetViewMode(pl, arg)
@@ -1150,14 +1247,13 @@ function TR.HandleCommand(pl, args)
 	end
 
 	if low == "list" or low == "menu" then
-		local bots = TR.GetZombieBots()
-		replyConsole(pl, stringFormat("[Tracert] 当前僵尸机器人数量: %d", #bots))
+		local bots = TR.GetTraceableBots()
+		replyConsole(pl, stringFormat("[Tracert] 当前可追踪机器人数量（人类+僵尸）: %d", #bots))
 		for i = 1, #bots do
 			local b = bots[i]
-			local cls = b.GetZombieClassTable and b:GetZombieClassTable()
 			local navLabel = resolveNavEngineLabel(b.D3bot_Mem)
 			replyConsole(pl, stringFormat("  #%d | %s | %s | HP %d/%d | %s | %s",
-				b:EntIndex(), b:Nick(), cls and cls.Name or "Undead",
+				b:EntIndex(), b:Nick(), getBotDisplayClass(b),
 				b:Health(), b:GetMaxHealth(), b:Alive() and "存活" or "重生中", navLabel))
 		end
 		TR.SendBotList(pl, low == "menu")
@@ -1198,23 +1294,23 @@ function TR.HandleCommand(pl, args)
 		return
 	end
 
-	local bots = TR.GetZombieBots()
+	local bots = TR.GetTraceableBots()
 	if #bots == 0 then
-		replyConsole(pl, "[Tracert] 当前没有僵尸机器人可供追踪。")
+		replyConsole(pl, "[Tracert] 当前没有机器人可供追踪。")
 		return
 	end
 
-	-- No args: if aiming at a zombie bot, trace immediately; otherwise open interactive selector panel!
+	-- No args: if aiming at a bot, trace immediately; otherwise open interactive selector panel!
 	if low == "" then
 		local eyeEnt = pl.GetEyeTrace and pl:GetEyeTrace().Entity or nil
-		if isZombieBot(eyeEnt) then
+		if isTraceableBot(eyeEnt) then
 			TR.Start(pl, eyeEnt)
-			replyConsole(pl, stringFormat("[Tracert] 已锁定准星所指僵尸 #%d %s（假死保护中；空格切 1P/3P，R 打开选单，d3bot_tracert off 退出）。",
+			replyConsole(pl, stringFormat("[Tracert] 已锁定准星所指机器人 #%d %s（假死保护中；空格切 1P/3P，R 打开选单，d3bot_tracert off 退出）。",
 				eyeEnt:EntIndex(), eyeEnt:Nick()))
 			return
 		end
 		TR.SendBotList(pl, true)
-		replyConsole(pl, "[Tracert] 已打开僵尸追踪选择面板（也可输入 d3bot_tracert <编号/名字/nearest/off>）。")
+		replyConsole(pl, "[Tracert] 已打开机器人追踪选择面板（也可输入 d3bot_tracert <编号/名字/nearest/off>）。")
 		return
 	end
 

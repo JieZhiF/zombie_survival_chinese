@@ -1377,14 +1377,16 @@ function SB.EvaluateIntents(ctx, prevIntent, prevIntentAge)
 		healAllyScore = C.CompensatedProduct(scratchFactors, 3) * 0.96
 	end
 
-	-- 6. repair_defense (conservative engineer)
+	-- 6. repair_defense (conservative engineer — finish repairing to 100%, don't quit halfway!)
 	local repairScore = 0
 	if ctx.hasRepairTarget and dangerCount == 0 then
 		local dmgFrac = clamp01(ctx.repairDamageFrac or 0.4)
-		scratchFactors[1] = 0.4 + dmgFrac * 0.6
-		scratchFactors[2] = C.Inverse(ctx.repairDist or 400, 600) * 0.5 + 0.5
-		scratchFactors[3] = (role == SB.ROLES.ENGINEER) and 1.0 or 0.55
-		repairScore = C.CompensatedProduct(scratchFactors, 3) * 0.90
+		local calmBreak = (ctx.waveActive == false) or (nearestEnemyDist > 700)
+		local baseUrgency = (role == SB.ROLES.ENGINEER or calmBreak) and (0.80 + dmgFrac * 0.20) or (0.55 + dmgFrac * 0.45)
+		scratchFactors[1] = baseUrgency
+		scratchFactors[2] = C.Inverse(ctx.repairDist or 400, 700) * 0.45 + 0.55
+		scratchFactors[3] = (role == SB.ROLES.ENGINEER) and 1.0 or (calmBreak and 0.90 or 0.62)
+		repairScore = C.CompensatedProduct(scratchFactors, 3) * (calmBreak and 0.98 or 0.92)
 	end
 
 	-- 7. resupply_shop (real economy ammo top-up or shop visit)
@@ -1605,6 +1607,7 @@ function SB.EvaluateThink(bot, handler, state)
 	ctx.supplyDist = supplyDist
 	ctx.needsAmmo = needsAmmo
 	ctx.canShopUpgrade = canShopUpgrade
+	ctx.waveActive = (not gm or not gm.GetWaveActive) and true or (gm:GetWaveActive() == true)
 
 	local prevIntent = mem.SurvIntent
 	local prevAge = mem.SurvIntentSince and (now - mem.SurvIntentSince) or 0
@@ -1738,7 +1741,9 @@ function SB.EvaluateThink(bot, handler, state)
 			end
 		end
 	else
-		-- hold_defense: safe inner barricade side, avoid gas, spread from allies, mild companion drift to real humans
+		-- hold_defense: push to front-line barricades / real humans / sigils first!
+		-- IMPORTANT: NEVER let ally spread (sox, soy) short-circuit front-line movement —
+		-- otherwise bots spawned together at spawn jitter 36u forever and never advance.
 		if mem.SurvHTNPlan and HTN.IsExpired(mem, now) then
 			HTN.Abort(mem)
 		end
@@ -1749,20 +1754,21 @@ function SB.EvaluateThink(bot, handler, state)
 		local gasList = wc and wc.GetGasSpawners and wc.GetGasSpawners() or {}
 		local gox, goy = SB.ComputeGasAvoidanceOffset(botPos, gasList, SB.GAS_AVOID_RADIUS)
 		local sox, soy = SB.ComputeAllySpreadOffset(bot, humans)
-		local needReposition = (gox * gox + goy * goy) > 400 or (sox * sox + soy * soy) > 900
+		local inGasHazard = (gox * gox + goy * goy) > 400
 
-		if needReposition and (mem.nextReposition or 0) < now then
-			mem.nextReposition = now + 1.5
-			bot:D3bot_SetPosTgtOrNil(Vector(botPos.x + gox + sox, botPos.y + goy + soy, botPos.z), 36)
-			mem.holdPathTime = now + 2.2
+		if inGasHazard and (mem.nextReposition or 0) < now then
+			mem.nextReposition = now + 1.2
+			bot:D3bot_SetPosTgtOrNil(Vector(botPos.x + gox + sox * 0.5, botPos.y + goy + soy * 0.5, botPos.z), 36)
+			mem.holdPathTime = now + 2.0
 		elseif not mem.NextNodeOrNil and ((mem.nextHumanPath or 0) < now or bot:WaterLevel() == 3) then
-			mem.nextHumanPath = now + 5 + math.random() * 6
+			local wave = (gm and gm.GetWave and gm:GetWave()) or 0
+			mem.nextHumanPath = now + ((wave <= 1) and (2.2 + math.random() * 1.5) or (4.5 + math.random() * 4.0))
 			local defended = false
 
-			-- Priority A: Best-scored safe inner side of nearest barricade (high ground / away from gas & spawns)
+			-- Priority A: Best-scored safe inner side of nearest barricade (wide 6000u search for large ZS maps)
 			if wc then
 				local zSpawns = wc.GetZombieSpawns and wc.GetZombieSpawns() or {}
-				local nearestCade = wc.FindNearestBarricade(botPos, 1800)
+				local nearestCade = wc.FindNearestBarricade(botPos, 6000)
 				if IsValid(nearestCade) then
 					local cp = nearestCade:GetPos()
 					local anchor = SB.ComputeSafeBarricadeSpot(cp, nearestEnemyPos, 110)
@@ -1785,25 +1791,15 @@ function SB.EvaluateThink(bot, handler, state)
 						end
 						anchor = bestCand
 					end
-					if anchor and botPos:DistToSqr(anchor) > 170 * 170 then
+					if anchor and botPos:DistToSqr(anchor) > 160 * 160 then
 						bot:D3bot_SetPosTgtOrNil(Vector(anchor.x + sox * 0.6, anchor.y + soy * 0.6, anchor.z), 90)
 						mem.holdPathTime = now + 8
 						defended = true
 					end
 				end
-				-- Priority B: Uncorrupted sigil
-				if not defended then
-					local nearestSigil, sigilDistSqr = wc.FindNearestSigil(botPos, true)
-					if IsValid(nearestSigil) and sigilDistSqr > 280 * 280 then
-						local sp = nearestSigil:GetPos()
-						bot:D3bot_SetPosTgtOrNil(Vector(sp.x + sox * 0.5, sp.y + soy * 0.5, sp.z), 150)
-						mem.holdPathTime = now + 9
-						defended = true
-					end
-				end
 			end
 
-			-- Priority C: Companion drift toward real human players in PvE
+			-- Priority B: Companion follow real human players immediately (especially at round start / before cades exist)
 			if not defended and #realHumans > 0 then
 				local closestH, bestD2 = nil, math.huge
 				for i = 1, #realHumans do
@@ -1814,9 +1810,20 @@ function SB.EvaluateThink(bot, handler, state)
 						closestH = h
 					end
 				end
-				if IsValid(closestH) and bestD2 > 340 * 340 then
+				if IsValid(closestH) and bestD2 > 220 * 220 then
 					local hpPos = closestH:GetPos()
-					bot:D3bot_SetPosTgtOrNil(Vector(hpPos.x + sox * 0.8, hpPos.y + soy * 0.8, hpPos.z), 140)
+					bot:D3bot_SetPosTgtOrNil(Vector(hpPos.x + sox * 0.8, hpPos.y + soy * 0.8, hpPos.z), 120)
+					mem.holdPathTime = now + 6
+					defended = true
+				end
+			end
+
+			-- Priority C: Uncorrupted sigil
+			if not defended and wc then
+				local nearestSigil, sigilDistSqr = wc.FindNearestSigil(botPos, true)
+				if IsValid(nearestSigil) and sigilDistSqr > 280 * 280 then
+					local sp = nearestSigil:GetPos()
+					bot:D3bot_SetPosTgtOrNil(Vector(sp.x + sox * 0.5, sp.y + soy * 0.5, sp.z), 150)
 					mem.holdPathTime = now + 8
 					defended = true
 				end
@@ -1828,10 +1835,17 @@ function SB.EvaluateThink(bot, handler, state)
 				if startNode then
 					local path = handler.FindPathToHuman(startNode)
 					if path then
-						mem.holdPathTime = now + 12
+						mem.holdPathTime = now + 10
 						bot:D3bot_SetPath(path, false)
 					end
 				end
+			end
+
+			-- Priority E: Only apply gentle spread nudge when already settled at the front line
+			if not defended and (sox * sox + soy * soy) > 1600 and (mem.nextReposition or 0) < now then
+				mem.nextReposition = now + 2.5
+				bot:D3bot_SetPosTgtOrNil(Vector(botPos.x + sox, botPos.y + soy, botPos.z), 36)
+				mem.holdPathTime = now + 2.0
 			end
 		end
 	end

@@ -141,7 +141,7 @@ function TU.PopulateMenuList()
 		emptyLbl:SetFont("DEbot_TraceBody")
 		emptyLbl:SetTextColor(COL.dim)
 		emptyLbl:SetContentAlignment(5)
-		emptyLbl:SetText("当前没有僵尸机器人可供追踪")
+		emptyLbl:SetText("当前没有机器人可供追踪")
 		return
 	end
 
@@ -157,7 +157,7 @@ function TU.PopulateMenuList()
 		row.Paint = function(self, w, h)
 			local bg = isSelected and COL.cardActive or (self:IsHovered() and COL.cardHover or COL.card)
 			draw.RoundedBox(4, 0, 0, w, h, bg)
-			local barCol = isSelected and COL.cyan or (entry.alive and COL.green or COL.red)
+			local barCol = isSelected and COL.cyan or (not entry.alive and COL.red or (string.sub(entry.className or "", 1, 6) == "人类" and Color(90, 185, 255) or COL.green))
 			draw.RoundedBoxEx(4, 0, 0, UI(3), h, barCol, true, false, true, false)
 
 			local leftTxt = string.format("#%d  %s  (%s)", entry.entIdx, entry.nick, entry.className)
@@ -205,7 +205,7 @@ function TU.OpenMenu()
 		draw.RoundedBoxEx(6, 0, 0, w, UI(36), COL.header, true, true, false, false)
 		surface.SetDrawColor(COL.border)
 		surface.DrawOutlinedRect(0, 0, w, h, 1)
-		draw.SimpleText("DEbot 僵尸全过程追踪器 (TRACERT) — 选择目标与控制", "DEbot_TraceTitle", UI(14), UI(18), COL.cyan, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+		draw.SimpleText("DEbot 机器人全过程追踪器 (TRACERT) — 人类与僵尸", "DEbot_TraceTitle", UI(14), UI(18), COL.cyan, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 	end
 
 	frame.OnKeyCodePressed = function(self, code)
@@ -250,7 +250,7 @@ function TU.OpenMenu()
 	end
 
 	local topBtns = {
-		makeActionBtn(topTools, "追踪最近僵尸", Color(36, 92, 74), function()
+		makeActionBtn(topTools, "追踪最近机器人", Color(36, 92, 74), function()
 			TU.SendCmd("pick", "nearest")
 			TU.CloseMenu()
 		end),
@@ -281,7 +281,7 @@ function TU.OpenMenu()
 	botBar:DockMargin(UI(8), UI(4), UI(8), UI(8))
 	botBar.Paint = function() end
 
-	local btnKillBot = makeActionBtn(botBar, "处死当前僵尸 (看重生)", Color(132, 68, 38), function()
+	local btnKillBot = makeActionBtn(botBar, "处死当前目标 (看重生)", Color(132, 68, 38), function()
 		TU.SendCmd("killbot", "")
 	end)
 	local btnToggleBotSuicide = makeActionBtn(botBar, "允许僵尸自杀: 开", COL.card, function()
@@ -615,7 +615,7 @@ if hook and hook.Add then
 		-- Tracert timeline log
 		local cy = ly + UI(6)
 		if evShow == 0 then
-			draw.SimpleText("等待僵尸事件流...", "DEbot_TraceMono", x + UI(10), cy + UI(8), COL.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+			draw.SimpleText("等待机器人事件流...", "DEbot_TraceMono", x + UI(10), cy + UI(8), COL.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 		else
 			for i = evStart, #events do
 				local ev = events[i]

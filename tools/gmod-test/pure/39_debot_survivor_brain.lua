@@ -192,6 +192,12 @@ do
 	local i6 = SB.EvaluateIntents({ dangerousEnemies = 0, hpFrac = 0.9, hasRepairTarget = true, repairDamageFrac = 0.5, repairDist = 200, role = "engineer" })
 	check(i6 == "repair_defense", "INTENT-6 工兵安全时优先维修受损防线")
 
+	local i6b = SB.EvaluateIntents({ dangerousEnemies = 0, hpFrac = 0.9, hasRepairTarget = true, repairDamageFrac = 0.08, repairDist = 120, role = "engineer", waveActive = false, hasSupplyTarget = true, canShopUpgrade = true, supplyDist = 200 })
+	check(i6b == "repair_defense", "INTENT-6B 回合休息期间即使只差 8% 血量也继续修满，不被逛商店打断")
+
+	local i6c = SB.EvaluateIntents({ dangerousEnemies = 0, hpFrac = 0.9, hasRepairTarget = true, repairDamageFrac = 0.15, repairDist = 150, role = "assault", waveActive = false })
+	check(i6c == "repair_defense", "INTENT-6C 回合休息期间带锤输出兵也会把受损防线修满")
+
 	local i7 = SB.EvaluateIntents({ dangerousEnemies = 0, hpFrac = 0.9, hasSupplyTarget = true, needsAmmo = true, supplyDist = 300 })
 	check(i7 == "resupply_shop", "INTENT-7 缺弹且有补给箱时优先补给")
 

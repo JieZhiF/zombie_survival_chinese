@@ -225,7 +225,11 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		local repEnt = vol.RepairTarget
 		local repTool = vol.RepairTool
 		local hitPt = repEnt.NearestPoint and repEnt:NearestPoint(bot:EyePos()) or repEnt:WorldSpaceCenter()
-		local reach = (repTool.MeleeReach and repTool.MeleeReach > 0) and (repTool.MeleeReach + 12) or 76
+		-- weapon_zs_hammer uses MeleeRange=75, weapon_zs_wrench uses MeleeRange=50 (NOT MeleeReach!).
+		-- Subtract a 10u safety margin so bots always swing solidly inside actual hit range.
+		local rawRange = (repTool.MeleeRange and repTool.MeleeRange > 0) and repTool.MeleeRange
+			or ((repTool.MeleeReach and repTool.MeleeReach > 0) and repTool.MeleeReach or 55)
+		local reach = math.max(36, rawRange - 10)
 		if bot:EyePos():DistToSqr(hitPt) <= reach * reach then
 			if bot:GetActiveWeapon() ~= repTool then
 				bot:SelectWeapon(repTool:GetClass())
@@ -243,7 +247,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 					D3bot.Basics.WalkAimShoot(bot, nextPos, mem.AttackTgtOrNil, mem.MaxShootingDistance)
 			else
 				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
-					D3bot.Basics.Walk(bot, nextPos, nil, false, 40)
+					D3bot.Basics.Walk(bot, nextPos, nil, false, math.max(24, reach - 12))
 			end
 		end
 	end
@@ -362,29 +366,20 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		end
 	end
 
-	-- Phase 2: Non-suicidal human stuck recovery (sidestep + jump + recompute path)
-	if tacticsOn and not isStationaryAction and (minorStuck or majorStuck) then
-		local now = CurTime()
-		if (vol.NextHumanStuckStep or 0) <= now then
-			vol.NextHumanStuckStep = now + 0.65
-			vol.HumanStuckSign = -(vol.HumanStuckSign or 1)
-			mem.ForceRecomputePath = true
+	-- Barricade phasing (humans hold IN_ZOOM continuously to ghost through nailed props).
+	-- NOTE: ZS triggers SetBarricadeGhosting(true) on KeyPress(IN_ZOOM) rising edge AND requires
+	-- IsOnGround() (init.lua:4155). Random 50% flickering broke ghosting mid-window and wedged
+	-- bots inside nailed window frames.
+	local nowCmd = CurTime()
+	local isNearBarricade = (facesHindrance or minorStuck or majorStuck) and HANDLER.FacesBarricade(bot)
+	if isNearBarricade then
+		mem.PhaseTime = nowCmd
+		if not (bot.GetBarricadeGhosting and bot:GetBarricadeGhosting()) then
+			mem.PhaseNeedEdge = true
 		end
-		sideSpeed = (sideSpeed or 0) + (vol.HumanStuckSign or 1) * 180
-		if majorStuck then
-			actions.Jump = true
-		end
 	end
-
-	if bot:WaterLevel() == 3 and not mem.NextNodeOrNil then
-		actions.Jump = true
-	end
-
-	-- Barricade phasing (humans hold IN_ZOOM to ghost through nailed props)
-	if facesHindrance and HANDLER.FacesBarricade(bot) then
-		mem.PhaseTime = CurTime()
-	end
-	if mem.PhaseTime and mem.PhaseTime > CurTime() - 1.2 and math.random(2) == 1 then
+	local isPhasing = (mem.PhaseTime and mem.PhaseTime > nowCmd - 1.6) == true
+	if isPhasing then
 		if not mem.TgtOrNil and not mem.PosTgtOrNil and not mem.NodeTgtOrNil then
 			local wc = D3bot.WorldCache
 			local humans = wc and wc.GetHumans() or {}
@@ -396,7 +391,72 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 				end
 			end
 		end
-		actions.Phase = true
+		-- Clean rising edge when ghosting has not engaged yet; otherwise hold IN_ZOOM solidly
+		if mem.PhaseNeedEdge and not (bot.GetBarricadeGhosting and bot:GetBarricadeGhosting()) and bot:IsOnGround() then
+			if (mem.LastPhaseEdge or 0) <= nowCmd - 0.15 then
+				actions.Phase = false
+				mem.LastPhaseEdge = nowCmd
+				mem.PhaseNeedEdge = false
+			else
+				actions.Phase = true
+			end
+		else
+			actions.Phase = true
+			if bot.GetBarricadeGhosting and bot:GetBarricadeGhosting() then
+				mem.PhaseNeedEdge = false
+			end
+		end
+		-- Crouch slightly when severely wedged inside a window lintel while ghosting through
+		if majorStuck then
+			actions.Duck = true
+		end
+	end
+
+	-- Phase 2: Non-suicidal human stuck recovery (sidestep + jump only when NOT phasing + recompute path)
+	if tacticsOn and not isStationaryAction and (minorStuck or majorStuck) then
+		if (vol.NextHumanStuckStep or 0) <= nowCmd then
+			vol.NextHumanStuckStep = nowCmd + 0.65
+			vol.HumanStuckSign = -(vol.HumanStuckSign or 1)
+			mem.ForceRecomputePath = true
+		end
+		sideSpeed = (sideSpeed or 0) + (vol.HumanStuckSign or 1) * 180
+		if majorStuck and not isPhasing then
+			actions.Jump = true
+		end
+	end
+
+	-- Break unnailed map windows/glass/slats (func_breakable / func_breakable_surf / physbox)
+	-- blocking the bot's path. NEVER targets nailed friendly barricades or deployables.
+	if (not IsValid(vol.BreakObstacleTarget) or (vol.BreakObstacleUntil or 0) <= nowCmd)
+		and (facesHindrance or minorStuck or majorStuck) and HANDLER.FindBreakableObstacle then
+		local brkEnt, brkPos = HANDLER.FindBreakableObstacle(bot)
+		if IsValid(brkEnt) and brkPos then
+			vol.BreakObstacleTarget = brkEnt
+			vol.BreakObstaclePos = brkPos
+			vol.BreakObstacleUntil = nowCmd + 0.9
+		end
+	end
+	local breakingObstacle = (not isStationaryAction)
+		and (not IsValid(mem.AttackTgtOrNil) or majorStuck)
+		and IsValid(vol.BreakObstacleTarget) and (vol.BreakObstacleUntil or 0) > nowCmd
+	if breakingObstacle then
+		local hitPos = vol.BreakObstaclePos or (vol.BreakObstacleTarget.WorldSpaceCenter and vol.BreakObstacleTarget:WorldSpaceCenter())
+		if hitPos then
+			local lookAng = (hitPos - bot:GetShootPos()):Angle()
+			bot:D3bot_AngsRotateTo(lookAng, 0.7)
+			aimAngle = mem.Angs
+			actions.Attack = true
+			-- Ensure a dry ranged weapon reloads instead of stalling
+			local activeWep = bot:GetActiveWeapon()
+			if IsValid(activeWep) and activeWep:GetMaxClip1() > 0 and activeWep:Clip1() <= 0 then
+				actions.Attack = false
+				actions.Reload = true
+			end
+		end
+	end
+
+	if bot:WaterLevel() == 3 and not mem.NextNodeOrNil then
+		actions.Jump = true
 	end
 
 	local buttons = D3bot.Basics.ActionsToButtons(actions)
@@ -731,6 +791,9 @@ function HANDLER.OnDeathFunction(bot)
 		mem.Volatile.GrenadeTarget = nil
 		mem.Volatile.GrenadeWeapon = nil
 		mem.Volatile.EscapeSigil = nil
+		mem.Volatile.BreakObstacleTarget = nil
+		mem.Volatile.BreakObstaclePos = nil
+		mem.Volatile.BreakObstacleUntil = nil
 		mem.Volatile.DodgeX, mem.Volatile.DodgeY, mem.Volatile.DodgeUrgency = 0, 0, 0
 	end
 end
@@ -880,14 +943,83 @@ function HANDLER.CanShootTarget(bot, target)
 	return not tr.Hit
 end
 
+local function isBarricadeProp(entity)
+	if not IsValid(entity) then return false end
+	return (D3bot.WorldCache and D3bot.WorldCache.IsBarricadeEntity(entity))
+		or (entity.IsNailed and entity:IsNailed())
+end
+
+local function isNeutralBreakableObstacle(ent)
+	if not IsValid(ent) then return false end
+	if ent:IsPlayer() then return false end
+	if isBarricadeProp(ent) then return false end
+	if D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent) then return false end
+	if D3bot.WorldCache and D3bot.WorldCache.IsDeployable and D3bot.WorldCache.IsDeployable(ent) then return false end
+	local cls = ent:GetClass()
+	if cls == "prop_obj_sigil" or cls == "prop_creepernest" then return false end
+	-- Only smash map-side breakable windows/glass/slats/physboxes (never nailed friendly barricades!)
+	if cls == "func_breakable" or cls == "func_breakable_surf"
+		or cls == "func_physbox" or cls == "func_physbox_multiplayer" then
+		if D3bot.Basics and D3bot.Basics.IsBreakableObstacle then
+			return D3bot.Basics.IsBreakableObstacle(ent)
+		end
+		return true
+	end
+	return false
+end
+
+---Find an unnailed breakable map window/glass/slat blocking the bot's path.
+function HANDLER.FindBreakableObstacle(bot)
+	if not IsValid(bot) then return nil, nil end
+	local tr = bot:GetEyeTrace()
+	if isNeutralBreakableObstacle(tr.Entity) and bot:EyePos():DistToSqr(tr.HitPos) <= 105 * 105 then
+		return tr.Entity, tr.HitPos
+	end
+	if util and util.TraceHull then
+		local origin = bot:GetPos() + Vector(0, 0, 32)
+		local fwd = bot:GetForward()
+		local htr = util.TraceHull({
+			start = origin,
+			endpos = origin + fwd * 64,
+			mins = Vector(-16, -16, -16),
+			maxs = Vector(16, 16, 16),
+			filter = bot,
+			mask = MASK_SOLID,
+		})
+		if isNeutralBreakableObstacle(htr.Entity) then
+			return htr.Entity, htr.HitPos
+		end
+	end
+	return nil, nil
+end
+
 function HANDLER.FacesBarricade(bot)
 	local tr = bot:GetEyeTrace()
-	local entity = tr.Entity
-	if not IsValid(entity) then return false end
-	local isCade = (D3bot.WorldCache and D3bot.WorldCache.IsBarricadeEntity(entity))
-		or (entity.IsNailed and entity:IsNailed())
-	if not isCade then return false end
-	return bot:EyePos():DistToSqr(tr.HitPos) < 100 * 100
+	if isBarricadeProp(tr.Entity) and bot:EyePos():DistToSqr(tr.HitPos) < 100 * 100 then
+		return true
+	end
+	-- Also check waist-level body/hull contact so bots wedged sideways/crouched inside a
+	-- nailed window frame still trigger barricade ghosting even while aiming elsewhere.
+	if util and util.TraceHull then
+		local origin = bot:GetPos() + Vector(0, 0, 28)
+		local fwd = bot:GetForward()
+		local htr = util.TraceHull({
+			start = origin,
+			endpos = origin + fwd * 44,
+			mins = Vector(-16, -16, -16),
+			maxs = Vector(16, 16, 16),
+			filter = bot,
+			mask = MASK_PLAYERSOLID,
+		})
+		if isBarricadeProp(htr.Entity) then
+			return true
+		end
+	end
+	local wc = D3bot.WorldCache
+	if wc and wc.IsNearBarricade and wc.IsNearBarricade(bot:GetPos(), 58) then
+		return true
+	end
+	return false
 end
 
 function HANDLER.IsEnemy(bot, ply)
