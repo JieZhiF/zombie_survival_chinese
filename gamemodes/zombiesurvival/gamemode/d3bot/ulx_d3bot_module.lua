@@ -1,3 +1,20 @@
+--[[
+    DEbot ULX 聊天与控制台指令模块
+
+    游戏内位置：聊天输入 `!human`、`!botmod`、`!botmodperm`、`!bot <子命令>` 或服务端控制台 `ulx d3bot ...`
+    文件位置：
+        本文件    d3bot/ulx_d3bot_module.lua            全部 ULX 指令注册与权限校验
+        关联      lua/ulx/modules/sh/ulx_zs_builtin_bot.lua  外部让位检查并转发装载本文件
+                  d3bot/languages/d3bot_chinesesim.lua  中英文指令回复翻译键
+                  其余见 docs/ai/index.md
+    常改：
+        指令注册辅助    registerCmd      指令注册区，L227
+        数量修正处理    applyBotMod      人口控制指令区，L263
+    区域：
+        1 防重入与回执辅助  2 玩家自赎(!human)  3 人口与波次管理
+        4 导航网格编辑指令  5 追踪面板与道具管理
+]]
+
 -- Double-load guard (standalone addon + embedded ZS module may both try to load this file).
 if D3bot and D3bot._ULXLoaded then return end
 if D3bot then D3bot._ULXLoaded = true else
@@ -236,22 +253,55 @@ local strParam = { type = ULib.cmds.StringArg }
 local strRestParam = { type = ULib.cmds.StringArg, ULib.cmds.takeRestOfLine }
 local optionalStrParam = { type = ULib.cmds.StringArg, ULib.cmds.optional }
 
-registerAdminCmd("BotMod", numParam, function(caller, num)
-	local formerZombiesCountAddition = D3bot.ZombiesCountAddition
+local function formatBotModFormula(n)
+	return "[formula + (" .. tostring(n) .. ")]"
+end
+
+---@param caller Player|nil
+---@param num number
+---@param permanent boolean
+local function applyBotMod(caller, num, permanent)
+	local former = D3bot.ZombiesCountAddition or 0
 	local nextVal = math.Round(num)
-	local cvZombiesMod = GetConVar and GetConVar("d3bot_zombies_mod")
-	if cvZombiesMod then
-		cvZombiesMod:SetInt(nextVal)
+	if permanent then
+		local cvZombiesMod = GetConVar and GetConVar("d3bot_zombies_mod")
+		if cvZombiesMod then
+			cvZombiesMod:SetInt(nextVal)
+		end
 	end
+	-- When permanent == false, only applies to the current map (resets on map change).
 	D3bot.ZombiesCountAddition = nextVal
-	local function format(num) return "[formula + (" .. num .. ")]" end
-	if IsValid(caller) then
-		reply(caller, "Zombies count changed from " .. format(formerZombiesCountAddition) .. " to " .. format(D3bot.ZombiesCountAddition) .. ".")
-	else
-		-- If 'botmod' is set via console (or the caller is invalid?), it won't throw an error
-		print("Zombies count changed from " .. format(formerZombiesCountAddition) .. " to " .. format(D3bot.ZombiesCountAddition) .. ".")
+
+	local key = permanent and "D3bot_botmod_perm" or "D3bot_botmod_temp"
+	local fallback = permanent
+		and "Permanent zombie count modifier (d3bot_zombies_mod) changed from %s to %s."
+		or "Map zombie count modifier changed from %s to %s (current map only; use !botmodperm for permanent)."
+	local a, b = formatBotModFormula(former), formatBotModFormula(nextVal)
+	local msg
+	if translate and translate.ClientFormat and IsValid(caller) then
+		msg = translate.ClientFormat(caller, key, a, b)
+	elseif translate and translate.Format then
+		msg = translate.Format(key, a, b)
 	end
+	if not msg or msg == "" or msg == key then
+		msg = string.format(fallback, a, b)
+	end
+	reply(caller, msg)
+end
+
+registerAdminCmd("BotMod", numParam, function(caller, num)
+	applyBotMod(caller, num, false)
 end)
+
+do
+	local function botModPermHandler(caller, num)
+		applyBotMod(caller, num, true)
+	end
+	ulx.d3botBotModPerm = botModPermHandler
+	local permCmd = ulx.command("D3bot", "d3bot botmodperm", botModPermHandler, "!botmodperm")
+	permCmd:addParam(numParam)
+	permCmd:defaultAccess(ULib.ACCESS_SUPERADMIN)
+end
 
 registerSuperadminCmd("ViewMesh", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.SetMapNavMeshUiSubscription(pl, "view") end end)
 registerSuperadminCmd("EditMesh", plsParam, function(caller, pls) for k, pl in pairs(pls) do D3bot.SetMapNavMeshUiSubscription(pl, "edit") end end)
@@ -826,8 +876,10 @@ local d3botUlxZhCN = {
 	["cmd_title.ulx waveduration100h"] = "延长当前波次 100 小时",
 	["cmd_help.ulx waveduration100h"] = "将当前波次的结束时间延长至 100 小时后。",
 
-	["cmd_title.botmod"] = "调整僵尸机器人数量",
-	["cmd_help.botmod"] = "修改僵尸机器人数量公式的附加修正值。",
+	["cmd_title.botmod"] = "调整僵尸机器人数量（仅本图）",
+	["cmd_help.botmod"] = "临时修改当前地图僵尸机器人数量公式的附加修正值（换图自动还原）。",
+	["cmd_title.d3bot botmodperm"] = "永久调整僵尸机器人数量",
+	["cmd_help.d3bot botmodperm"] = "永久修改 d3bot_zombies_mod 僵尸机器人数量附加修正值（跨图生效）。",
 	["cmd_title.spawnprop"] = "生成物理道具",
 	["cmd_help.spawnprop"] = "在准星指向位置生成指定的物理道具（支持模型路径或简称）。",
 	["cmd_title.getmodel"] = "获取目标实体模型",

@@ -35,11 +35,11 @@ D3bot.BotJumpAntichance = 25
 D3bot.BotDuckAntichance = 25
 D3bot.FaceTargetOffshootFactor = 0.2			-- Factor that reduces the offshoot when the target is within attack range.
 
-D3bot.ZombiesPerPlayer = 0.3					-- Number of bot zombies per player.
-D3bot.ZombiesPerPlayerMax = 2.0					-- Limits amount of zombies to this zombie/player ratio. (Not including ZombiesCountAddition)
-D3bot.ZombiesPerPlayerWave = 0.20				-- Number of additional bot zombies every wave for every player on the server.
+D3bot.ZombiesPerPlayer = 0.45					-- Number of bot zombies per player (1.5x).
+D3bot.ZombiesPerPlayerMax = 3.0					-- Limits amount of zombies to this zombie/player ratio. (Not including ZombiesCountAddition)
+D3bot.ZombiesPerPlayerWave = 0.30				-- Number of additional bot zombies every wave for every player on the server.
 D3bot.ZombiesPerMinute = 0						-- Number of additional bot zombies every minute.
-D3bot.ZombiesPerWave = 0.4						-- Number of additional bot zombies every wave.
+D3bot.ZombiesPerWave = 0.6						-- Number of additional bot zombies every wave.
 D3bot.ZombiesCountAddition = 0					-- Number of additional bot zombies.
 D3bot.SurvivorsPerPlayer = 1					-- Survivor bots per total player (non bot) amount. They will only spawn pre round.
 D3bot.SurvivorCountAddition = 1					-- BotMod for survivor bots.

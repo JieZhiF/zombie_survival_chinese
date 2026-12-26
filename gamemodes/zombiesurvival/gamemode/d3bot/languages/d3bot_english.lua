@@ -11,3 +11,7 @@ LANGUAGE.D3bot_noredeemzombieescape	= "This command is disabled on zombie escape
 LANGUAGE.D3bot_selfredeemdisabled	= "The self-redeem command is disabled!"
 LANGUAGE.D3bot_selfredeemrecenty	= "You already self-redeemed recently. Try again in %u seconds!"
 LANGUAGE.D3bot_selfredeemcooldown	= "You self-redeemed. Your current cooldown until next self-redeem is %u seconds!"
+
+LANGUAGE.D3bot_botmod_temp			= "Map zombie count modifier changed from %s to %s (current map only; use !botmodperm <n> or d3bot_zombies_mod <n> for permanent)."
+LANGUAGE.D3bot_botmod_perm			= "Permanent zombie count modifier (d3bot_zombies_mod) changed from %s to %s (persists across maps; use !botmodperm 0 to reset)."
+LANGUAGE.D3bot_tracert_economy		= "Economy"

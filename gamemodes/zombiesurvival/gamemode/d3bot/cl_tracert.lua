@@ -348,6 +348,7 @@ if net and net.Receive then
 		st.entIdx = net.ReadInt(16)
 		st.nick = net.ReadString()
 		st.className = net.ReadString()
+		st.isHuman = net.ReadBool()
 		st.alive = net.ReadBool()
 		st.hp = net.ReadInt(16)
 		st.maxHp = math.max(1, net.ReadInt(16))
@@ -594,8 +595,11 @@ if hook and hook.Add then
 
 		-- Meta strip (2 compact lines: AI Brain + Nav/Target/Barricade)
 		local my = y + headerH + UI(4)
-		local brainLine = string.format("决策: 意图=%s(%.2f)  |  HTN=%s  |  Bandit=%s",
-			st.intent or "-", st.intentScore or 0, st.htnText or "-", st.banditText or "-")
+		local econLabel = (translate and translate.Get and translate.Get("D3bot_tracert_economy")) or "经济"
+		if econLabel == "" or econLabel == "D3bot_tracert_economy" then econLabel = "经济" end
+		local extraLabel = st.isHuman and econLabel or "Bandit"
+		local brainLine = string.format("决策: 意图=%s(%.2f)  |  HTN=%s  |  %s=%s",
+			st.intent or "-", st.intentScore or 0, st.htnText or "-", extraLabel, st.banditText or "-")
 		draw.SimpleText(brainLine, "DEbot_TraceBody", x + UI(10), my + UI(9), COL.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
 		local losTxt = st.canWalkDirect and "可直行" or (st.canSee and "直视" or "遮挡")
@@ -649,7 +653,7 @@ if hook and hook.Add then
 		local fy = y + panelH - footerH
 		surface.SetDrawColor(COL.dimBorder)
 		surface.DrawLine(x + UI(8), fy, x + panelW - UI(8), fy)
-		local hint = "左/右键: 切换上下僵尸  ·  空格: 1P/3P视角  ·  R: 选择僵尸与自杀控制  ·  d3bot_tracert off: 退出追踪"
+		local hint = "左/右键: 切换上下机器人  ·  空格: 1P/3P视角  ·  R: 选择机器人与自杀控制  ·  d3bot_tracert off: 退出追踪"
 		draw.SimpleText(hint, "DEbot_TraceHint", x + panelW * 0.5, fy + footerH * 0.5, COL.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 	end)
 end

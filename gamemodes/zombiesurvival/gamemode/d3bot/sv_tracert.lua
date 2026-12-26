@@ -558,6 +558,14 @@ function TR.BuildBotSnapshot(bot, now)
 		end
 		if vol and (vol.DodgeUrgency or 0) > 0 then flags[#flags + 1] = "闪避" end
 		if vol and vol.SelfHeal then flags[#flags + 1] = "自奶" end
+		if vol and vol.SupplyType == "remantler" then flags[#flags + 1] = "升级武器" end
+		if vol and vol.CoverTarget and (not IsValid or IsValid(vol.CoverTarget)) then flags[#flags + 1] = "掩护" end
+		if mem and mem.AttackTgtOrNil and (not IsValid or IsValid(mem.AttackTgtOrNil))
+			and mem.AttackTgtOrNil.GetClass and mem.AttackTgtOrNil:GetClass() == "prop_creepernest" then
+			flags[#flags + 1] = "清巢"
+		end
+		if vol and vol.HumanWantOpenDoor and (not IsValid or IsValid(vol.HumanWantOpenDoor)) then flags[#flags + 1] = "开门" end
+		if vol and vol.HumanBreakDoor and (not IsValid or IsValid(vol.HumanBreakDoor)) then flags[#flags + 1] = "卸门" end
 	end
 	local flagsText = (#flags > 0) and table.concat(flags, " · ") or "正常行进"
 
@@ -565,6 +573,7 @@ function TR.BuildBotSnapshot(bot, now)
 		entIdx = (bot.EntIndex and bot:EntIndex()) or 0,
 		nick = (bot.Nick and bot:Nick()) or "ZombieBot",
 		className = className,
+		isHuman = isHumanBot(bot),
 		alive = alive,
 		hp = mathFloor(hp + 0.5),
 		maxHp = mathFloor(maxHp + 0.5),
@@ -764,6 +773,7 @@ function TR.SendState(pl, session, snap)
 		net.WriteInt(clampInt16(snap.entIdx), 16)
 		net.WriteString(snap.nick or "")
 		net.WriteString(snap.className or "")
+		net.WriteBool(snap.isHuman == true)
 		net.WriteBool(snap.alive == true)
 		net.WriteInt(clampInt16(snap.hp), 16)
 		net.WriteInt(clampInt16(snap.maxHp), 16)
