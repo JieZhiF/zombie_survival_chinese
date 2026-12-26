@@ -296,7 +296,8 @@ end
 
 local function isBarricadeOrBreakableTarget(ent, wc)
 	if not IsValid(ent) then return false end
-	if ent:GetClass() == "prop_creepernest" then
+	local cls = ent:GetClass()
+	if cls == "prop_creepernest" then
 		return true
 	end
 	if wc and wc.IsBarricadeEntity(ent) then
@@ -306,6 +307,24 @@ local function isBarricadeOrBreakableTarget(ent, wc)
 		return true
 	end
 	if D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent) then
+		return true
+	end
+	if cls == "func_breakable"
+		or cls == "func_breakable_surf"
+		or cls == "func_physbox"
+		or cls == "func_physbox_multiplayer" then
+		if ent.GetInternalVariable then
+			local td = ent:GetInternalVariable("m_takedamage")
+			if td ~= nil and tonumber(td) == 0 then return false end
+		end
+		if ent.GetKeyValues then
+			local kv = ent:GetKeyValues()
+			if kv and kv.damagefilter == "invul" then return false end
+		end
+		if cls == "func_breakable" and ent.Health and ent.GetMaxHealth
+			and ent:Health() == 0 and ent:GetMaxHealth() == 1 then
+			return false
+		end
 		return true
 	end
 	return false

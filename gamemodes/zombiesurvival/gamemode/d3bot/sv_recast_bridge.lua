@@ -434,7 +434,8 @@ function RN.SyncOpenDoorObstacles()
 		local ent = doors[i]
 		if IsValid(ent) and ent.EntIndex and ent.OBBCenter and ent.OBBMins and ent.OBBMaxs then
 			local nailed = (ent.IsNailed and ent:IsNailed()) or (ent.GetNumNails and ent:GetNumNails() > 0)
-			local state = ent.GetInternalVariable and tonumber(ent:GetInternalVariable("m_eDoorState")) or 0
+			local rawState = ent.GetInternalVariable and ent:GetInternalVariable("m_eDoorState") or nil
+			local state = rawState ~= nil and tonumber(rawState) or 0
 			-- Source m_eDoorState: 0=CLOSED, 1=OPENING, 2=OPEN, 3=CLOSING
 			-- Only carve FULLY OPEN (state == 2) leaves so mid-swing (state == 1) doors never seal the doorway!
 			if not nailed and state == 2 then

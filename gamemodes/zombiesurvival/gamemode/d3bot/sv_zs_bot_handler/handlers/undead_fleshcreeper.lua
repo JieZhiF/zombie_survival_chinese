@@ -859,9 +859,12 @@ function HANDLER.OnDoDamageFunction(bot, ent, dmg)
 	local mem = bot.D3bot_Mem
 	if not mem then return end
 	local wc = D3bot.WorldCache
+	local cls = IsValid(ent) and ent:GetClass() or ""
 	if IsValid(ent) and ((wc and wc.IsBarricadeEntity(ent))
 		or (ent.D3bot_IsBarricade and ent:D3bot_IsBarricade())
-		or (D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent))) then
+		or (D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent))
+		or cls == "func_breakable" or cls == "func_breakable_surf"
+		or cls == "func_physbox" or cls == "func_physbox_multiplayer") then
 		mem.BarricadeAttackEntity = ent
 		mem.BarricadeAttackPos = dmg:GetDamagePosition()
 		mem.BarricadeLockUntil = CurTime() + 3.0

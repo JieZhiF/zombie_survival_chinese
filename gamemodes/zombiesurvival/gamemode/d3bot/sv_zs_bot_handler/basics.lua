@@ -144,6 +144,10 @@ local function isBreakableObstacle(ent)
 			local kv = ent:GetKeyValues()
 			if kv and kv.damagefilter == "invul" then return false end
 		end
+		if className == "func_breakable" and ent.Health and ent.GetMaxHealth
+			and ent:Health() == 0 and ent:GetMaxHealth() == 1 then
+			return false
+		end
 		return true
 	end
 	return false
@@ -184,6 +188,10 @@ end
 
 local function isNailedDoorEntity(door)
 	return (door.IsNailed and door:IsNailed()) or (door.GetNumNails and door:GetNumNails() > 0)
+end
+
+local function isLockedDoorEntity(door)
+	return door.IsDoorLocked and door:IsDoorLocked() == true
 end
 
 ---Inspect whether a map door can actually be destroyed under ZS sv_objecthealth.lua rules,
@@ -408,7 +416,8 @@ end
 local function isDoorOpeningOrOpen(door, vol)
 	if not IsValid(door) then return false end
 	if door.GetInternalVariable then
-		local state = tonumber(door:GetInternalVariable("m_eDoorState"))
+		local rawState = door:GetInternalVariable("m_eDoorState")
+		local state = rawState ~= nil and tonumber(rawState) or nil
 		-- Source door states: 0=CLOSED, 1=OPENING, 2=OPEN, 3=CLOSING
 		if state == 1 or state == 2 then
 			return true
@@ -442,6 +451,7 @@ local function clearDoorState(vol)
 	vol.DoorUseCount = nil
 	vol.NextDoorUsePulse = nil
 	vol.OpenDoorStuckSince = nil
+	vol.OpenDoorUseCount = nil
 	vol.OpenDoorAvoidDir = nil
 	vol.OpenDoorAvoidUntil = nil
 end
@@ -478,9 +488,20 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		end
 		if tr.Hit and IsValid(tr.Entity) and isDoorEntity(tr.Entity) then
 			if vol.DoorEntity ~= tr.Entity then
+				-- Preserve DoorInteractSince when sliding between leaves of a double door so E-retry cannot reset forever
+				local prevDoor = vol.DoorEntity
+				local prevSince = vol.DoorInteractSince
+				local carrySince = false
+				if prevSince and IsValid(prevDoor) and facesHindrance
+					and prevDoor.GetPos and tr.Entity.GetPos then
+					local pA, pB = prevDoor:GetPos(), tr.Entity:GetPos()
+					if pA and pB and pA:DistToSqr(pB) <= 140 * 140 then
+						carrySince = true
+					end
+				end
 				clearDoorState(vol)
 				vol.DoorEntity = tr.Entity
-				vol.DoorInteractSince = now
+				vol.DoorInteractSince = carrySince and prevSince or now
 			end
 			vol.DoorHitPos = tr.HitPos
 			vol.DoorInteractSince = vol.DoorInteractSince or now
@@ -495,11 +516,34 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		return false
 	end
 
+	-- Already committed to attacking this door (e.g. from OnDoDamage / previous escalation): do not reset back to IN_USE
+	if mem.BarricadeAttackEntity == door and (mem.BarricadeLockUntil or 0) > now
+		and not (D3bot.ClassTraits and D3bot.ClassTraits.HasTrait and D3bot.ClassTraits.HasTrait(bot, "chem_burster")) then
+		local breakable = isNailedDoorEntity(door) or D3bot.Basics.GetDoorBreakableInfo(door)
+		if breakable then
+			actions.Use = false
+			actions.Attack = true
+			return true
+		end
+	end
+
 	-- 门本身被钉死：直接拆门
 	if isNailedDoorEntity(door) then
 		mem.BarricadeAttackEntity = door
 		mem.BarricadeAttackPos = vol.DoorHitPos or door:WorldSpaceCenter()
 		mem.BarricadeLockUntil = now + 2.5
+		actions.Attack = true
+		return true
+	end
+
+	-- 门已上锁但可被破坏（例如非 spawnflag 2048 的上锁旋转门）：跳过无效按 E，直接拆门
+	if not isDoorOpeningOrOpen(door, vol) and isLockedDoorEntity(door)
+		and D3bot.Basics.GetDoorBreakableInfo(door)
+		and not (D3bot.ClassTraits and D3bot.ClassTraits.HasTrait and D3bot.ClassTraits.HasTrait(bot, "chem_burster")) then
+		mem.BarricadeAttackEntity = door
+		mem.BarricadeAttackPos = vol.DoorHitPos or (door.WorldSpaceCenter and door:WorldSpaceCenter())
+		mem.BarricadeLockUntil = now + 2.5
+		actions.Use = false
 		actions.Attack = true
 		return true
 	end
@@ -511,6 +555,7 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		vol.DoorInteractSince = nil
 		if not facesHindrance then
 			vol.OpenDoorStuckSince = nil
+			vol.OpenDoorUseCount = nil
 			vol.OpenDoorAvoidDir = nil
 			vol.OpenDoorAvoidUntil = nil
 			actions.Use = false
@@ -551,8 +596,9 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		-- 低性价比（例如单个小僵尸独自卡满血门）持续 >= 1.6s 仍脱不出夹角：
 		-- 优先尝试推门一次挪开门板；若推不动则切回打门兜底
 		if stuckDur >= 1.6 then
-			if (now - (vol.LastOpenDoorUsePulse or 0)) >= 2.5 then
+			if (vol.OpenDoorUseCount or 0) == 0 and (now - (vol.LastOpenDoorUsePulse or 0)) >= 2.5 then
 				vol.LastOpenDoorUsePulse = now
+				vol.OpenDoorUseCount = 1
 				vol.OpenDoorStuckSince = nil
 				local lookTarget = vol.DoorHitPos or (door.WorldSpaceCenter and door:WorldSpaceCenter())
 				local eyePos = bot.EyePos and bot:EyePos()
@@ -566,6 +612,16 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 				actions.Attack = false
 				mem.ForceRecomputePath = true
 				return true
+			elseif (vol.OpenDoorUseCount or 0) >= 1
+				and D3bot.Basics.GetDoorBreakableInfo(door)
+				and not (D3bot.ClassTraits and D3bot.ClassTraits.HasTrait and D3bot.ClassTraits.HasTrait(bot, "chem_burster")) then
+				door._D3botBreakCommittedUntil = now + 4.0
+				mem.BarricadeAttackEntity = door
+				mem.BarricadeAttackPos = vol.DoorHitPos or (door.WorldSpaceCenter and door:WorldSpaceCenter())
+				mem.BarricadeLockUntil = now + 3.0
+				actions.Use = false
+				actions.Attack = true
+				return true
 			end
 		end
 
@@ -574,6 +630,7 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		return false
 	end
 	vol.OpenDoorStuckSince = nil
+	vol.OpenDoorUseCount = nil
 	vol.OpenDoorAvoidDir = nil
 	vol.OpenDoorAvoidUntil = nil
 
@@ -652,8 +709,11 @@ function D3bot.Basics.ScanBarricadeOnHindrance(bot, mem, facesHindrance, moveDir
 		end
 		-- 正在由 TryInteractDoor 尝试按 E 开启的未上钉门：禁止 ScanBarricadeOnHindrance 抢锁砸门
 		if isDoorEntity(entity) and not isNailedDoorEntity(entity) then
-			local triedEnough = (vol.DoorUseEntity == entity) and ((vol.DoorUseCount or 0) >= 2)
-				and vol.DoorUseTime and ((now - vol.DoorUseTime) >= 1.25)
+			local lockedBreakable = isLockedDoorEntity(entity) and D3bot.Basics.GetDoorBreakableInfo(entity)
+			local triedEnough = lockedBreakable
+				or ((vol.DoorUseEntity == entity) and ((vol.DoorUseCount or 0) >= 2)
+					and vol.DoorUseTime and ((now - vol.DoorUseTime) >= 1.25))
+				or (vol.DoorInteractSince and ((now - vol.DoorInteractSince) >= 1.8))
 			if not triedEnough then
 				return false
 			end
@@ -1377,7 +1437,15 @@ local function moveInternal(bot, movePos, origin, actions, opts)
 	if movementVector.y > 0 then actions.MoveLeft = true end
 
 	local recovering, ovFwd, ovSide = false, nil, nil
-	if not onLadder then
+	local vol = mem.Volatile
+	local holdingForBreakableDoor = facingDoor
+		and (not (vol and vol.OpenDoorAvoidDir))
+		and IsValid(vol and vol.DoorEntity)
+		and (isNailedDoorEntity(vol.DoorEntity) or D3bot.Basics.GetDoorBreakableInfo(vol.DoorEntity))
+	local activelyBreakingCade = actions.Attack == true
+		and IsValid(mem.BarricadeAttackEntity)
+		and (mem.BarricadeLockUntil or 0) > now
+	if not onLadder and not activelyBreakingCade and not holdingForBreakableDoor then
 		recovering, ovFwd, ovSide = D3bot.Basics.ApplyObstacleAvoidance(bot, mem, actions, facesHindrance, nodeOrNil, nextNodeOrNil)
 	end
 	local forwardSpeed = recovering and ovFwd or movementVector.x
@@ -1449,15 +1517,20 @@ function D3bot.Basics.Walk(bot, pos, aimAngle, slowdown, proximity)
 	else
 		local lockAlive = (not mem.BarricadeLockUntil) or (mem.BarricadeLockUntil >= now)
 		if lockAlive and IsValid(mem.BarricadeAttackEntity) and mem.BarricadeAttackPos
-			and mem.BarricadeAttackPos:DistToSqr(origin) <= cadeLockRangeSqr
 			and isBreakableObstacle(mem.BarricadeAttackEntity) then
 			local shootPos = bot:GetShootPos()
 			local hitPt = (mem.BarricadeAttackEntity.NearestPoint and mem.BarricadeAttackEntity:NearestPoint(shootPos))
 				or mem.BarricadeAttackPos
-			local targetAim = aimAngle or (hitPt - shootPos):Angle()
-			bot:D3bot_AngsRotateTo(targetAim, 0.5)
-			-- Only swing when actually within real melee reach (no 80-120u air swings!)
-			attackingBarricade = hitPt:DistToSqr(shootPos) <= cadeHitRangeSqr
+			if hitPt:DistToSqr(shootPos) <= cadeLockRangeSqr then
+				local targetAim = aimAngle or (hitPt - shootPos):Angle()
+				bot:D3bot_AngsRotateTo(targetAim, 0.5)
+				-- Only swing when actually within real melee reach (no 80-120u air swings!)
+				attackingBarricade = hitPt:DistToSqr(shootPos) <= cadeHitRangeSqr
+			else
+				local targetAim = aimAngle or (pos - origin):Angle()
+				bot:D3bot_AngsRotateTo(targetAim, D3bot.BotAngLerpFactor)
+				mem.BarricadeAttackPos, mem.BarricadeAttackEntity, mem.BarricadeLockUntil = nil, nil, nil
+			end
 		else
 			local targetAim = aimAngle or (pos - origin):Angle()
 			bot:D3bot_AngsRotateTo(targetAim, D3bot.BotAngLerpFactor)

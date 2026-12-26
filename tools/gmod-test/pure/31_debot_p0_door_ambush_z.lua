@@ -525,5 +525,218 @@ do
 	check(math.abs(D3bot.FlowField.GetDistToHuman(fRampA) - expectedCost) < 1e-2, "P0-ZNAV.7 FlowField 对向上爬坡边附加合理高差代价(+0.5*dz)")
 end
 
+-- ============================================================================
+-- 4. P0-DOOR-BREAK: 上锁可破坏门、双开门切扇保计时、已锁防抢回、func_breakable 探测、敞开门推不开兜底打门、高门 NearestPoint
+-- ============================================================================
+do
+	D3bot.WorldCache._Barricades = {}
+	-- 4.1 Locked breakable func_door_rotating -> immediate attack (no futile E pulse)
+	curTime = 500.0
+	local lockedFuncDoor = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "func_door_rotating" end,
+		GetAngles = function() return Angle(0, 0, 0) end,
+		GetPos = function() return Vector(40, 0, 64) end,
+		WorldSpaceCenter = function() return Vector(40, 0, 64) end,
+		BoundingRadius = function() return 64 end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+		IsDoorLocked = function() return true end,
+		GetInternalVariable = function(_, k) if k == "m_eDoorState" then return 0 end end,
+	}
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = lockedFuncDoor, HitPos = Vector(40, 0, 64) } end
+	local lb = makeBot(1, Vector(0, 0, 0))
+	local lAct = {}
+	D3bot.Basics.TryInteractDoor(lb, lb.D3bot_Mem, lAct, Vector(1, 0, 0), true)
+	check(lAct.Attack == true and not lAct.Use and lb.D3bot_Mem.BarricadeAttackEntity == lockedFuncDoor,
+		"P0-DOOR-BREAK.1 上锁且可破坏的 func_door_rotating 直接锁门攻击，不再无效按 E")
+
+	-- 4.2 Spawnflag 2048 locked prop_door_rotating -> invulnerable, must NOT immediate-attack
+	curTime = 501.0
+	local invulPropDoor = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "prop_door_rotating" end,
+		GetAngles = function() return Angle(0, 0, 0) end,
+		GetPos = function() return Vector(40, 0, 64) end,
+		WorldSpaceCenter = function() return Vector(40, 0, 64) end,
+		BoundingRadius = function() return 58 end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+		HasSpawnFlags = function(_, f) return f == 2048 end,
+		IsDoorLocked = function() return true end,
+		GetInternalVariable = function(_, k) if k == "m_eDoorState" then return 0 end end,
+	}
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = invulPropDoor, HitPos = Vector(40, 0, 64) } end
+	local ib = makeBot(1, Vector(0, 0, 0))
+	local iAct = {}
+	D3bot.Basics.TryInteractDoor(ib, ib.D3bot_Mem, iAct, Vector(1, 0, 0), true)
+	check(iAct.Use == true and not iAct.Attack,
+		"P0-DOOR-BREAK.2 spawnflag 2048 上锁道具门按 sv_objecthealth 不可破坏，不触发直接砸门")
+
+	-- 4.3 Double door leaf switch (within 140u while hindered) preserves DoorInteractSince -> escalates at 1.8s
+	curTime = 510.0
+	local leafA = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "func_door_rotating" end,
+		GetAngles = function() return Angle(0, 0, 0) end,
+		GetPos = function() return Vector(40, -56, 64) end,
+		WorldSpaceCenter = function() return Vector(40, -28, 64) end,
+		BoundingRadius = function() return 64 end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+		IsDoorLocked = function() return false end,
+		GetInternalVariable = function(_, k) if k == "m_eDoorState" then return 0 end end,
+	}
+	local leafB = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "func_door_rotating" end,
+		GetAngles = function() return Angle(0, 0, 0) end,
+		GetPos = function() return Vector(40, 56, 64) end, -- 112u from leafA (<= 140u)
+		WorldSpaceCenter = function() return Vector(40, 28, 64) end,
+		BoundingRadius = function() return 64 end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+		IsDoorLocked = function() return false end,
+		GetInternalVariable = function(_, k) if k == "m_eDoorState" then return 0 end end,
+	}
+	local ddb = makeBot(1, Vector(0, 0, 0))
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = leafA, HitPos = Vector(40, -10, 64) } end
+	D3bot.Basics.TryInteractDoor(ddb, ddb.D3bot_Mem, {}, Vector(1, 0, 0), true)
+	curTime = 510.5
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = leafB, HitPos = Vector(40, 10, 64) } end
+	local ddAct1 = {}
+	D3bot.Basics.TryInteractDoor(ddb, ddb.D3bot_Mem, ddAct1, Vector(1, 0, 0), true)
+	check(ddb.D3bot_Mem.Volatile.DoorInteractSince == 510.0 and ddAct1.Use == true,
+		"P0-DOOR-BREAK.3 双开门切到另一扇门板时保留 DoorInteractSince 并先试按一次 E")
+	curTime = 511.9
+	local ddAct2 = {}
+	D3bot.Basics.TryInteractDoor(ddb, ddb.D3bot_Mem, ddAct2, Vector(1, 0, 0), true)
+	check(ddAct2.Attack == true and ddb.D3bot_Mem.BarricadeAttackEntity == leafB,
+		"P0-DOOR-BREAK.4 双开门累计受阻 >= 1.8s 后正常升级砸门，不再被切扇无限清零")
+
+	-- 4.4 Already committed BarricadeAttackEntity == door is NOT overridden back to IN_USE
+	curTime = 520.0
+	local cb = makeBot(1, Vector(0, 0, 0))
+	cb.D3bot_Mem.BarricadeAttackEntity = leafA
+	cb.D3bot_Mem.BarricadeAttackPos = Vector(40, -10, 64)
+	cb.D3bot_Mem.BarricadeLockUntil = curTime + 2.5
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = leafA, HitPos = Vector(40, -10, 64) } end
+	local cAct = {}
+	D3bot.Basics.TryInteractDoor(cb, cb.D3bot_Mem, cAct, Vector(1, 0, 0), true)
+	check(cAct.Attack == true and cAct.Use == false,
+		"P0-DOOR-BREAK.5 门已锁定为 BarricadeAttackEntity 时 TryInteractDoor 绝不压制回按 E")
+
+	-- 4.5 Low-ROI open breakable door: push once at 1.6s, escalate to Attack if still wedged >= 1.6s later
+	curTime = 530.0
+	local openDoor = {
+		_valid = true,
+		Heal = 2030,
+		TotalHeal = 2030,
+		IsPlayer = function() return false end,
+		GetClass = function() return "prop_door_rotating" end,
+		GetAngles = function() return Angle(0, 90, 0) end,
+		GetPos = function() return Vector(40, 0, 64) end,
+		OBBCenter = function() return Vector(0, 23, 0) end,
+		LocalToWorld = function() return Vector(17, 0, 64) end,
+		WorldSpaceCenter = function() return Vector(17, 0, 64) end,
+		BoundingRadius = function() return 58 end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+		GetInternalVariable = function(_, k) if k == "m_eDoorState" then return 2 end end,
+	}
+	local ob = makeBot(1, Vector(0, 0, 0))
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = openDoor, HitPos = Vector(20, 0, 64) } end
+	D3bot.Basics.TryInteractDoor(ob, ob.D3bot_Mem, {}, Vector(1, 0, 0), true)
+	curTime = 531.7
+	local oAct1 = {}
+	D3bot.Basics.TryInteractDoor(ob, ob.D3bot_Mem, oAct1, Vector(1, 0, 0), true)
+	check(oAct1.Use == true and oAct1.Attack == false and ob.D3bot_Mem.Volatile.OpenDoorUseCount == 1,
+		"P0-DOOR-BREAK.6 低性价比敞开门首次受阻 >= 1.6s 先推门一次")
+	curTime = 532.0
+	D3bot.Basics.TryInteractDoor(ob, ob.D3bot_Mem, {}, Vector(1, 0, 0), true)
+	curTime = 533.7
+	local oAct2 = {}
+	D3bot.Basics.TryInteractDoor(ob, ob.D3bot_Mem, oAct2, Vector(1, 0, 0), true)
+	check(oAct2.Attack == true and oAct2.Use == false and ob.D3bot_Mem.BarricadeAttackEntity == openDoor,
+		"P0-DOOR-BREAK.7 推门一次仍受阻 >= 1.6s 后兜底升级为拆门")
+
+	-- 4.6 D3bot_FindBarricadeEntity detects func_breakable / func_physbox (respects invul & m_takedamage=0)
+	local brkDoor = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "func_breakable" end,
+		GetInternalVariable = function(_, k) if k == "m_takedamage" then return 2 end end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+	}
+	local invulBrk = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "func_breakable" end,
+		GetInternalVariable = function(_, k) if k == "m_takedamage" then return 2 end end,
+		GetKeyValues = function() return { damagefilter = "invul" } end,
+	}
+	local placeholderBrk = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "func_breakable" end,
+		GetInternalVariable = function(_, k) if k == "m_takedamage" then return 2 end end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+		Health = function() return 0 end,
+		GetMaxHealth = function() return 1 end,
+	}
+	local fb = makeBot(1, Vector(0, 0, 0))
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = brkDoor, HitPos = Vector(40, 0, 50) } end
+	local foundBrk = fb:D3bot_FindBarricadeEntity(1, Vector(1, 0, 0))
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = invulBrk, HitPos = Vector(40, 0, 50) } end
+	traceHullFn = function() return { Hit = false, HitWorld = false } end
+	local foundInv = fb:D3bot_FindBarricadeEntity(1, Vector(1, 0, 0))
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = placeholderBrk, HitPos = Vector(40, 0, 50) } end
+	local foundPlaceholder = fb:D3bot_FindBarricadeEntity(1, Vector(1, 0, 0))
+	check(foundBrk == brkDoor and foundInv == nil and foundPlaceholder == nil,
+		"P0-DOOR-BREAK.8 D3bot_FindBarricadeEntity 识别可破坏 func_breakable 并跳过 invul 与占位不可破坏体")
+
+	-- 4.7 Walk uses NearestPoint(shootPos) for tall door lock distance
+	curTime = 540.0
+	local tallDoor = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "func_door_rotating" end,
+		GetPos = function() return Vector(40, 0, 120) end,
+		WorldSpaceCenter = function() return Vector(40, 0, 120) end,
+		NearestPoint = function() return Vector(40, 0, 60) end, -- right in front of eyePos (0,0,60)!
+		BoundingRadius = function() return 64 end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+		GetInternalVariable = function(_, k) if k == "m_eDoorState" then return 0 end end,
+	}
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = tallDoor, HitPos = Vector(40, 0, 60) } end
+	local tb = makeBot(1, Vector(0, 0, 0))
+	tb.D3bot_Mem.BarricadeAttackEntity = tallDoor
+	tb.D3bot_Mem.BarricadeAttackPos = Vector(40, 0, 120) -- > 108u from feet (0,0,0)!
+	tb.D3bot_Mem.BarricadeLockUntil = curTime + 2.5
+	local _, tActs = D3bot.Basics.Walk(tb, Vector(200, 0, 0), nil)
+	check(tActs.Attack == true and tb.D3bot_Mem.BarricadeAttackEntity == tallDoor,
+		"P0-DOOR-BREAK.9 Walk 按 NearestPoint(shootPos) 判距，高大门板不被误清锁")
+
+	-- 4.8 GetInternalVariable returning 0 values (real GMod func_door_rotating without m_eDoorState) must not throw
+	curTime = 545.0
+	local noVarDoor = {
+		_valid = true,
+		IsPlayer = function() return false end,
+		GetClass = function() return "func_door_rotating" end,
+		GetAngles = function() return Angle(0, 0, 0) end,
+		GetPos = function() return Vector(40, 0, 64) end,
+		WorldSpaceCenter = function() return Vector(40, 0, 64) end,
+		BoundingRadius = function() return 64 end,
+		GetKeyValues = function() return { damagefilter = "" } end,
+		GetInternalVariable = function() end, -- returns 0 values, not nil!
+	}
+	traceLineFn = function() return { Hit = true, HitWorld = false, Entity = noVarDoor, HitPos = Vector(40, 0, 64) } end
+	local nb = makeBot(1, Vector(0, 0, 0))
+	local okNoVar, errNoVar = pcall(D3bot.Basics.TryInteractDoor, nb, nb.D3bot_Mem, {}, Vector(1, 0, 0), true)
+	check(okNoVar == true, "P0-DOOR-BREAK.10 GetInternalVariable 返回 0 个值时不触发 tonumber 报错: " .. tostring(errNoVar))
+
+	traceLineFn = function() return { Hit = false, HitWorld = false } end
+	traceHullFn = function() return { Hit = false, HitWorld = false } end
+end
+
 print(string.format("\n31_debot_p0_door_ambush_z: %d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)

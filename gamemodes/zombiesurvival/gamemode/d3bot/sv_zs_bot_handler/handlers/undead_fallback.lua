@@ -502,6 +502,7 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 	end
 
 	-- 16. Door opener bosses (Doom Crab, Extinction Crab, huge bosses): USE doors instead of punching them
+	--     (unless the door is nailed or already escalated to BarricadeAttackEntity)
 	if traits.door_opener and facesHindrance and (vol.NextDoorOpenerTrace or 0) <= now then
 		vol.NextDoorOpenerTrace = now + 0.25
 		local eyePos = bot:EyePos()
@@ -512,8 +513,12 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			mask = MASK_SOLID,
 		})
 		if tr.Hit and IsValid(tr.Entity) then
-			local cls = tr.Entity:GetClass()
-			if cls == "prop_door_rotating" or cls == "func_door_rotating" or cls == "func_door" then
+			local ent = tr.Entity
+			local cls = ent:GetClass()
+			local nailed = (ent.IsNailed and ent:IsNailed()) or (ent.GetNumNails and ent:GetNumNails() > 0)
+			local lockedToBreak = (mem.BarricadeAttackEntity == ent) and ((mem.BarricadeLockUntil or 0) > now)
+			if not nailed and not lockedToBreak
+				and (cls == "prop_door_rotating" or cls == "func_door_rotating" or cls == "func_door") then
 				actions.Use = true
 				actions.Attack = false
 			end
@@ -1191,9 +1196,12 @@ function HANDLER.OnDoDamageFunction(bot, ent, dmg)
 	local mem = bot.D3bot_Mem
 	if not mem then return end
 	local wc = D3bot.WorldCache
+	local cls = IsValid(ent) and ent:GetClass() or ""
 	if IsValid(ent) and ((wc and wc.IsBarricadeEntity(ent))
 		or (ent.D3bot_IsBarricade and ent:D3bot_IsBarricade())
-		or (D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent))) then
+		or (D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(ent))
+		or cls == "func_breakable" or cls == "func_breakable_surf"
+		or cls == "func_physbox" or cls == "func_physbox_multiplayer") then
 		mem.BarricadeAttackEntity = ent
 		mem.BarricadeAttackPos = dmg:GetDamagePosition()
 		mem.BarricadeLockUntil = CurTime() + 3.0
