@@ -39,6 +39,31 @@ local STATE_BACKING_OFF = 7
 local STATE_FOLLOWING_LEADER = 8
 local STATE_ATTACKING = 9
 
+-- Map FSM states onto tracert's UtilityIntent / UtilityScore / HTNPlan fields (zero alloc per tick)
+local STATE_TRACER_META = {
+	[STATE_IDLE]             = { intent = "idle_nest",          score = 0.50, plan = { name = "creeper_fsm", step = "idle" } },
+	[STATE_SEARCHING]        = { intent = "search_nest_spot",   score = 0.80, plan = { name = "build_nest", step = "search_spot" } },
+	[STATE_MOVING_TO_BUILD]  = { intent = "move_to_nest",       score = 0.90, plan = { name = "build_nest", step = "move_to_spot" } },
+	[STATE_BUILDING]         = { intent = "build_nest",         score = 1.00, plan = { name = "build_nest", step = "building" } },
+	[STATE_REPAIRING_NEST]   = { intent = "repair_nest",        score = 1.00, plan = { name = "maintain_nest", step = "repairing" } },
+	[STATE_DESTROYING_NEST]  = { intent = "relocate_nest",      score = 0.95, plan = { name = "maintain_nest", step = "destroy_old" } },
+	[STATE_BACKING_OFF]      = { intent = "retreat_nest",       score = 0.95, plan = { name = "survival", step = "backoff" } },
+	[STATE_FOLLOWING_LEADER] = { intent = "follow_leader_nest", score = 0.85, plan = { name = "build_nest", step = "follow_leader" } },
+	[STATE_ATTACKING]        = { intent = "hunt_human",         score = 0.60, plan = nil },
+}
+
+local function syncTracerIntent(mem, vol)
+	if not mem or not vol then return end
+	local state = vol.FleshcreeperState or STATE_IDLE
+	local meta = STATE_TRACER_META[state] or STATE_TRACER_META[STATE_IDLE]
+	if mem.UtilityIntent ~= meta.intent or mem.HTNPlan ~= meta.plan then
+		mem.UtilityIntent = meta.intent
+		mem.UtilityScore = meta.score
+		mem.UtilityIntentSince = CurTime()
+		mem.HTNPlan = meta.plan
+	end
+end
+
 --------------------------------------------------------------------------------
 -- ZS-Exact Nest Placement Validation
 --------------------------------------------------------------------------------
@@ -456,6 +481,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	local mem = bot.D3bot_Mem
 	if not mem then return end
 	local vol = mem.Volatile
+	syncTracerIntent(mem, vol)
 	local state = vol.FleshcreeperState or STATE_IDLE
 	local botPos = bot:GetPos()
 	local now = CurTime()
@@ -607,6 +633,7 @@ function HANDLER.ThinkFunction(bot)
 	local mem = bot.D3bot_Mem
 	if not mem or not bot:Alive() then return end
 	local vol = mem.Volatile
+	syncTracerIntent(mem, vol)
 	local now = CurTime()
 	local botPos = bot:GetPos()
 	local dir = D3bot.Director
@@ -850,6 +877,7 @@ function HANDLER.OnTakeDamageFunction(bot, dmg)
 		vol.BackoffUntil = CurTime() + HANDLER.BackoffDuration
 		vol.FleshcreeperState = STATE_BACKING_OFF
 		vol.BuildStartTime = nil
+		syncTracerIntent(mem, vol)
 		bot:D3bot_SetPosTgtOrNil(retreatPos, 32)
 		bot:D3bot_UpdatePath(nil, nil)
 	end

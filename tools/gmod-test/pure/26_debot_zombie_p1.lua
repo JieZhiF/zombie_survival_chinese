@@ -596,6 +596,23 @@ do
 	local cmd3 = makeCmd()
 	D3bot.Handlers.Undead_Fleshcreeper.UpdateBotCmdFunction(fc, cmd3)
 	check(bit.band(cmd3.buttons, IN_RELOAD) ~= 0 and fc.D3bot_Mem.Angs.y > 5, "P1-CLS-05.5 撤退走 NavMesh 转向 NextNode 并触发 IN_RELOAD 飞跃")
+
+	-- Tracert intent sync for Flesh Creeper FSM states
+	fc.D3bot_Mem.Volatile.FleshcreeperState = 4 -- STATE_BUILDING
+	D3bot.Handlers.Undead_Fleshcreeper.UpdateBotCmdFunction(fc, makeCmd())
+	check(fc.D3bot_Mem.UtilityIntent == "build_nest" and fc.D3bot_Mem.UtilityScore == 1.0
+		and fc.D3bot_Mem.HTNPlan and fc.D3bot_Mem.HTNPlan.step == "building",
+		"P1-CLS-05.6 筑巢者 STATE_BUILDING 自动同步 tracert 意图 build_nest")
+
+	fc.D3bot_Mem.Volatile.FleshcreeperState = 3 -- STATE_MOVING_TO_BUILD
+	D3bot.Handlers.Undead_Fleshcreeper.UpdateBotCmdFunction(fc, makeCmd())
+	check(fc.D3bot_Mem.UtilityIntent == "move_to_nest",
+		"P1-CLS-05.7 筑巢者 STATE_MOVING_TO_BUILD 自动同步 tracert 意图 move_to_nest")
+
+	fc.D3bot_Mem.Volatile.FleshcreeperState = 9 -- STATE_ATTACKING
+	D3bot.Handlers.Undead_Fleshcreeper.UpdateBotCmdFunction(fc, makeCmd())
+	check(fc.D3bot_Mem.UtilityIntent == "hunt_human" and fc.D3bot_Mem.HTNPlan == nil,
+		"P1-CLS-05.8 筑巢者达标转进攻时同步 tracert 意图回 hunt_human")
 end
 
 -- ============================================================================
