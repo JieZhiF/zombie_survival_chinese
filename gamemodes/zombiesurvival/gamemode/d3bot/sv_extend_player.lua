@@ -1,10 +1,20 @@
--- ============================================================================
--- sv_extend_player.lua — DEbot Player Metatable Extensions
--- Unified on D3bot.NavGraph (zero duplicated SourceNav overrides), nil-safe
--- link lookups, local trace tables with per-tick cached player filter,
--- unified baby-bot detection, and ClassTraits-backed D3bot_RerollClass.
--- Pure Lua 5.1 / LuaJIT compliant.
--- ============================================================================
+--[[
+    DEbot 玩家元表扩展（寻路、路径推进与体型适配）
+
+    游戏内位置：服务端由所有接管的僵尸与人类 Bot 在 Think / StartCommand 中调用
+    文件位置：
+        本文件    d3bot/sv_extend_player.lua    A* 预算寻路、Recast 3D 衔接、防钻窗代价与路径推进
+        关联      d3bot/sv_zs_bot_handler/handlers/survivor_fallback.lua  幸存者寻路调用方
+                  d3bot/sv_zs_bot_handler/basics.lua    使用 NextNodeOrNil 执行步行与攀爬
+                  其余见 docs/ai/index.md
+    常改：
+        人类避窗代价    humanWindowAvoidCost        寻路代价区，L809
+        路径重算入口    meta:D3bot_UpdatePath       寻路核心区，L1037
+        路径节点推进    meta:D3bot_UpdatePathProgress 推进判定区，L1218
+    区域：
+        1 记忆初始化与体型指标  2 视角与视线工具  3 避窗代价与 A* 预算
+        4 路径重算与推进       5 职业刷新与重骰
+]]
 
 local meta = FindMetaTable("Player")
 
@@ -790,6 +800,56 @@ local function consumeAStarBudget()
 	return true
 end
 
+---Soft walkability cost for human bots on D3botNav/SourceNav fallback so they strongly prefer
+---normal doorways/corridors over squeezing or crouch-jumping through high/narrow map windows.
+---@param nodeA any
+---@param nodeB any
+---@param link any
+---@return number
+local function humanWindowAvoidCost(nodeA, nodeB, link)
+	local nav = getNav()
+	local penalty = 0
+	local nextParams = (nav and nav.GetNodeParams and nav.GetNodeParams(nodeB)) or (istable(nodeB) and nodeB.Params) or nil
+	local linkParams = link and ((nav and nav.GetLinkParams and nav.GetLinkParams(link)) or link.Params) or nil
+
+	if linkParams then
+		if linkParams.Climbing == "Needed" then
+			penalty = penalty + 1200
+		elseif linkParams.Jumping == "Needed" then
+			penalty = penalty + 650
+		end
+	end
+	if nextParams then
+		if nextParams.Duck == "Always" or nextParams.DuckTo == "Always" or nextParams.DuckTo == "Close" then
+			penalty = penalty + 550
+		end
+		if nextParams.Jump == "Always" or nextParams.JumpTo == "Always" or nextParams.JumpTo == "Close" then
+			penalty = penalty + 550
+		end
+		local maxH = tonumber(nextParams.MaxHeight)
+		if maxH and maxH > 0 and maxH < 66 then
+			penalty = penalty + 500
+		end
+		local maxW = tonumber(nextParams.MaxWidth)
+		if maxW and maxW > 0 and maxW <= 44 then
+			penalty = penalty + 350
+		end
+	end
+
+	-- Penalize steep step-ups (>24u, typical window sills) unless it's a ladder
+	if not (linkParams and linkParams.Path == "Ladder") then
+		local posA = (nav and nav.GetNodePos and nav.GetNodePos(nodeA)) or (istable(nodeA) and nodeA.Pos) or nil
+		local posB = (nav and nav.GetNodePos and nav.GetNodePos(nodeB)) or (istable(nodeB) and nodeB.Pos) or nil
+		if posA and posB then
+			local dz = posB.z - posA.z
+			if dz > 24 then
+				penalty = penalty + 500
+			end
+		end
+	end
+	return penalty
+end
+
 local function makeEdgeKey(nodeA, nodeB)
 	local nav = getNav()
 	if nav and nav.GetEdgeKey then
@@ -1085,15 +1145,21 @@ function meta:D3bot_UpdatePath(pathCostFunction, heuristicCostFunction, respectB
 		if weapon.GetClimbing then abilities.Climb = true end
 	end
 
+	local isHuman = self.Team and TEAM_UNDEAD and (self:Team() ~= TEAM_UNDEAD)
 	local effectiveCostFn = pathCostFunction
-	if hasPenalties then
-		local pens = mem.EdgePenalties
+	if hasPenalties or isHuman then
+		local pens = hasPenalties and mem.EdgePenalties or nil
 		effectiveCostFn = function(nodeA, nodeB, link)
 			local base = pathCostFunction and pathCostFunction(nodeA, nodeB, link) or 0
-			local key = makeEdgeKey(nodeA, nodeB)
-			local entry = key and pens[key]
-			if entry and nowBeforePath < entry.untilTime then
-				return base + (entry.cost or 1500)
+			if isHuman then
+				base = base + humanWindowAvoidCost(nodeA, nodeB, link)
+			end
+			if pens then
+				local key = makeEdgeKey(nodeA, nodeB)
+				local entry = key and pens[key]
+				if entry and nowBeforePath < entry.untilTime then
+					base = base + (entry.cost or 1500)
+				end
 			end
 			return base
 		end

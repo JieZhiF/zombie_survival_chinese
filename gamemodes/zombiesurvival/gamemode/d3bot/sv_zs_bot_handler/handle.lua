@@ -202,6 +202,13 @@ hook.Add("Think", (D3bot.BotHooksId or "D3bot") .. "_supervisor", function()
 				end
 			end
 
+			-- Legitimate PvE downed self-revive for human bots carrying ZSSelfRevives
+			if bot:Team() == TEAM_SURVIVOR and ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(bot) then
+				if D3bot.SurvivorBrain and D3bot.SurvivorBrain.TryBotSelfRevive then
+					D3bot.SurvivorBrain.TryBotSelfRevive(bot, now)
+				end
+			end
+
 			local handler = D3bot.GetPlayerHandler(bot)
 			if handler and handler.ThinkFunction then
 				handler.ThinkFunction(bot)
@@ -330,4 +337,12 @@ end)
 hook.Add("PreRestartRound", (D3bot.BotHooksId or "D3bot") .. "PreRestartRound", function()
 	hadBonusByPl = {}
 	handlerLookup = {}
+	if player and player.GetBots then
+		local bots = player.GetBots()
+		for i = 1, #bots do
+			if IsValid(bots[i]) then
+				bots[i].D3bot_WorthCheckedOut = nil
+			end
+		end
+	end
 end)

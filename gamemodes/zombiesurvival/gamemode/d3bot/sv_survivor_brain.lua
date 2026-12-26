@@ -1,17 +1,24 @@
--- ============================================================================
--- sv_survivor_brain.lua — DEbot Survivor (Human) Utility AI (IAUS) + HTN Brain
--- Mirrors sv_utility_brain.lua architecture for TEAM_SURVIVOR / TEAM_REDEEMER:
---   1. Reuses D3bot.UtilityBrain.Curves (IAUS compensated product + inertia)
---   2. Adaptive dynamic squad roles: assault / medic / engineer
---   3. Real ZS economy (prop_arsenalcrate via zs_pointsshopbuy + prop_resupplybox)
---      with ConVar fallback (d3bot_survivor_real_economy = 0) for stress testing
---   4. Cooperative downed rescue (1 rescuer + squad cover + safe abort)
---   5. Conservative engineer (repair-only, never nails new props over player cades)
---   6. Practical medic (Primary heal ally, Secondary self-heal)
---   7. Threat-scored target selection, gas avoidance, ally line-of-fire spacing,
---      and safe inner-side barricade positioning
--- Pure Lua 5.1 / LuaJIT compliant. Zero ents.GetAll().
--- ============================================================================
+--[[
+    幸存者（人类）机器人 IAUS + HTN 决策脑
+
+    游戏内位置：开启 `d3bot_survivors_enabled 1` 且人类阵营存在 Bot 时自动运行
+    文件位置：
+        本文件    d3bot/sv_survivor_brain.lua               角色分工、IAUS 意图、经济/升级、救援与战术反射
+        关联      d3bot/sv_zs_bot_handler/handlers/survivor_fallback.lua  每帧按键/武器/防线交互执行层
+                  d3bot/sv_zs_bot_handler/basics.lua        通用移动、骨骼瞄准与友军枪线避让原语
+                  d3bot/sv_zs_worldcache.lua                路障/巢穴/部署物/印记/逃脱门缓存（只读）
+                  其余见 docs/ai/index.md
+    常改：
+        角色常量        SB.ROLES                   常量区，L82
+        小队角色分配    SB.AssignRoles             角色分配区，L211
+        商店购买策略    SB.ChooseShopPurchase      真实经济区，L1030
+        IAUS 意图评分   SB.EvaluateIntents         意图评分区，L2049
+        Think 决策入口  SB.EvaluateThink           运行时入口区，L2186
+    区域：
+        1 常量与工具识别    2 小队动态分工    3 HTN 计划      4 威胁目标评分
+        5 倒地救援与自救    6 医疗与工兵维修  7 经济与初始配装  8 空间安全与战术反射
+        9 IAUS 意图评分    10 运行时入口
+]]
 
 D3bot.SurvivorBrain = D3bot.SurvivorBrain or {}
 local SB = D3bot.SurvivorBrain
@@ -397,6 +404,22 @@ function HTN.Advance(mem, now)
 	return plan.step
 end
 
+---Advance the active HTN plan only when its name matches `planName` and its current step
+---matches (or, when `invertMatch == true`, differs from) `stepName`.
+---@param mem table|nil
+---@param planName string
+---@param stepName string
+---@param now number
+---@param invertMatch boolean|nil
+---@return string|nil
+function HTN.AdvanceIfStep(mem, planName, stepName, now, invertMatch)
+	local plan = mem and mem.SurvHTNPlan
+	if not plan or plan.name ~= planName then return nil end
+	local matched = invertMatch and (plan.step ~= stepName) or (plan.step == stepName)
+	if not matched then return nil end
+	return HTN.Advance(mem, now)
+end
+
 function HTN.Abort(mem)
 	if mem then mem.SurvHTNPlan = nil end
 end
@@ -413,11 +436,11 @@ end
 
 ---Score an enemy target for practical survivor prioritization.
 ---Higher score = higher priority.
----@param botPos GVector
----@param enemy GPlayer
+---@param botPos Vector
+---@param enemy Player
 ---@param dist number
 ---@param canShoot boolean
----@param downedAllyPos GVector|nil
+---@param downedAllyPos Vector|nil
 ---@return number score
 function SB.ScoreEnemyTarget(botPos, enemy, dist, canShoot, downedAllyPos)
 	local score = 100 / (1 + mathMax(0, dist) / 380)
@@ -583,14 +606,115 @@ function SB.EvaluateRescue(bot, dangerousCount, hpFrac, downedHumans, survBots, 
 	return "none", nil
 end
 
+---Decide whether a downed survivor bot holding `ZSSelfRevives > 0` should self-revive now.
+---Triggers when no ally is actively reviving the bot AND either:
+---  - downed bleed-out HP is critical (<= 35%), or
+---  - no healthy living teammate is within 650u to rescue and immediate threats <= 1.
+---@param bot Player
+---@param downedHpFrac number
+---@param hasActiveRescuer boolean
+---@param nearbyHealthyAllies integer
+---@param nearbyDangerEnemies integer
+---@return boolean
+function SB.ShouldSelfRevive(bot, downedHpFrac, hasActiveRescuer, nearbyHealthyAllies, nearbyDangerEnemies)
+	if not IsValid(bot) then return false end
+	if (bot.ZSSelfRevives or 0) <= 0 then return false end
+	if hasActiveRescuer then return false end
+	local frac = clamp01(downedHpFrac or 1)
+	if frac <= 0.35 then
+		return true
+	end
+	if (nearbyHealthyAllies or 0) <= 0 and (nearbyDangerEnemies or 0) <= 1 then
+		return true
+	end
+	return false
+end
+
+---Attempt a legitimate PvE downed self-revive (`ZSDowned.SelfRevive`) for a downed human bot.
+---@param bot Player
+---@param now number|nil
+---@return boolean revived
+function SB.TryBotSelfRevive(bot, now)
+	if not IsValid(bot) then return false end
+	if not (ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(bot) and ZSDowned.SelfRevive) then
+		return false
+	end
+	if (bot.ZSSelfRevives or 0) <= 0 then return false end
+	now = now or (CurTime and CurTime() or 0)
+	local mem = bot.D3bot_Mem
+	if mem and (mem._NextSelfReviveCheck or 0) > now then
+		return false
+	end
+	if mem then
+		mem._NextSelfReviveCheck = now + 0.6
+	end
+
+	local rescuer = ZSDowned.GetRescuer and ZSDowned.GetRescuer(bot) or nil
+	local hasRescuer = IsValid(rescuer)
+	local dHp = ZSDowned.GetHealth and ZSDowned.GetHealth(bot) or 0
+	local dMax = ZSDowned.GetHealthMax and ZSDowned.GetHealthMax(bot) or 1
+	local hpFrac = (dMax > 0) and (dHp / dMax) or 1
+
+	local botPos = (ZSDowned.GetDownedPos and ZSDowned.GetDownedPos(bot)) or bot:GetPos()
+	local wc = D3bot.WorldCache
+	local humans = wc and wc.GetHumans and wc.GetHumans() or {}
+	local nearbyAllies = 0
+	for i = 1, #humans do
+		local h = humans[i]
+		if IsValid(h) and h ~= bot and h.Alive and h:Alive()
+			and not (ZSDowned.IsDowned and ZSDowned.IsDowned(h)) then
+			local hMax = h.GetMaxHealth and h:GetMaxHealth() or 100
+			local hHp = h.Health and h:Health() or hMax
+			if hMax > 0 and (hHp / hMax) >= SB.RESCUE_ABORT_HP_FRAC
+				and botPos:DistToSqr(h:GetPos()) <= 650 * 650 then
+				nearbyAllies = nearbyAllies + 1
+			end
+		end
+	end
+
+	local undead = wc and wc.GetUndead and wc.GetUndead() or {}
+	local nearbyDanger = 0
+	for i = 1, #undead do
+		local z = undead[i]
+		if IsValid(z) and z.Alive and z:Alive()
+			and botPos:DistToSqr(z:GetPos()) <= 200 * 200 then
+			nearbyDanger = nearbyDanger + 1
+		end
+	end
+
+	if SB.ShouldSelfRevive(bot, hpFrac, hasRescuer, nearbyAllies, nearbyDanger) then
+		ZSDowned.SelfRevive(bot)
+		return true
+	end
+	return false
+end
+
 --------------------------------------------------------------------------------
 -- 6. Medic & Conservative Engineer Target Finders
 --------------------------------------------------------------------------------
 
----Find injured teammate to heal with medical kit (never steals when ammo == 0).
+---Check whether a medkit has battery AND is off ZS recharge cooldown (`GetNextCharge` / `NextMedKitUse`).
+---@param bot Player
+---@param medkit Entity
+---@param now number|nil
+---@return boolean
+function SB.IsMedkitReady(bot, medkit, now)
+	if not IsValid(bot) or not IsValid(medkit) then return false end
+	if getMedkitAmmo(bot, medkit) <= 0 then return false end
+	now = now or (CurTime and CurTime() or 0)
+	if medkit.GetNextCharge and (medkit:GetNextCharge() or 0) > now then
+		return false
+	end
+	if (bot.NextMedKitUse or 0) > now then
+		return false
+	end
+	return true
+end
+
+---Find injured teammate to heal with medical kit (never steals when ammo == 0 or on cooldown).
 function SB.FindHealTarget(bot, medkit, humans)
 	if not IsValid(bot) or not IsValid(medkit) then return nil, false end
-	if getMedkitAmmo(bot, medkit) <= 0 then return nil, false end
+	if not SB.IsMedkitReady(bot, medkit) then return nil, false end
 
 	local maxHp = bot.GetMaxHealth and bot:GetMaxHealth() or 100
 	local hp = bot.Health and bot:Health() or maxHp
@@ -647,8 +771,29 @@ function SB.FindHealTarget(bot, medkit, humans)
 	return bestAlly, false
 end
 
+local function scoreRepairCandidate(botPos, ent, cur, maxH, bonus, maxDistSqr, now, unreach)
+	if not IsValid(ent) then return nil end
+	if unreach and (unreach[ent] or 0) > now then return nil end
+	if maxH <= 0 or cur <= 0 or cur >= maxH then return nil end
+	local nearPt = ent.NearestPoint and ent:NearestPoint(botPos) or ent:GetPos()
+	local d2 = botPos:DistToSqr(nearPt)
+	if d2 > maxDistSqr then return nil end
+	local hpFrac = cur / maxH
+	local dmgFrac = 1 - hpFrac
+	local criticalBonus = 0
+	if hpFrac < 0.15 then
+		criticalBonus = 65
+	elseif hpFrac < 0.35 then
+		criticalBonus = 35
+	end
+	return dmgFrac * 100 + criticalBonus - mathSqrt(d2) * 0.04 + bonus
+end
+
 ---Find damaged existing barricade (hammer) or deployable (wrench).
 ---CONSERVATIVE ENGINEER: repair-only, NEVER nails new props over player bases!
+---@param bot Player
+---@return Entity|nil ent
+---@return Entity|nil tool
 function SB.FindRepairTarget(bot)
 	if not IsValid(bot) then return nil, nil end
 	local wc = D3bot.WorldCache
@@ -657,6 +802,8 @@ function SB.FindRepairTarget(bot)
 	local botPos = bot:GetPos()
 	local now = CurTime and CurTime() or 0
 	local maxDistSqr = SB.REPAIR_SEARCH_DIST * SB.REPAIR_SEARCH_DIST
+	local mem = bot.D3bot_Mem
+	local unreach = mem and mem.Volatile and mem.Volatile.UnreachableRepair or nil
 
 	local bestEnt, bestTool, bestScore = nil, nil, -1
 
@@ -666,21 +813,16 @@ function SB.FindRepairTarget(bot)
 		local cades = wc.GetBarricades and wc.GetBarricades() or {}
 		for i = 1, #cades do
 			local cade = cades[i]
-			if IsValid(cade) and cade.GetBarricadeHealth and cade.GetMaxBarricadeHealth and cade.GetBarricadeRepairs then
-				local cur = cade:GetBarricadeHealth() or 0
-				local maxH = cade:GetMaxBarricadeHealth() or 0
-				local rep = cade:GetBarricadeRepairs() or 0
-				if maxH > 0 and cur > 0 and cur < maxH and rep > 0.01 then
-					local d2 = botPos:DistToSqr(cade:GetPos())
-					if d2 <= maxDistSqr then
-						local dmgFrac = 1 - (cur / maxH)
-						local score = dmgFrac * 100 - mathSqrt(d2) * 0.04 + 10
-						if score > bestScore then
-							bestScore = score
-							bestEnt = cade
-							bestTool = hammer
-						end
-					end
+			if IsValid(cade) and cade.GetBarricadeHealth and cade.GetMaxBarricadeHealth and cade.GetBarricadeRepairs
+				and (cade:GetBarricadeRepairs() or 0) > 0.01 then
+				local score = scoreRepairCandidate(
+					botPos, cade, cade:GetBarricadeHealth() or 0, cade:GetMaxBarricadeHealth() or 0,
+					10, maxDistSqr, now, unreach
+				)
+				if score and score > bestScore then
+					bestScore = score
+					bestEnt = cade
+					bestTool = hammer
 				end
 			end
 		end
@@ -692,21 +834,16 @@ function SB.FindRepairTarget(bot)
 		local deps = wc.GetDeployables and wc.GetDeployables() or {}
 		for i = 1, #deps do
 			local dep = deps[i]
-			if IsValid(dep) and dep.GetObjectHealth and dep.GetMaxObjectHealth then
-				local cur = dep:GetObjectHealth() or 0
-				local maxH = dep:GetMaxObjectHealth() or 0
-				local recentlyDamaged = dep.m_LastDamaged and (now < dep.m_LastDamaged + 4)
-				if maxH > 0 and cur > 0 and cur < maxH and not recentlyDamaged then
-					local d2 = botPos:DistToSqr(dep:GetPos())
-					if d2 <= maxDistSqr then
-						local dmgFrac = 1 - (cur / maxH)
-						local score = dmgFrac * 100 - mathSqrt(d2) * 0.04
-						if score > bestScore then
-							bestScore = score
-							bestEnt = dep
-							bestTool = wrench
-						end
-					end
+			if IsValid(dep) and dep.GetObjectHealth and dep.GetMaxObjectHealth
+				and not (dep.m_LastDamaged and (now < dep.m_LastDamaged + 4)) then
+				local score = scoreRepairCandidate(
+					botPos, dep, dep:GetObjectHealth() or 0, dep:GetMaxObjectHealth() or 0,
+					0, maxDistSqr, now, unreach
+				)
+				if score and score > bestScore then
+					bestScore = score
+					bestEnt = dep
+					bestTool = wrench
 				end
 			end
 		end
@@ -716,18 +853,85 @@ function SB.FindRepairTarget(bot)
 end
 
 --------------------------------------------------------------------------------
--- 7. Real ZS Economy: Resupply Box & Arsenal Crate Points Shop
+-- 7. Real ZS Economy: Resupply Box & Arsenal Crate / Sigil Points Shop
 --------------------------------------------------------------------------------
 
-local function findNearestDeployableOfClass(pos, className, maxDist)
+---Check whether `bot` is eligible to use a resupply box right now (respects ZS cooldown & Stowage).
+---@param bot Player
+---@param now number|nil
+---@return boolean
+function SB.CanUseResupplyBox(bot, now)
+	if not IsValid(bot) then return false end
+	local gm = GAMEMODE
+	if gm and gm.GetWave and gm:GetWave() <= 0 then return false end
+	now = now or (CurTime and CurTime() or 0)
+	local stowage = SKILL_STOWAGE and bot.IsSkillActive and bot:IsSkillActive(SKILL_STOWAGE)
+	if stowage then
+		return (bot.StowageCaches or 0) > 0
+	end
+	return now >= (bot.NextResupplyUse or 0)
+end
+
+---Score a candidate supply/shop station strictly by distance and safety (enemy proximity & gas),
+---never by entity type. Lower cost is better; returns math.huge if out of maxDist.
+---@param botPos Vector
+---@param stationPos Vector
+---@param maxDist number|nil
+---@param enemies table|nil
+---@param gasList table|nil
+---@return number cost
+---@return number distSqr
+function SB.ScoreSupplyStationCost(botPos, stationPos, maxDist, enemies, gasList)
+	if not botPos or not stationPos then return math.huge, math.huge end
+	local d2 = botPos:DistToSqr(stationPos)
+	local limit = maxDist or SB.SUPPLY_SEARCH_DIST
+	if d2 > limit * limit then return math.huge, d2 end
+	local cost = mathSqrt(d2)
+
+	-- Penalize stations near zombies so bots never walk into an ambush to shop/resupply
+	if enemies and #enemies > 0 then
+		local dangerR2 = 420 * 420
+		for i = 1, #enemies do
+			local e = enemies[i]
+			if IsValid(e) and e.GetPos then
+				local ed2 = stationPos:DistToSqr(e:GetPos())
+				if ed2 < dangerR2 then
+					local ed = mathSqrt(ed2)
+					cost = cost + (1 - ed / 420) * 950
+				end
+			end
+		end
+	end
+
+	-- Penalize stations enveloped in poison gas
+	if gasList and #gasList > 0 then
+		local gox, goy = SB.ComputeGasAvoidanceOffset(stationPos, gasList, SB.GAS_AVOID_RADIUS)
+		if (gox * gox + goy * goy) > 100 then
+			cost = cost + mathSqrt(gox * gox + goy * goy) * 6.0
+		end
+	end
+
+	return cost, d2
+end
+
+---Find the best resupply box ranked strictly by distance and safety.
+---@param bot Player
+---@param enemies table|nil
+---@param gasList table|nil
+---@return Entity|nil ent
+---@return number distSqr
+function SB.FindResupplyBox(bot, enemies, gasList)
+	if not SB.CanUseResupplyBox(bot) then return nil, math.huge end
 	local wc = D3bot.WorldCache
 	local deps = wc and wc.GetDeployables and wc.GetDeployables() or {}
-	local best, bestDistSqr = nil, (maxDist or SB.SUPPLY_SEARCH_DIST) ^ 2
+	local botPos = bot:GetPos()
+	local best, bestCost, bestDistSqr = nil, math.huge, math.huge
 	for i = 1, #deps do
 		local ent = deps[i]
-		if IsValid(ent) and ent:GetClass() == className then
-			local d2 = pos:DistToSqr(ent:GetPos())
-			if d2 < bestDistSqr then
+		if IsValid(ent) and ent:GetClass() == "prop_resupplybox" then
+			local cost, d2 = SB.ScoreSupplyStationCost(botPos, ent:GetPos(), SB.SUPPLY_SEARCH_DIST, enemies, gasList)
+			if cost < bestCost then
+				bestCost = cost
 				bestDistSqr = d2
 				best = ent
 			end
@@ -736,17 +940,47 @@ local function findNearestDeployableOfClass(pos, className, maxDist)
 	return best, bestDistSqr
 end
 
-function SB.FindResupplyBox(bot)
+---Find the best valid Points Shop station (both `prop_arsenalcrate` AND uncorrupted `prop_obj_sigil`,
+---matching native ZS `meta:NearArsenalCrate()`), chosen purely by distance and safety.
+---@param bot Player
+---@param enemies table|nil
+---@param gasList table|nil
+---@return Entity|nil ent
+---@return number distSqr
+function SB.FindShopStation(bot, enemies, gasList)
 	if not IsValid(bot) then return nil, math.huge end
-	local gm = GAMEMODE
-	if gm and gm.GetWave and gm:GetWave() <= 0 then return nil, math.huge end
-	return findNearestDeployableOfClass(bot:GetPos(), "prop_resupplybox", SB.SUPPLY_SEARCH_DIST)
+	local wc = D3bot.WorldCache
+	local botPos = bot:GetPos()
+	local best, bestCost, bestDistSqr = nil, math.huge, math.huge
+
+	local function consider(ent)
+		if not IsValid(ent) then return end
+		local cost, d2 = SB.ScoreSupplyStationCost(botPos, ent:GetPos(), SB.SUPPLY_SEARCH_DIST, enemies, gasList)
+		if cost < bestCost then
+			bestCost = cost
+			bestDistSqr = d2
+			best = ent
+		end
+	end
+
+	local deps = wc and wc.GetDeployables and wc.GetDeployables() or {}
+	for i = 1, #deps do
+		local ent = deps[i]
+		if IsValid(ent) and ent:GetClass() == "prop_arsenalcrate" then
+			consider(ent)
+		end
+	end
+
+	local sigils = wc and wc.GetSigils and wc.GetSigils(true) or {}
+	for i = 1, #sigils do
+		consider(sigils[i])
+	end
+
+	return best, bestDistSqr
 end
 
-function SB.FindArsenalCrate(bot)
-	if not IsValid(bot) then return nil, math.huge end
-	return findNearestDeployableOfClass(bot:GetPos(), "prop_arsenalcrate", SB.SUPPLY_SEARCH_DIST)
-end
+-- Backwards-compatible alias
+SB.FindArsenalCrate = SB.FindShopStation
 
 ---Estimate whether bot needs ammo from a resupply box or points shop.
 function SB.NeedsAmmoSupply(bot)
@@ -780,43 +1014,74 @@ function SB.NeedsAmmoSupply(bot)
 	return false, bestNeedWeapon
 end
 
----Pure shop decision function: returns itemId or nil.
----NEVER purchases deployables (turrets/arsenal crates/resupply boxes) to avoid blocking human bases.
----@param bot GPlayer
+---Pure shop decision function: returns PointShop item signature or nil.
+---Strictly enforces PointShop=true (`ps_*` prefix per sh_options.lua), SkillRequirement,
+---NoClassicMode, NoZombieEscape, Tier unlock (including wave-break wave+1), and NEVER
+---purchases deployables (turrets/arsenal crates/resupply boxes).
+---@param bot Player
 ---@param role string
 ---@param points number
 ---@param wave number
 ---@param hasDefenseCades boolean
 ---@param hasDeployables boolean
 ---@param itemsTable table|nil Override GAMEMODE.Items for unit tests
+---@param waveActive boolean|nil Optional override for GAMEMODE:GetWaveActive()
 ---@return string|nil itemId
-function SB.ChooseShopPurchase(bot, role, points, wave, hasDefenseCades, hasDeployables, itemsTable)
+function SB.ChooseShopPurchase(bot, role, points, wave, hasDefenseCades, hasDeployables, itemsTable, waveActive)
 	points = points or 0
-	if points < 10 then return nil end
+	if points < 5 then return nil end
 	wave = mathMax(1, wave or 1)
 	local gm = GAMEMODE
 	local discount = (bot and bot.ArsenalDiscount) or 1
 	local classic = gm and gm.IsClassicMode and gm:IsClassicMode() or false
+	local zEscape = gm and gm.ZombieEscape == true or false
+	local isWaveActive = waveActive
+	if isWaveActive == nil then
+		isWaveActive = (not gm or not gm.GetWaveActive) and true or (gm:GetWaveActive() == true)
+	end
+	local effectiveWave = wave + (isWaveActive and 0 or 1)
 	local items = itemsTable or (gm and gm.Items)
 
-	local function canAfford(id, rawPrice)
+	-- Match sv_concommands.lua:99 Tier lock exemptions (LockItemTiers/ObjectiveMap/ZombieEscape/Classic/custom wave count)
+	local lockTiers = (not gm)
+		or (gm.LockItemTiers ~= false
+			and not gm.ObjectiveMap
+			and not zEscape
+			and not classic
+			and (not gm.GetNumberOfWaves or not gm.NumberOfWaves or gm:GetNumberOfWaves() == gm.NumberOfWaves))
+
+	local function isItemAllowed(it)
+		if type(it) ~= "table" or not it.PointShop then return false end
+		if classic and it.NoClassicMode then return false end
+		if zEscape and it.NoZombieEscape then return false end
+		if it.SkillRequirement and not (bot and bot.IsSkillActive and bot:IsSkillActive(it.SkillRequirement)) then
+			return false
+		end
+		if it.Tier and lockTiers and it.Tier > effectiveWave then
+			return false
+		end
+		return true
+	end
+
+	local function canAfford(id, it, fallbackPrice)
+		if not isItemAllowed(it) then return false end
+		local rawPrice = it.Price or fallbackPrice
 		if not rawPrice then return false end
-		local cost = mathFloor(rawPrice * discount)
+		local cost = it.AmmoAmount and mathMax(1, math.ceil(rawPrice * discount)) or mathFloor(rawPrice * discount)
 		if points < cost then return false end
 		if gm and gm.HasItemStocks and not gm:HasItemStocks(id) then return false end
 		return true
 	end
 
-	local function lookup(id)
+	local function findById(id)
 		if itemsTable and itemsTable[id] then return itemsTable[id] end
 		if FindItem then
 			local it = FindItem(id)
 			if it then return it end
 		end
 		if items then
-			for i = 1, #items do
-				local it = items[i]
-				if it and (it.Signature == id or it.ID == id) then
+			for _, it in pairs(items) do
+				if type(it) == "table" and (it.Signature == id or it.ID == id) then
 					return it
 				end
 			end
@@ -824,22 +1089,66 @@ function SB.ChooseShopPurchase(bot, role, points, wave, hasDefenseCades, hasDepl
 		return nil
 	end
 
+	-- GM:AddPointShopItem auto-prefixes "ps_" (sh_options.lua:182). Prefer "ps_<sig>" with PointShop=true,
+	-- and only fall back to raw <sig> if it ALSO has PointShop=true (never Worth-only starter items!).
+	local function lookupPointShop(baseSig)
+		local psId = (string.sub(baseSig, 1, 3) == "ps_") and baseSig or ("ps_" .. baseSig)
+		local it = findById(psId)
+		if it and it.PointShop then
+			return it.Signature or it.ID or psId, it
+		end
+		local raw = findById(baseSig)
+		if raw and raw.PointShop then
+			return raw.Signature or raw.ID or baseSig, raw
+		end
+		return nil, nil
+	end
+
+	local function findAmmoItem(ammoName)
+		if not ammoName or ammoName == "" then return nil, nil end
+		local lowerAmmo = string.lower(ammoName)
+		-- Exact match against real ZS PointShop ammo items (Category == ITEMCAT_AMMO + item.AmmoType)
+		if items then
+			for k, it in pairs(items) do
+				if type(it) == "table" and it.PointShop
+					and (not ITEMCAT_AMMO or it.Category == ITEMCAT_AMMO)
+					and it.AmmoType
+					and string.lower(tostring(it.AmmoType)) == lowerAmmo then
+					local sig = it.Signature or it.ID or (type(k) == "string" and k or nil)
+					if sig then return sig, it end
+				end
+			end
+		end
+		return lookupPointShop(lowerAmmo)
+	end
+
 	-- 1. Role tool if missing
 	if role == SB.ROLES.MEDIC and not SB.GetMedkit(bot) then
-		local it = lookup("medkit")
-		if it and canAfford("medkit", it.Price or 15) then
-			return "medkit"
+		local id, it = lookupPointShop("medkit")
+		if id and canAfford(id, it, 15) then
+			return id
 		end
 	elseif role == SB.ROLES.ENGINEER and not classic then
 		if hasDefenseCades and not SB.GetHammer(bot) then
-			local it = lookup("crphmr")
-			if it and canAfford("crphmr", it.Price or 25) then
-				return "crphmr"
+			local id, it = lookupPointShop("crphmr")
+			if id and canAfford(id, it, 25) then
+				return id
 			end
 		elseif hasDeployables and not SB.GetWrench(bot) then
-			local it = lookup("wrench")
-			if it and canAfford("wrench", it.Price or 20) then
-				return "wrench"
+			local id, it = lookupPointShop("wrench")
+			if id and canAfford(id, it, 20) then
+				return id
+			end
+		end
+	end
+
+	-- 1b. Medic battery top-up when carrying a medkit with critically low battery
+	if role == SB.ROLES.MEDIC then
+		local mk = SB.GetMedkit(bot)
+		if IsValid(mk) and getMedkitAmmo(bot, mk) < 15 then
+			local id, it = findAmmoItem("Battery")
+			if id and canAfford(id, it, 8) then
+				return id
 			end
 		end
 	end
@@ -850,10 +1159,9 @@ function SB.ChooseShopPurchase(bot, role, points, wave, hasDefenseCades, hasDepl
 		local ammoId = lowWep.GetPrimaryAmmoType and lowWep:GetPrimaryAmmoType() or -1
 		local ammoName = (ammoId and ammoId >= 0 and game and game.GetAmmoName) and game.GetAmmoName(ammoId) or nil
 		if ammoName and ammoName ~= "" then
-			local shopId = "ps_" .. string.lower(ammoName)
-			local it = lookup(shopId)
-			if it and it.PointShop and canAfford(shopId, it.Price or 10) then
-				return shopId
+			local id, it = findAmmoItem(ammoName)
+			if id and canAfford(id, it, 5) then
+				return id
 			end
 		end
 	end
@@ -876,12 +1184,10 @@ function SB.ChooseShopPurchase(bot, role, points, wave, hasDefenseCades, hasDepl
 		local wantUpgrade = (not hasNonStarter) or (points >= 90)
 		if wantUpgrade then
 			local bestId, bestPrice = nil, -1
-			for _, it in pairs(items) do
-				if type(it) == "table" and it.PointShop and it.Category == ITEMCAT_GUNS
-					and it.SWEP and not (classic and it.NoClassicMode)
-					and (not it.Tier or it.Tier <= wave)
-					and not (bot.HasWeapon and bot:HasWeapon(it.SWEP)) then
-					local id = it.Signature or it.ID
+			for k, it in pairs(items) do
+				if isItemAllowed(it) and it.Category == ITEMCAT_GUNS
+					and it.SWEP and not (bot.HasWeapon and bot:HasWeapon(it.SWEP)) then
+					local id = it.Signature or it.ID or (type(k) == "string" and k or nil)
 					local cost = mathFloor((it.Price or 9999) * discount)
 					if id and cost > bestPrice and cost <= points
 						and (not gm or not gm.HasItemStocks or gm:HasItemStocks(id)) then
@@ -892,6 +1198,27 @@ function SB.ChooseShopPurchase(bot, role, points, wave, hasDefenseCades, hasDepl
 			end
 			if bestId then
 				return bestId
+			end
+		end
+
+		-- 4. Secondary tactical consumables once the bot already owns a primary gun:
+		--    (a) PvE self-revive kit (1 per bot when ZSDowned is enabled)
+		--    (b) Frag grenade for Phase 2 cluster throws when points are plentiful
+		if hasNonStarter and not classic and not zEscape then
+			if ZSDowned and (ZSDowned.Limit or 0) > 0 and (bot.ZSSelfRevives or 0) <= 0 then
+				local minReserve = (isWaveActive == false) and 45 or 65
+				if points >= minReserve then
+					local id, it = lookupPointShop("selfrevive")
+					if id and canAfford(id, it, 40) then
+						return id
+					end
+				end
+			end
+			if points >= 85 and not SB.FindReadyGrenade(bot) then
+				local id, it = lookupPointShop("grenade")
+				if id and canAfford(id, it, 35) then
+					return id
+				end
 			end
 		end
 	end
@@ -921,6 +1248,221 @@ function SB.TryShopPurchase(bot, role)
 	end
 	bot:ConCommand("zs_pointsshopbuy " .. tostring(itemId))
 	return true
+end
+
+---Find an upgradable primary weapon and the safest nearby `prop_remantler` when the bot
+---has enough real `scrap` ammo (never cheats scrap or burns points without scrap).
+---@param bot Player
+---@param enemies table|nil
+---@param gasList table|nil
+---@param swapApi table|nil Optional ZSWeaponSwap override for pure tests
+---@return Entity|nil remantler
+---@return Entity|nil weapon
+---@return number distSqr
+function SB.FindUpgradeTarget(bot, enemies, gasList, swapApi)
+	if not IsValid(bot) or not bot.GetWeapons or not bot.GetAmmoCount then
+		return nil, nil, math.huge
+	end
+	local scrap = bot:GetAmmoCount("scrap") or 0
+	if scrap <= 0 then return nil, nil, math.huge end
+
+	local swap = swapApi or ZSWeaponSwap
+	local gm = GAMEMODE
+	local weps = bot:GetWeapons()
+	local bestWep, bestTier, bestCharge = nil, 99, math.huge
+
+	for i = 1, #weps do
+		local w = weps[i]
+		if IsValid(w) then
+			local cls = w:GetClass()
+			if not isToolOrNonCombat(cls) and not STARTER_WEAPONS[cls] then
+				local wtbl = (weapons and weapons.Get and weapons.Get(cls)) or w
+				local maxClip = w.GetMaxClip1 and w:GetMaxClip1() or 0
+				if maxClip > 0 and wtbl then
+					local curTier = tonumber(wtbl.QualityTier) or 0
+					local desiredTier = curTier + 1
+					local upgradable = true
+					if swap and swap.IsUpgradable then
+						upgradable = swap.IsUpgradable(wtbl) == true
+					else
+						upgradable = curTier < 3
+					end
+					if upgradable then
+						local charge = (swap and swap.GetUpgradeCharge) and swap.GetUpgradeCharge(wtbl, desiredTier) or 30
+						if charge and charge > 0 and scrap >= charge then
+							local alreadyOwned = false
+							if gm and gm.GetWeaponClassOfQuality then
+								local baseCls = (not wtbl.QualityTier) and cls or wtbl.BaseQuality
+								local upgCls = gm:GetWeaponClassOfQuality(baseCls, desiredTier, wtbl.Branch)
+								if upgCls and bot.HasWeapon and bot:HasWeapon(upgCls) then
+									alreadyOwned = true
+								elseif weapons and weapons.Get and upgCls and not weapons.Get(upgCls) then
+									alreadyOwned = true
+								end
+							end
+							if not alreadyOwned and (curTier < bestTier or (curTier == bestTier and charge < bestCharge)) then
+								bestTier = curTier
+								bestCharge = charge
+								bestWep = w
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if not IsValid(bestWep) then return nil, nil, math.huge end
+
+	local wc = D3bot.WorldCache
+	local deps = wc and wc.GetDeployables and wc.GetDeployables() or {}
+	local botPos = bot:GetPos()
+	local bestRem, bestCost, bestDistSqr = nil, math.huge, math.huge
+	for i = 1, #deps do
+		local ent = deps[i]
+		if IsValid(ent) and ent:GetClass() == "prop_remantler" then
+			local cost, d2 = SB.ScoreSupplyStationCost(botPos, ent:GetPos(), 1200, enemies, gasList)
+			if cost < bestCost then
+				bestCost = cost
+				bestDistSqr = d2
+				bestRem = ent
+			end
+		end
+	end
+
+	if not IsValid(bestRem) then return nil, nil, math.huge end
+	return bestRem, bestWep, bestDistSqr
+end
+
+---Execute a legitimate `zs_upgrade` at a nearby `prop_remantler`.
+---@param bot Player
+---@param targetWep Entity|nil
+---@return boolean
+function SB.TryRemantleUpgrade(bot, targetWep)
+	if D3bot.SurvivorRealEconomy == false then return false end
+	if not IsValid(bot) then return false end
+	if not (bot.NearRemantler and bot:NearRemantler()) then return false end
+	if IsValid(targetWep) and bot.GetActiveWeapon and bot:GetActiveWeapon() ~= targetWep and bot.SelectWeapon then
+		bot:SelectWeapon(targetWep:GetClass())
+	end
+	if concommand and concommand.Run then
+		concommand.Run(bot, "zs_upgrade", {})
+		return true
+	end
+	bot:ConCommand("zs_upgrade")
+	return true
+end
+
+---Pick a legitimate native `GM.StartLoadouts` entry matching the bot's squad role.
+---Solves the GMod shared-SteamID64() collision in `GAMEMODE.CheckedOut` where bots #2..N
+---receive no Worth starting equipment and spawn unarmed.
+---@param role string
+---@param startLoadouts table|nil
+---@param hasDefenseObjects boolean
+---@param randIndexFn function|nil
+---@return table|nil loadout
+function SB.ChooseInitialBotLoadout(role, startLoadouts, hasDefenseObjects, randIndexFn)
+	if not startLoadouts or #startLoadouts == 0 then return nil end
+
+	local function loadoutContains(list, needle)
+		for i = 1, #list do
+			if list[i] == needle then return true end
+		end
+		return false
+	end
+
+	if role == SB.ROLES.MEDIC then
+		for i = 1, #startLoadouts do
+			if loadoutContains(startLoadouts[i], "medkit") then
+				return startLoadouts[i]
+			end
+		end
+	elseif role == SB.ROLES.ENGINEER and hasDefenseObjects then
+		for i = 1, #startLoadouts do
+			if loadoutContains(startLoadouts[i], "crphmr") then
+				return startLoadouts[i]
+			end
+		end
+	end
+
+	-- Assault (or fallback): prefer standard gun loadouts (skip deployable/minelayer/hammer-only packs)
+	local gunLoadouts = {}
+	for i = 1, #startLoadouts do
+		local entry = startLoadouts[i]
+		if not loadoutContains(entry, "minelayer") and not loadoutContains(entry, "crphmr") and not loadoutContains(entry, "medkit") then
+			gunLoadouts[#gunLoadouts + 1] = entry
+		end
+	end
+	local pool = (#gunLoadouts > 0) and gunLoadouts or startLoadouts
+	local idx = randIndexFn and randIndexFn(#pool) or math.random(#pool)
+	idx = mathMax(1, mathMin(#pool, idx))
+	return pool[idx]
+end
+
+---Ensure a newly spawned human bot receives legitimate Worth starting gear once per round
+---(isolated per-bot via `bot.D3bot_WorthCheckedOut`, never clobbering other bots' shared SteamID64).
+---@param bot Player
+---@param role string|nil
+---@return boolean granted
+function SB.EnsureBotStartingLoadout(bot, role)
+	if not IsValid(bot) or (bot.IsBot and not bot:IsBot()) then return false end
+	if bot.D3bot_WorthCheckedOut then return false end
+	local gm = GAMEMODE
+	if not gm or gm.ZombieEscape or gm.StartingLoadout or gm.OverrideStartingWorth then
+		bot.D3bot_WorthCheckedOut = true
+		return false
+	end
+	if (gm.StartingWorth or 0) <= 0 or (gm.GetWave and gm:GetWave() >= 2) then
+		bot.D3bot_WorthCheckedOut = true
+		return false
+	end
+
+	-- Already equipped with a real combat weapon (e.g. scenario bench or previous checkout)
+	local weps = bot.GetWeapons and bot:GetWeapons() or {}
+	for i = 1, #weps do
+		local w = weps[i]
+		if IsValid(w) then
+			local cls = w:GetClass()
+			if not isToolOrNonCombat(cls) and cls ~= "weapon_zs_swissarmyknife" then
+				bot.D3bot_WorthCheckedOut = true
+				return false
+			end
+		end
+	end
+
+	local startLoadouts = gm.StartLoadouts
+	if not startLoadouts or #startLoadouts == 0 or not FindStartingItem then
+		return false
+	end
+	local wc = D3bot.WorldCache
+	local hasDef = wc and ((wc.GetBarricades and #(wc.GetBarricades() or {}) > 0)
+		or (wc.GetDeployables and #(wc.GetDeployables() or {}) > 0)) or false
+	local loadout = SB.ChooseInitialBotLoadout(role or SB.GetBotRole(bot), startLoadouts, hasDef)
+	if not loadout then return false end
+
+	bot.D3bot_WorthCheckedOut = true
+	local grantedAny = false
+	for i = 1, #loadout do
+		local tab = FindStartingItem(loadout[i])
+		if tab then
+			if tab.Callback then
+				tab.Callback(bot)
+				grantedAny = true
+			elseif tab.SWEP then
+				if bot.AddInventoryItem and bot:AddInventoryItem(tab.SWEP) then
+					grantedAny = true
+				else
+					if bot.StripWeapon then bot:StripWeapon(tab.SWEP) end
+					if bot.Give then bot:Give(tab.SWEP) end
+					grantedAny = true
+				end
+			end
+		end
+	end
+	if grantedAny and gamemode and gamemode.Call then
+		gamemode.Call("RemoveDuplicateAmmo", bot)
+	end
+	return grantedAny
 end
 
 --------------------------------------------------------------------------------
@@ -1061,7 +1603,7 @@ end
 
 ---Find a zombie cluster suitable for throwing a grenade (>= minCluster enemies within clusterRadius,
 ---centroid within [minDist, maxDist] so bot never blows itself up).
----@return GVector|nil aimPos
+---@return Vector|nil aimPos
 ---@return integer clusterCount
 function SB.FindGrenadeClusterTarget(botPos, enemies, minCluster, minDist, maxDist, clusterRadius)
 	if not botPos or not enemies or #enemies < (minCluster or 3) then
@@ -1308,6 +1850,179 @@ function SB.ScoreDefenseSpot(pos, cadePos, nearestEnemyPos, gasList, zombieSpawn
 	return score
 end
 
+---Find a visible enemy Flesh Creeper nest (`prop_creepernest`) within range to destroy
+---when no immediate zombie threat is pressuring the survivor.
+---@param bot Player
+---@param nests table|nil
+---@param canShootFn function|nil
+---@param maxDist number|nil
+---@return Entity|nil nest
+function SB.FindVisibleCreeperNest(bot, nests, canShootFn, maxDist)
+	if not IsValid(bot) or not nests or #nests == 0 then return nil end
+	local bp = bot:GetPos()
+	local limit = maxDist or 850
+	local limitSqr = limit * limit
+	local bestNest, bestScore = nil, -math.huge
+
+	for i = 1, #nests do
+		local nest = nests[i]
+		if IsValid(nest) and not nest.Destroyed then
+			local hp = (nest.GetNestHealth and nest:GetNestHealth()) or 1
+			if hp > 0 then
+				local d2 = bp:DistToSqr(nest:GetPos())
+				if d2 <= limitSqr then
+					local visible = (not canShootFn) or canShootFn(bot, nest)
+					if visible then
+						local built = nest.GetNestBuilt and nest:GetNestBuilt() == true
+						local maxHp = (nest.GetNestMaxHealth and nest:GetNestMaxHealth()) or mathMax(hp, 1)
+						local lowHpBonus = (maxHp > 0) and ((1 - clamp01(hp / maxHp)) * 25) or 0
+						local score = (built and 60 or 40) + lowHpBonus - mathSqrt(d2) * 0.05
+						if score > bestScore then
+							bestScore = score
+							bestNest = nest
+						end
+					end
+				end
+			end
+		end
+	end
+	return bestNest
+end
+
+---Distribute multiple survivor bots across a multi-barricade defense line instead of stacking
+---everyone behind the single closest prop. Balances distance, enemy pressure, barricade damage,
+---ally crowding penalty, and slight stickiness to the bot's current assigned barricade.
+---@param bot Player
+---@param botPos Vector
+---@param barricades table|nil
+---@param humans table|nil
+---@param enemies table|nil
+---@param maxDist number|nil
+---@param prevCade Entity|nil
+---@return Entity|nil cade
+function SB.PickDefenseBarricade(bot, botPos, barricades, humans, enemies, maxDist, prevCade)
+	if not botPos or not barricades or #barricades == 0 then return nil end
+	local limit = maxDist or 6000
+	local limitSqr = limit * limit
+	local bestCade, bestScore = nil, -math.huge
+
+	for i = 1, #barricades do
+		local cade = barricades[i]
+		if IsValid(cade) and cade.GetPos then
+			local cp = cade:GetPos()
+			local d2 = botPos:DistToSqr(cp)
+			if d2 <= limitSqr then
+				local dist = mathSqrt(d2)
+				local score = 120 - dist * 0.045
+
+				-- Sticky bonus to prevent oscillation between two equidistant cades
+				if prevCade == cade then
+					score = score + 14
+				end
+
+				-- Threat / damage bonus: draw defenders toward active breach points
+				if cade.GetBarricadeHealth and cade.GetMaxBarricadeHealth then
+					local mx = cade:GetMaxBarricadeHealth() or 0
+					local cur = cade:GetBarricadeHealth() or 0
+					if mx > 0 and cur > 0 and cur < mx then
+						score = score + (1 - cur / mx) * 35
+					end
+				end
+				if enemies and #enemies > 0 then
+					local nearestED2 = math.huge
+					for j = 1, #enemies do
+						local e = enemies[j]
+						if IsValid(e) and e.GetPos then
+							local ed2 = cp:DistToSqr(e:GetPos())
+							if ed2 < nearestED2 then nearestED2 = ed2 end
+						end
+					end
+					if nearestED2 < 650 * 650 then
+						score = score + (1 - mathSqrt(nearestED2) / 650) * 38
+					end
+				end
+
+				-- Crowding penalty: spread teammates across distinct defense points (>140u apart)
+				if humans and #humans > 1 then
+					local crowdCount = 0
+					for j = 1, #humans do
+						local h = humans[j]
+						if h ~= bot and IsValid(h) and h.Alive and h:Alive() and h.GetPos then
+							if h:GetPos():DistToSqr(cp) <= 185 * 185 then
+								crowdCount = crowdCount + 1
+							end
+						end
+					end
+					score = score - crowdCount * 28
+				end
+
+				if score > bestScore then
+					bestScore = score
+					bestCade = cade
+				end
+			end
+		end
+	end
+
+	return bestCade
+end
+
+---Compute a safe Recast-friendly retreat anchor when kiting zombies (away from threat cluster,
+---biased toward friendly defense/sigil/allies and away from gas hazards).
+---@param botPos Vector
+---@param enemies table|nil
+---@param safeAnchorPos Vector|nil Optional friendly barricade/sigil/ally centroid
+---@param gasList table|nil
+---@param retreatDist number|nil
+---@return Vector|nil retreatPos
+function SB.ComputeSafeRetreatPoint(botPos, enemies, safeAnchorPos, gasList, retreatDist)
+	if not botPos or not enemies or #enemies == 0 then return nil end
+	local dist = retreatDist or 340
+	local awayX, awayY = 0, 0
+	for i = 1, #enemies do
+		local e = enemies[i]
+		if IsValid(e) and e.GetPos then
+			local ep = e:GetPos()
+			local dx, dy = botPos.x - ep.x, botPos.y - ep.y
+			local d = mathSqrt(dx * dx + dy * dy)
+			if d > 1 then
+				local w = 1 / (1 + d / 220)
+				awayX = awayX + (dx / d) * w
+				awayY = awayY + (dy / d) * w
+			end
+		end
+	end
+	local len = mathSqrt(awayX * awayX + awayY * awayY)
+	if len < 0.01 then return nil end
+	awayX, awayY = awayX / len, awayY / len
+
+	-- Blend gently toward friendly anchor (barricade/sigil/allies) so kiting doesn't isolate the bot
+	if safeAnchorPos then
+		local ax, ay = safeAnchorPos.x - botPos.x, safeAnchorPos.y - botPos.y
+		local alen = mathSqrt(ax * ax + ay * ay)
+		if alen > 60 then
+			ax, ay = ax / alen, ay / alen
+			-- Only blend if anchor is not directly behind the charging zombies
+			if (ax * awayX + ay * awayY) > -0.35 then
+				awayX = awayX * 0.70 + ax * 0.30
+				awayY = awayY * 0.70 + ay * 0.30
+				local nlen = mathSqrt(awayX * awayX + awayY * awayY)
+				if nlen > 0.01 then
+					awayX, awayY = awayX / nlen, awayY / nlen
+				end
+			end
+		end
+	end
+
+	local cand = Vector(botPos.x + awayX * dist, botPos.y + awayY * dist, botPos.z)
+	if gasList and #gasList > 0 then
+		local gox, goy = SB.ComputeGasAvoidanceOffset(cand, gasList, SB.GAS_AVOID_RADIUS)
+		cand.x = cand.x + gox
+		cand.y = cand.y + goy
+	end
+	return cand
+end
+
 --------------------------------------------------------------------------------
 -- 9. IAUS Tactical Intent Scoring (8 Survivor Intents)
 --------------------------------------------------------------------------------
@@ -1389,14 +2104,30 @@ function SB.EvaluateIntents(ctx, prevIntent, prevIntentAge)
 		repairScore = C.CompensatedProduct(scratchFactors, 3) * (calmBreak and 0.98 or 0.92)
 	end
 
-	-- 7. resupply_shop (real economy ammo top-up or shop visit)
+	-- 7. resupply_shop (real economy ammo top-up, shop visit, or remantler weapon upgrade)
 	local supplyScore = 0
 	if ctx.hasSupplyTarget and dangerCount == 0 then
-		local urgency = ctx.needsAmmo and 0.92 or (ctx.canShopUpgrade and 0.68 or 0)
+		local calmBreak = (ctx.waveActive == false) or (nearestEnemyDist > 650)
+		local urgency, weight = 0, 0
+		if ctx.needsAmmo then
+			urgency = 0.92
+			weight = 0.92
+		elseif ctx.canShopUpgrade then
+			if calmBreak or ctx.needsRoleTool then
+				urgency = 0.86
+				weight = 0.82
+			else
+				urgency = 0.76
+				weight = 0.78
+			end
+		elseif ctx.canRemantleUpgrade and calmBreak then
+			urgency = 0.82
+			weight = 0.79
+		end
 		if urgency > 0 then
 			scratchFactors[1] = urgency
 			scratchFactors[2] = C.Inverse(ctx.supplyDist or 400, 700) * 0.5 + 0.5
-			supplyScore = C.CompensatedProduct(scratchFactors, 2) * (ctx.needsAmmo and 0.92 or 0.72)
+			supplyScore = C.CompensatedProduct(scratchFactors, 2) * weight
 		end
 	end
 
@@ -1437,6 +2168,16 @@ end
 -- 10. Runtime Think Entry (called from Survivor_Fallback.ThinkFunction)
 --------------------------------------------------------------------------------
 local scratchCtx = {}
+local scratchSurvBots = {}
+local scratchRealHumans = {}
+local scratchCandidates = {}
+local scratchLosTrace = { mask = MASK_SOLID_BRUSHONLY }
+
+local function clearTail(tbl, newLen)
+	for i = newLen + 1, #tbl do
+		tbl[i] = nil
+	end
+end
 
 ---Run one tactical decision update for a survivor bot.
 ---Populates `mem.Volatile` fields (`SurvIntent`, `SurvRole`, `RescueTarget`, `HealTarget`,
@@ -1457,19 +2198,30 @@ function SB.EvaluateThink(bot, handler, state)
 	local role = SB.GetBotRole(bot, now)
 	vol.SurvRole = role
 
+	-- Ensure bots spawning pre-round / wave 1 receive legitimate Worth starting gear
+	-- (per-bot isolated flag avoids GMod's shared-SteamID64 CheckedOut collision).
+	if not bot.D3bot_WorthCheckedOut and D3bot.SurvivorRealEconomy ~= false then
+		SB.EnsureBotStartingLoadout(bot, role)
+	end
+
 	local humans = wc and wc.GetHumans and wc.GetHumans() or {}
-	local survBots = {}
-	local realHumans = {}
+	local survBots = scratchSurvBots
+	local realHumans = scratchRealHumans
+	local sbCount, rhCount = 0, 0
 	for i = 1, #humans do
 		local h = humans[i]
 		if IsValid(h) and h.Alive and h:Alive() then
 			if h.D3bot_Mem then
-				survBots[#survBots + 1] = h
+				sbCount = sbCount + 1
+				survBots[sbCount] = h
 			else
-				realHumans[#realHumans + 1] = h
+				rhCount = rhCount + 1
+				realHumans[rhCount] = h
 			end
 		end
 	end
+	clearTail(survBots, sbCount)
+	clearTail(realHumans, rhCount)
 
 	local maxHp = bot.GetMaxHealth and bot:GetMaxHealth() or 100
 	local hp = bot.Health and bot:Health() or maxHp
@@ -1488,6 +2240,7 @@ function SB.EvaluateThink(bot, handler, state)
 	local bestEnemy, bestScore = nil, -1
 	local nearestEnemyDist = math.huge
 	local nearestEnemyPos = nil
+	local bestEnemyCanShoot = false
 	for i = 1, #state.closeEnemies do
 		local v = state.closeEnemies[i]
 		local d = botPos:Distance(v:GetPos())
@@ -1500,10 +2253,28 @@ function SB.EvaluateThink(bot, handler, state)
 		if sc > bestScore then
 			bestScore = sc
 			bestEnemy = v
+			bestEnemyCanShoot = canShoot
 		end
 	end
 	if IsValid(bestEnemy) then
-		mem.AttackTgtOrNil = bestEnemy
+		if (not bestEnemyCanShoot) and #state.dangerousEnemies == 0 and nearestEnemyDist > 450 and wc and wc.GetNests then
+			local nests = wc.GetNests(false)
+			local targetNest = SB.FindVisibleCreeperNest(bot, nests, handler.CanShootTarget, 550)
+			if IsValid(targetNest) then
+				mem.AttackTgtOrNil = targetNest
+			else
+				mem.AttackTgtOrNil = bestEnemy
+			end
+		else
+			mem.AttackTgtOrNil = bestEnemy
+		end
+	elseif #state.dangerousEnemies == 0 and wc and wc.GetNests then
+		-- Opportunistic Flesh Creeper nest destruction when no immediate zombie is shootable
+		local nests = wc.GetNests(false)
+		local targetNest = SB.FindVisibleCreeperNest(bot, nests, handler.CanShootTarget, 850)
+		if IsValid(targetNest) then
+			mem.AttackTgtOrNil = targetNest
+		end
 	end
 
 	-- Medic evaluation
@@ -1519,44 +2290,65 @@ function SB.EvaluateThink(bot, handler, state)
 		repairTarget, repairTool = SB.FindRepairTarget(bot)
 	end
 
-	-- Economy & resupply evaluation
+	-- Economy & resupply evaluation (distance + safety across resupply boxes, arsenal crates, sigils, remantlers)
+	-- Pass full `state.enemies` (not 1200u-capped `closeEnemies`) so zombies at 1200-1820u near a 1400u station are scored!
+	local gasList = wc and wc.GetGasSpawners and wc.GetGasSpawners() or {}
 	local supplyTarget, supplyType, supplyDist = nil, nil, math.huge
+	local upgradeWeapon = nil
 	local needsAmmo = false
 	local canShopUpgrade = false
+	local canRemantleUpgrade = false
+	local needsRoleTool = false
 	if D3bot.SurvivorRealEconomy ~= false then
 		needsAmmo = SB.NeedsAmmoSupply(bot)
 		local points = (bot.GetPoints and bot:GetPoints()) or 0
 		if needsAmmo then
-			local rBox, rD2 = SB.FindResupplyBox(bot)
+			local rBox, rD2 = SB.FindResupplyBox(bot, state.enemies, gasList)
 			if IsValid(rBox) then
 				supplyTarget = rBox
 				supplyType = "resupply"
 				supplyDist = mathSqrt(rD2)
 			end
 		end
-		if not IsValid(supplyTarget) and (needsAmmo or points >= 20)
+		if not IsValid(supplyTarget) and (needsAmmo or points >= 5)
 			and (not gm or not gm.Call or gamemode.Call("PlayerCanPurchase", bot) ~= false) then
-			local aCrate, aD2 = SB.FindArsenalCrate(bot)
-			if IsValid(aCrate) then
+			local aStation, aD2 = SB.FindShopStation(bot, state.enemies, gasList)
+			if IsValid(aStation) then
 				-- Check if there is actually something worthwhile to buy
 				local cades = wc and wc.GetBarricades and wc.GetBarricades() or {}
 				local deps = wc and wc.GetDeployables and wc.GetDeployables() or {}
 				local wave = (gm and gm.GetWave and gm:GetWave()) or 1
 				local wantedItem = SB.ChooseShopPurchase(bot, role, points, wave, #cades > 0, #deps > 0)
 				if wantedItem then
-					supplyTarget = aCrate
+					supplyTarget = aStation
 					supplyType = "arsenal"
 					supplyDist = mathSqrt(aD2)
 					canShopUpgrade = true
+					if wantedItem == "ps_medkit" or wantedItem == "ps_crphmr" or wantedItem == "ps_wrench" then
+						needsRoleTool = true
+					end
 				end
+			end
+		end
+		-- Remantler weapon upgrade when holding enough real scrap and a safe remantler is nearby
+		if not IsValid(supplyTarget) and #state.dangerousEnemies == 0 then
+			local remEnt, remWep, remD2 = SB.FindUpgradeTarget(bot, state.enemies, gasList)
+			if IsValid(remEnt) and IsValid(remWep) then
+				supplyTarget = remEnt
+				supplyType = "remantler"
+				supplyDist = mathSqrt(remD2)
+				upgradeWeapon = remWep
+				canRemantleUpgrade = true
 			end
 		end
 	end
 
-	-- Opportunistic shop buy if already standing next to an arsenal crate
+	-- Opportunistic shop buy / remantle if already standing next to a station
 	if D3bot.SurvivorRealEconomy ~= false and (vol.NextShopTry or 0) <= now then
 		vol.NextShopTry = now + 2.0
 		if SB.TryShopPurchase(bot, role) then
+			vol.NextShopTry = now + 4.0
+		elseif IsValid(upgradeWeapon) and bot.NearRemantler and bot:NearRemantler() and SB.TryRemantleUpgrade(bot, upgradeWeapon) then
 			vol.NextShopTry = now + 4.0
 		end
 	end
@@ -1607,6 +2399,8 @@ function SB.EvaluateThink(bot, handler, state)
 	ctx.supplyDist = supplyDist
 	ctx.needsAmmo = needsAmmo
 	ctx.canShopUpgrade = canShopUpgrade
+	ctx.canRemantleUpgrade = canRemantleUpgrade
+	ctx.needsRoleTool = needsRoleTool
 	ctx.waveActive = (not gm or not gm.GetWaveActive) and true or (gm:GetWaveActive() == true)
 
 	local prevIntent = mem.SurvIntent
@@ -1627,6 +2421,7 @@ function SB.EvaluateThink(bot, handler, state)
 	vol.RepairTool = nil
 	vol.SupplyTarget = nil
 	vol.SupplyType = nil
+	vol.UpgradeWeapon = nil
 	vol.GrenadeTarget = nil
 	vol.GrenadeWeapon = nil
 	vol.EscapeSigil = nil
@@ -1634,7 +2429,6 @@ function SB.EvaluateThink(bot, handler, state)
 
 	-- Phase 2 Tactical Reflexes: dodge vector, cluster grenade check, sigil escape teleport
 	if D3bot.SurvivorTactics ~= false then
-		local gasList = wc and wc.GetGasSpawners and wc.GetGasSpawners() or {}
 		local projectiles = wc and wc.GetZombieProjectiles and wc.GetZombieProjectiles() or {}
 		vol.DodgeX, vol.DodgeY, vol.DodgeUrgency = SB.ComputeDodgeVector(bot, projectiles, state.closerEnemies, gasList)
 
@@ -1668,7 +2462,7 @@ function SB.EvaluateThink(bot, handler, state)
 		HTN.Abort(mem)
 		if not mem.nextEscapeUpdate or mem.nextEscapeUpdate < now then
 			mem.nextEscapeUpdate = now + 3.0 + math.random() * 1.5
-			local escapeDoors = ents.FindByClass("prop_obj_exit")
+			local escapeDoors = (wc and wc.GetEscapeDoors and wc.GetEscapeDoors()) or ents.FindByClass("prop_obj_exit")
 			local closestDoor, bestDistSqr = nil, math.huge
 			for i = 1, #escapeDoors do
 				local door = escapeDoors[i]
@@ -1688,6 +2482,9 @@ function SB.EvaluateThink(bot, handler, state)
 		vol.RescueTarget = rescuePl
 		if intentChanged or not mem.SurvHTNPlan or mem.SurvHTNPlan.name ~= "rescue_and_cover" then
 			HTN.Start(mem, "rescue_and_cover", now)
+		end
+		if mem.SurvHTNPlan and mem.SurvHTNPlan.step == "clear_threat" and #state.dangerousEnemies == 0 then
+			HTN.Advance(mem, now) -- clear_threat -> move_to_downed
 		end
 		local rPos = (D3bot.Director and D3bot.Director.GetDownedPos and D3bot.Director.GetDownedPos(rescuePl)) or rescuePl:GetPos()
 		bot:D3bot_SetPosTgtOrNil(rPos, 40)
@@ -1717,10 +2514,12 @@ function SB.EvaluateThink(bot, handler, state)
 		if intentChanged or not mem.SurvHTNPlan or mem.SurvHTNPlan.name ~= "engineer_repair" then
 			HTN.Start(mem, "engineer_repair", now)
 		end
-		bot:D3bot_SetPosTgtOrNil(repairTarget:GetPos(), 58)
+		local repPos = (repairTarget.NearestPoint and repairTarget:NearestPoint(botPos)) or repairTarget:GetPos()
+		bot:D3bot_SetPosTgtOrNil(repPos, 44)
 	elseif intent == "resupply_shop" and IsValid(supplyTarget) then
 		vol.SupplyTarget = supplyTarget
 		vol.SupplyType = supplyType
+		vol.UpgradeWeapon = (supplyType == "remantler") and upgradeWeapon or nil
 		if intentChanged or not mem.SurvHTNPlan or mem.SurvHTNPlan.name ~= "supply_run" then
 			HTN.Start(mem, "supply_run", now)
 		end
@@ -1729,14 +2528,39 @@ function SB.EvaluateThink(bot, handler, state)
 		if intentChanged or not mem.SurvHTNPlan or mem.SurvHTNPlan.name ~= "kite_and_fire" then
 			HTN.Start(mem, "kite_and_fire", now)
 		end
-		if (not mem.NextNodeOrNil or (mem.lastEscapePath or 0) < now - 1.6) and nav and nav.GetNearestNode then
+		if mem.SurvHTNPlan and mem.SurvHTNPlan.step == "retreat_safe" and nearestEnemyDist > 300 then
+			HTN.Advance(mem, now) -- retreat_safe -> regroup_hold
+		end
+		if not mem.NextNodeOrNil or (mem.lastEscapePath or 0) < now - 1.5 then
 			mem.lastEscapePath = now
-			local startNode = nav.GetNearestNode(botPos)
-			if startNode then
-				local escapePath = handler.FindEscapePath(bot, startNode, state.closerEnemies)
-				if escapePath then
-					mem.holdPathTime = now + 2.0
-					bot:D3bot_SetPath(escapePath, false)
+			local usedPath = false
+			if nav and nav.GetNearestNode then
+				local startNode = nav.GetNearestNode(botPos)
+				if startNode then
+					local escapePath = handler.FindEscapePath(bot, startNode, state.closerEnemies)
+					if escapePath then
+						mem.holdPathTime = now + 2.0
+						bot:D3bot_SetPath(escapePath, false)
+						usedPath = true
+					end
+				end
+			end
+			-- Fallback for Recast-only maps or dead-ends: kite toward a safe anchor away from threats
+			if not usedPath then
+				local safeAnchor = nil
+				if wc then
+					local cade = wc.FindNearestBarricade and wc.FindNearestBarricade(botPos, 1800) or nil
+					if IsValid(cade) then
+						safeAnchor = cade:GetPos()
+					else
+						local sig = wc.FindNearestSigil and wc.FindNearestSigil(botPos, true) or nil
+						if IsValid(sig) then safeAnchor = sig:GetPos() end
+					end
+				end
+				local retreatPt = SB.ComputeSafeRetreatPoint(botPos, state.closerEnemies, safeAnchor, gasList, 340)
+				if retreatPt then
+					mem.holdPathTime = now + 1.8
+					bot:D3bot_SetPosTgtOrNil(retreatPt, 36)
 				end
 			end
 		end
@@ -1751,7 +2575,6 @@ function SB.EvaluateThink(bot, handler, state)
 			bot:D3bot_ResetTgt()
 		end
 
-		local gasList = wc and wc.GetGasSpawners and wc.GetGasSpawners() or {}
 		local gox, goy = SB.ComputeGasAvoidanceOffset(botPos, gasList, SB.GAS_AVOID_RADIUS)
 		local sox, soy = SB.ComputeAllySpreadOffset(bot, humans)
 		local inGasHazard = (gox * gox + goy * goy) > 400
@@ -1760,36 +2583,71 @@ function SB.EvaluateThink(bot, handler, state)
 			mem.nextReposition = now + 1.2
 			bot:D3bot_SetPosTgtOrNil(Vector(botPos.x + gox + sox * 0.5, botPos.y + goy + soy * 0.5, botPos.z), 36)
 			mem.holdPathTime = now + 2.0
+		elseif IsValid(vol.CoverTarget) and coverPos and botPos:DistToSqr(coverPos) > 260 * 260
+			and (mem.nextCoverMove or 0) < now then
+			-- Cooperative cover positioning: move closer to downed teammate being rescued to screen zombies
+			mem.nextCoverMove = now + 1.8
+			bot:D3bot_SetPosTgtOrNil(Vector(coverPos.x + sox * 0.8, coverPos.y + soy * 0.8, coverPos.z), 170)
+			mem.holdPathTime = now + 3.0
 		elseif not mem.NextNodeOrNil and ((mem.nextHumanPath or 0) < now or bot:WaterLevel() == 3) then
 			local wave = (gm and gm.GetWave and gm:GetWave()) or 0
 			mem.nextHumanPath = now + ((wave <= 1) and (2.2 + math.random() * 1.5) or (4.5 + math.random() * 4.0))
 			local defended = false
 
-			-- Priority A: Best-scored safe inner side of nearest barricade (wide 6000u search for large ZS maps)
+			-- Priority A: Multi-barricade distributed defense (avoids stacking all bots on 1 prop)
 			if wc then
 				local zSpawns = wc.GetZombieSpawns and wc.GetZombieSpawns() or {}
-				local nearestCade = wc.FindNearestBarricade(botPos, 6000)
-				if IsValid(nearestCade) then
-					local cp = nearestCade:GetPos()
+				local cades = wc.GetBarricades and wc.GetBarricades() or nil
+				local chosenCade = (cades and #cades > 0)
+					and SB.PickDefenseBarricade(bot, botPos, cades, humans, state.enemies, 6000, vol.DefenseCade)
+					or (wc.FindNearestBarricade and wc.FindNearestBarricade(botPos, 6000) or nil)
+				if IsValid(chosenCade) then
+					vol.DefenseCade = chosenCade
+					local cp = chosenCade:GetPos()
 					local anchor = SB.ComputeSafeBarricadeSpot(cp, nearestEnemyPos, 110)
 					if anchor and D3bot.SurvivorTactics ~= false then
-						-- Evaluate a small 3-point arc behind the barricade (center, left flank, right flank)
+						-- Evaluate a small 3-point arc behind the barricade with real wall-clip & LOS checks
 						local dx, dy = anchor.x - cp.x, anchor.y - cp.y
-						local candidates = {
-							anchor,
-							Vector(anchor.x - dy * 0.65, anchor.y + dx * 0.65, anchor.z),
-							Vector(anchor.x + dy * 0.65, anchor.y - dx * 0.65, anchor.z),
-						}
-						local bestCand, bestCandScore = anchor, -math.huge
-						for ci = 1, #candidates do
-							local c = candidates[ci]
-							local sc = SB.ScoreDefenseSpot(c, cp, nearestEnemyPos, gasList, zSpawns, true)
-							if sc > bestCandScore then
-								bestCandScore = sc
-								bestCand = c
+						scratchCandidates[1] = anchor
+						scratchCandidates[2] = Vector(anchor.x - dy * 0.65, anchor.y + dx * 0.65, anchor.z)
+						scratchCandidates[3] = Vector(anchor.x + dy * 0.65, anchor.y - dx * 0.65, anchor.z)
+						local bestCand, bestCandScore = nil, -math.huge
+						local losStart = Vector(cp.x, cp.y, cp.z + 36)
+						local candEye = Vector(0, 0, 0)
+						scratchLosTrace.start = losStart
+						scratchLosTrace.endpos = candEye
+						scratchLosTrace.mask = MASK_SOLID_BRUSHONLY
+						for ci = 1, 3 do
+							local c = scratchCandidates[ci]
+							local hasLOS = true
+							local skipSolid = false
+							if util and util.TraceLine then
+								candEye.x, candEye.y, candEye.z = c.x, c.y, c.z + 36
+								local tr = util.TraceLine(scratchLosTrace)
+								if tr.AllSolid or tr.StartSolid then
+									-- Candidate lies inside solid brush geometry: reject it
+									skipSolid = true
+								elseif tr.Hit then
+									hasLOS = false
+									if tr.HitPos then
+										-- Pull candidate back out of wall geometry along the trace normal
+										c = Vector(
+											tr.HitPos.x + (tr.HitNormal and tr.HitNormal.x * 24 or 0),
+											tr.HitPos.y + (tr.HitNormal and tr.HitNormal.y * 24 or 0),
+											c.z
+										)
+									end
+								end
+							end
+							if not skipSolid then
+								local sc = SB.ScoreDefenseSpot(c, cp, nearestEnemyPos, gasList, zSpawns, hasLOS)
+								if sc > bestCandScore then
+									bestCandScore = sc
+									bestCand = c
+								end
 							end
 						end
-						anchor = bestCand
+						anchor = bestCand or anchor
 					end
 					if anchor and botPos:DistToSqr(anchor) > 160 * 160 then
 						bot:D3bot_SetPosTgtOrNil(Vector(anchor.x + sox * 0.6, anchor.y + soy * 0.6, anchor.z), 90)

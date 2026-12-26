@@ -261,6 +261,65 @@ do
 	local richBot = makeBot(24, Vector(0, 0, 0), 100, 100, { makeWeapon("weapon_zs_peashooter", 12, 12, 1) }, { [1] = 48 })
 	local pick = SB.ChooseShopPurchase(richBot, "assault", 120, 1, false, false, items)
 	check(pick == "smg", "SHOP-5 初期只有初始手枪时优先升级主武器，绝不买部署物炮塔")
+
+	-- Real ZS sh_options.lua contracts: Worth starter items (PointShop=nil) vs PointShop ("ps_*") + AmmoType
+	local realItems = {
+		medkit = { Signature = "medkit", WorthShop = true, Category = ITEMCAT_TOOLS, Price = 40, SWEP = "weapon_zs_medicalkit" },
+		ps_medkit = { Signature = "ps_medkit", PointShop = true, Category = ITEMCAT_TOOLS, Price = 15, SWEP = "weapon_zs_medicalkit" },
+		crphmr = { Signature = "crphmr", WorthShop = true, Category = ITEMCAT_TOOLS, Price = 40, SWEP = "weapon_zs_hammer" },
+		ps_crphmr = { Signature = "ps_crphmr", PointShop = true, Category = ITEMCAT_TOOLS, Price = 25, SWEP = "weapon_zs_hammer" },
+		ps_pistolammo = { Signature = "ps_pistolammo", PointShop = true, Category = 2, Price = 5, AmmoType = "pistol", AmmoAmount = 20 },
+		ps_25mkit = { Signature = "ps_25mkit", PointShop = true, Category = 2, Price = 8, AmmoType = "Battery", AmmoAmount = 30 },
+		ps_skillgun = { Signature = "ps_skillgun", PointShop = true, Category = ITEMCAT_GUNS, Price = 100, Tier = 1, SkillRequirement = 999, SWEP = "weapon_zs_special" },
+		ps_t2gun = { Signature = "ps_t2gun", PointShop = true, Category = ITEMCAT_GUNS, Price = 60, Tier = 2, SWEP = "weapon_zs_t2" },
+	}
+	check(SB.ChooseShopPurchase(medBot, "medic", 20, 1, true, false, realItems) == "ps_medkit",
+		"SHOP-6 医疗兵买真实点数商店签名 ps_medkit（绝不误选 Worth 初始项）")
+	check(SB.ChooseShopPurchase(engBot, "engineer", 30, 1, true, false, realItems) == "ps_crphmr",
+		"SHOP-7 工兵买真实点数商店签名 ps_crphmr")
+	check(SB.ChooseShopPurchase(dryBot, "assault", 30, 1, false, false, realItems) == "ps_pistolammo",
+		"SHOP-8 弹药按 AmmoType 精确匹配 ps_pistolammo")
+
+	local lowBatMed = makeBot(25, Vector(0, 0, 0), 100, 100, {
+		makeWeapon("weapon_zs_peashooter", 12, 12, 1),
+		makeWeapon("weapon_zs_medicalkit", 5, 30, 3),
+	}, { [1] = 48, [3] = 0 })
+	check(SB.ChooseShopPurchase(lowBatMed, "medic", 15, 1, false, false, realItems) == "ps_25mkit",
+		"SHOP-9 医疗兵电池告急时按 AmmoType=Battery 买 ps_25mkit")
+
+	check(SB.ChooseShopPurchase(richBot, "assault", 120, 1, false, false, realItems, true) == nil,
+		"SHOP-10 过滤未解锁技能武器(SkillRequirement)与波中未解锁高阶武器(Tier=2)")
+	check(SB.ChooseShopPurchase(richBot, "assault", 120, 1, false, false, realItems, false) == "ps_t2gun",
+		"SHOP-11 回合休息期间按 ZS 规则(wave+1)正确解锁 Tier 2 武器")
+
+	GAMEMODE.LockItemTiers = false
+	check(SB.ChooseShopPurchase(richBot, "assault", 120, 1, false, false, realItems, true) == "ps_t2gun",
+		"SHOP-14 关闭 LockItemTiers 时按 ZS 原生规则豁免 Tier 锁定")
+	GAMEMODE.LockItemTiers = true
+
+	-- Station selection: Arsenal Crate & Uncorrupted Sigil evaluated strictly by distance + safety (never by type)
+	local crateFar = { _valid = true, GetClass = function() return "prop_arsenalcrate" end, GetPos = function() return Vector(500, 0, 0) end }
+	local sigilNear = { _valid = true, GetClass = function() return "prop_obj_sigil" end, GetPos = function() return Vector(180, 0, 0) end }
+	D3bot.WorldCache._deps = { crateFar }
+	D3bot.WorldCache.GetSigils = function() return { sigilNear } end
+	local shopper = makeBot(26, Vector(0, 0, 0), 100, 100, {})
+	local st1 = SB.FindShopStation(shopper, {}, {})
+	check(st1 == sigilNear, "SHOP-12 购买站点按距离与安全度统一择优：近处安全印记胜过远处军火箱")
+
+	local zombieAtSigil = { _valid = true, GetPos = function() return Vector(200, 0, 0) end }
+	local st2 = SB.FindShopStation(shopper, { zombieAtSigil }, {})
+	check(st2 == crateFar, "SHOP-13 近处印记被僵尸包围时自动改选远处安全军火箱")
+
+	-- Resupply cooldown gate
+	local rbox = { _valid = true, GetClass = function() return "prop_resupplybox" end, GetPos = function() return Vector(120, 0, 0) end }
+	D3bot.WorldCache._deps = { rbox }
+	GAMEMODE.Wave = 2
+	shopper.NextResupplyUse = curTime + 120
+	check(SB.CanUseResupplyBox(shopper, curTime) == false and SB.FindResupplyBox(shopper) == nil,
+		"RESUPPLY-1 补给箱冷却中(NextResupplyUse)拒绝寻路罚站")
+	shopper.NextResupplyUse = curTime - 1
+	check(SB.CanUseResupplyBox(shopper, curTime) == true and SB.FindResupplyBox(shopper) == rbox,
+		"RESUPPLY-2 补给箱冷却结束后正常选中最近安全补给箱")
 end
 
 -- ============================================================================
@@ -307,6 +366,10 @@ do
 	local tgtD, toolD = SB.FindRepairTarget(engWrench)
 	check(tgtD == readyDep and toolD:GetClass() == "weapon_zs_wrench",
 		"ENG-2 扳手遵守 4 秒受击冷却，仅修已过冷却的部署物")
+
+	engHammer.D3bot_Mem.Volatile.UnreachableRepair = { [damagedCade] = curTime + 10 }
+	local tgtBlocked = SB.FindRepairTarget(engHammer)
+	check(tgtBlocked == nil, "ENG-3 跳过处于不可达临时黑名单中的路障，防止死循环")
 end
 
 -- ============================================================================
@@ -331,6 +394,13 @@ do
 	local dryMed = makeBot(45, Vector(0, 0, 0), 50, 100, { emptyKit })
 	local tDry = SB.FindHealTarget(dryMed, emptyKit, { dryMed, lowReal })
 	check(tDry == nil, "MEDIC-3 医疗包电池为空时不发起无效治疗")
+
+	local cdKit = makeWeapon("weapon_zs_medicalkit", 30, 30, 3)
+	cdKit.GetCombinedPrimaryAmmo = function() return 30 end
+	cdKit.GetNextCharge = function() return curTime + 8.0 end
+	local cdMed = makeBot(46, Vector(0, 0, 0), 50, 100, { cdKit })
+	check(SB.IsMedkitReady(cdMed, cdKit, curTime) == false and SB.FindHealTarget(cdMed, cdKit, { cdMed, lowReal }) == nil,
+		"MEDIC-4 医疗包充能冷却中不锁死医疗意图，自动切回战斗")
 end
 
 -- ============================================================================
@@ -348,6 +418,16 @@ do
 
 	local safeSpot = SB.ComputeSafeBarricadeSpot(Vector(100, 0, 0), Vector(300, 0, 0), 110)
 	check(safeSpot.x < 0, "SPACE-3 防线站位选在路障背离僵尸的内侧安全位")
+
+	-- HTN plan lifecycle (Start -> Advance -> finish -> IsExpired -> Abort)
+	local htnMem = {}
+	local p = SB.HTN.Start(htnMem, "engineer_repair", curTime)
+	check(p ~= nil and p.step == "approach_object", "HTN-1 启动 engineer_repair 进入首步 approach_object")
+	local step2 = SB.HTN.Advance(htnMem, curTime + 1)
+	check(step2 == "apply_repair" and htnMem.SurvHTNPlan.step == "apply_repair",
+		"HTN-2 HTN.Advance 正确推进至 apply_repair")
+	local stepDone = SB.HTN.Advance(htnMem, curTime + 2)
+	check(stepDone == nil and htnMem.SurvHTNPlan == nil, "HTN-3 末步完成后自动清空 HTN 计划")
 end
 
 print(string.format("\n39_debot_survivor_brain: %d passed, %d failed", passes, failures))

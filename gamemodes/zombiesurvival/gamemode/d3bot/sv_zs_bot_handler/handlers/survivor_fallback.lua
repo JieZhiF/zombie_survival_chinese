@@ -1,16 +1,23 @@
--- ============================================================================
--- survivor_fallback.lua — DEbot Production-Ready Survivor (Human) AI Handler
--- Built for Human AI vs Zombie AI scenarios across BOTH D3botNav and SourceNav:
---   1. Unified on D3bot.NavGraph (works on BOTH D3botNav and SourceNav!).
---   2. Nil-safe weapon rating across ALL ZS weapon bases (ranged + melee fallback,
---      ammoexpand compatible, smart reload & ammo top-up).
---   3. Downed teammate rescue via ZSDowned (navigates into rescue range, holds IN_USE).
---   4. Kites/retreats while shooting via D3bot.Basics.WalkAimShoot (never freezes).
---   5. Barricade phasing (IN_ZOOM), sigil/barricade defense, & escape door
---      navigation via GAMEMODE:IsEscapeDoorOpen().
---   6. Fixes duplicate enemy loop in FindEscapePath & uses WorldCache.
--- Pure Lua 5.1 / LuaJIT compliant. Zero ents.GetAll().
--- ============================================================================
+--[[
+    幸存者（人类）机器人主处理器（Survivor_Fallback）
+
+    游戏内位置：开启 `d3bot_survivors_enabled 1` 时接管 `TEAM_SURVIVOR`（及 `TEAM_REDEEMER` 委托）
+    文件位置：
+        本文件    d3bot/sv_zs_bot_handler/handlers/survivor_fallback.lua  按键驱动、武器切换、虚化穿障与打窗
+        关联      d3bot/sv_survivor_brain.lua        IAUS + HTN 高层战术与经济决策脑
+                  d3bot/sv_zs_bot_handler/basics.lua 移动、开门、瞄准射击与友军枪线避让原语
+                  d3bot/sv_extend_player.lua         Recast 3D / NavGraph 寻路与路径推进
+                  其余见 docs/ai/index.md
+    常改：
+        帧指令驱动      HANDLER.UpdateBotCmdFunction   主控区，L97
+        最佳武器切换    updateBestWeapon               武器选择区，L674
+        AI 周期 Think   HANDLER.ThinkFunction          思考循环区，L801
+        武器距离评分    HANDLER.WeaponRatingFunction   武器评分区，L1056
+        可破坏窗探测    HANDLER.FindBreakableObstacle  障碍探测区，L1236
+    区域：
+        1 辅助工具与状态清理  2 每帧指令执行  3 武器选择与评分
+        4 Think 主循环       5 撤退/集结寻路  6 障碍/路障/敌我判定
+]]
 
 D3bot.Handlers.Survivor_Fallback = D3bot.Handlers.Survivor_Fallback or {}
 local HANDLER = D3bot.Handlers.Survivor_Fallback
@@ -26,6 +33,32 @@ HANDLER.Weapon_Types = {
 local function getNav()
 	return D3bot.NavGraph
 end
+
+---Record a repair target as temporarily unreachable (12s) and clear active repair state.
+---@param vol table
+---@param repEnt Entity
+---@param now number
+local function markRepairUnreachable(vol, repEnt, now)
+	if not vol or not IsValid(repEnt) then return end
+	vol.UnreachableRepair = vol.UnreachableRepair or {}
+	vol.UnreachableRepair[repEnt] = now + 12.0
+	vol.RepairTarget = nil
+	vol.RepairTool = nil
+	vol.RepairStuckTarget = nil
+	vol.RepairStuckSince = nil
+	vol.RepairStuckPos = nil
+	vol.RepairPathFails = 0
+end
+
+local BREAK_HULL_MINS = Vector(-16, -16, -16)
+local BREAK_HULL_MAXS = Vector(16, 16, 16)
+local BREAK_TRACE_CFG = {
+	mins = BREAK_HULL_MINS,
+	maxs = BREAK_HULL_MAXS,
+	mask = MASK_SOLID,
+}
+local BREAK_START_VEC = Vector(0, 0, 0)
+local BREAK_END_VEC = Vector(0, 0, 0)
 
 local function isMeleeWeapon(weapon, sweptable)
 	if not IsValid(weapon) then return true end
@@ -85,22 +118,34 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	local tacticsOn = sb ~= nil and (D3bot.SurvivorTactics ~= false)
 
 	-- 0. Phase 2 Emergency sigil escape teleport (legitimate prop_obj_sigil:Use, zero cheat)
+	-- Preserve vol.ActiveSigilTarget & vol.ActiveSigilFrom across the full 2s channel so
+	-- SigilTeleportDestination() reads the bot's aim vector pointing at the destination sigil.
 	local activeSigilTP = (bot.GetStatus and bot:GetStatus("sigilteleport")) or nil
-	if tacticsOn and (IsValid(activeSigilTP) or (vol.EscapeSigil and IsValid(vol.EscapeSigil.fromSigil) and IsValid(vol.EscapeSigil.targetSigil))) then
+	local channelingSigilTP = IsValid(activeSigilTP)
+	if not channelingSigilTP then
+		vol.ActiveSigilTarget = nil
+		vol.ActiveSigilFrom = nil
+	end
+	if tacticsOn and (channelingSigilTP or (vol.EscapeSigil and IsValid(vol.EscapeSigil.fromSigil) and IsValid(vol.EscapeSigil.targetSigil))) then
 		local tgtSigil = nil
-		if IsValid(activeSigilTP) then
-			tgtSigil = vol.EscapeSigil and vol.EscapeSigil.targetSigil or nil
+		if channelingSigilTP then
+			tgtSigil = IsValid(vol.ActiveSigilTarget) and vol.ActiveSigilTarget
+				or (vol.EscapeSigil and vol.EscapeSigil.targetSigil)
+				or nil
 		else
 			local fromSigil = vol.EscapeSigil.fromSigil
 			tgtSigil = vol.EscapeSigil.targetSigil
 			if fromSigil.Use and botPos:DistToSqr(fromSigil:GetPos()) <= 128 * 128 then
 				fromSigil:Use(bot)
+				vol.ActiveSigilTarget = tgtSigil
+				vol.ActiveSigilFrom = fromSigil
+				channelingSigilTP = true
 			end
 			vol.EscapeSigil = nil
 		end
 		if IsValid(tgtSigil) then
 			local lookAng = (tgtSigil:WorldSpaceCenter() - bot:EyePos()):Angle()
-			bot:D3bot_AngsRotateTo(lookAng, D3bot.BotAimAngLerpFactor)
+			bot:D3bot_AngsRotateTo(lookAng, math.max(D3bot.BotAimAngLerpFactor or 0.35, 0.5))
 			actions = { Speed = false }
 			forwardSpeed, sideSpeed = 0, 0
 			aimAngle = mem.Angs
@@ -145,6 +190,9 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 
 		if distSqr <= (rescueRange - 8) * (rescueRange - 8) then
 			-- Hold USE while looking at downed teammate
+			if sb and sb.HTN and sb.HTN.AdvanceIfStep then
+				sb.HTN.AdvanceIfStep(mem, "rescue_and_cover", "hold_revive", CurTime(), true)
+			end
 			local lookAng = (rescuePos + Vector(0, 0, 16) - bot:EyePos()):Angle()
 			bot:D3bot_AngsRotateTo(lookAng, D3bot.BotAimAngLerpFactor)
 			actions = { Use = true, Duck = true }
@@ -198,6 +246,9 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			local allyPos = ally:GetPos()
 			local d2 = botPos:DistToSqr(allyPos)
 			if d2 <= (healRange + 14) * (healRange + 14) then
+				if sb.HTN and sb.HTN.AdvanceIfStep then
+					sb.HTN.AdvanceIfStep(mem, "medic_triage", "approach_ally", CurTime())
+				end
 				if bot:GetActiveWeapon() ~= medkit then
 					bot:SelectWeapon(medkit:GetClass())
 				end
@@ -231,6 +282,10 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			or ((repTool.MeleeReach and repTool.MeleeReach > 0) and repTool.MeleeReach or 55)
 		local reach = math.max(36, rawRange - 10)
 		if bot:EyePos():DistToSqr(hitPt) <= reach * reach then
+			vol.RepairStuckSince = nil
+			if sb.HTN and sb.HTN.AdvanceIfStep then
+				sb.HTN.AdvanceIfStep(mem, "engineer_repair", "approach_object", CurTime())
+			end
 			if bot:GetActiveWeapon() ~= repTool then
 				bot:SelectWeapon(repTool:GetClass())
 			end
@@ -241,7 +296,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			aimAngle = mem.Angs
 			result = true
 		else
-			local nextPos = mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or repEnt:GetPos()
+			local nextPos = mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or hitPt
 			if IsValid(mem.AttackTgtOrNil) then
 				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
 					D3bot.Basics.WalkAimShoot(bot, nextPos, mem.AttackTgtOrNil, mem.MaxShootingDistance)
@@ -249,16 +304,44 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
 					D3bot.Basics.Walk(bot, nextPos, nil, false, math.max(24, reach - 12))
 			end
+			-- Temporarily blacklist unreachable repair target ONLY if stuck on the SAME target
+			-- for >= 4s with < 48u net displacement (resets immediately when target changes or bot advances).
+			local nowRep = CurTime()
+			if majorStuck then
+				if vol.RepairStuckTarget ~= repEnt or not vol.RepairStuckPos then
+					vol.RepairStuckTarget = repEnt
+					vol.RepairStuckSince = nowRep
+					vol.RepairStuckPos = Vector(botPos.x, botPos.y, botPos.z)
+				else
+					local dx = botPos.x - vol.RepairStuckPos.x
+					local dy = botPos.y - vol.RepairStuckPos.y
+					if (dx * dx + dy * dy) >= 48 * 48 then
+						vol.RepairStuckSince = nowRep
+						vol.RepairStuckPos.x, vol.RepairStuckPos.y, vol.RepairStuckPos.z = botPos.x, botPos.y, botPos.z
+					elseif (nowRep - (vol.RepairStuckSince or nowRep)) >= 4.0 then
+						markRepairUnreachable(vol, repEnt, nowRep)
+						mem.ForceRecomputePath = true
+					end
+				end
+			else
+				vol.RepairStuckTarget = nil
+				vol.RepairStuckSince = nil
+				vol.RepairStuckPos = nil
+			end
 		end
 	end
 
-	-- 1e. Supply run (prop_resupplybox IN_USE / prop_arsenalcrate points shop)
+	-- 1e. Supply run (prop_resupplybox IN_USE / prop_arsenalcrate or prop_obj_sigil points shop)
 	if not result and sb and IsValid(vol.SupplyTarget) then
 		local supEnt = vol.SupplyTarget
-		local supPos = supEnt:GetPos()
-		local d2 = botPos:DistToSqr(supPos)
+		local eyePos = bot:EyePos()
+		local supPos = (supEnt.NearestPoint and supEnt:NearestPoint(eyePos)) or supEnt:GetPos()
+		local d2 = eyePos:DistToSqr(supPos)
 		local now = CurTime()
-		if d2 <= 90 * 90 then
+		if d2 <= 95 * 95 then
+			if sb.HTN and sb.HTN.AdvanceIfStep then
+				sb.HTN.AdvanceIfStep(mem, "supply_run", "approach_station", now)
+			end
 			local lookAng = (supEnt:WorldSpaceCenter() - bot:EyePos()):Angle()
 			bot:D3bot_AngsRotateTo(lookAng, D3bot.BotAimAngLerpFactor)
 			actions = {}
@@ -274,6 +357,11 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 				if (vol.NextShopTry or 0) <= now then
 					vol.NextShopTry = now + 1.5
 					sb.TryShopPurchase(bot, vol.SurvRole)
+				end
+			elseif vol.SupplyType == "remantler" then
+				if (vol.NextShopTry or 0) <= now then
+					vol.NextShopTry = now + 1.8
+					sb.TryRemantleUpgrade(bot, vol.UpgradeWeapon)
 				end
 			end
 			forwardSpeed, sideSpeed = 0, 0
@@ -292,15 +380,20 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	end
 
 	-- 2. Combat movement: Walk + Shoot simultaneously (retreat/kite while firing!)
+	local activeWalkPos = nil
 	if not result then
 		local walkPos = nil
+		local isFinalTarget = false
 		if mem.NextNodeOrNil then
 			walkPos = D3bot.Basics.GetNodePos(mem.NextNodeOrNil)
 		elseif IsValid(mem.TgtOrNil) then
 			walkPos = mem.TgtOrNil:GetPos()
+			isFinalTarget = true
 		elseif mem.PosTgtOrNil then
 			walkPos = mem.PosTgtOrNil
+			isFinalTarget = true
 		end
+		activeWalkPos = walkPos
 
 		local shootOpts = nil
 		if sb then
@@ -312,8 +405,14 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
 				D3bot.Basics.WalkAimShoot(bot, walkPos, mem.AttackTgtOrNil, mem.MaxShootingDistance, shootOpts)
 		elseif walkPos then
+			-- CRITICAL: Only apply final-destination slowdown & PosTgtProximity/TgtProximity when
+			-- walking directly to the FINAL target (no intermediate NextNodeOrNil). Passing
+			-- slowdown=true + proximity=90..160 on an intermediate waypoint clamps speed to 0 u/s
+			-- before entering NextNodeOrNil, permanently freezing the bot in wide-open space.
+			local useSlowdown = isFinalTarget
+			local useProximity = isFinalTarget and (mem.TgtProximity or mem.PosTgtProximity or 24) or 16
 			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
-				D3bot.Basics.Walk(bot, walkPos, nil, true, mem.TgtProximity or mem.PosTgtProximity or 24)
+				D3bot.Basics.Walk(bot, walkPos, nil, useSlowdown, useProximity)
 			if result and actions then
 				actions.Attack = false
 				if sb and not IsValid(mem.AttackTgtOrNil) then
@@ -353,7 +452,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	end
 
 	-- Phase 2: Lateral dodge against incoming zombie projectiles / pouncers / chargers
-	local isStationaryAction = actions.Use == true or IsValid(activeSigilTP) or (vol.GrenadeTarget ~= nil)
+	local isStationaryAction = actions.Use == true or channelingSigilTP or (vol.GrenadeTarget ~= nil)
 	if tacticsOn and not isStationaryAction and (vol.DodgeUrgency or 0) > 0 then
 		local dx, dy = vol.DodgeX or 0, vol.DodgeY or 0
 		if (dx * dx + dy * dy) > 0.01 then
@@ -367,19 +466,32 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	end
 
 	-- Barricade phasing (humans hold IN_ZOOM continuously to ghost through nailed props).
-	-- NOTE: ZS triggers SetBarricadeGhosting(true) on KeyPress(IN_ZOOM) rising edge AND requires
-	-- IsOnGround() (init.lua:4155). Random 50% flickering broke ghosting mid-window and wedged
-	-- bots inside nailed window frames.
+	-- IMPORTANT: GM:PlayerUse (init.lua:4230) returns false while GetBarricadeGhosting() is true!
+	-- When a closed, unlocked, unnailed door blocks the path behind a barricade (vol.HumanWantOpenDoor),
+	-- pause IN_ZOOM (and step back slightly if currently ghosting) so the bot opens the door FIRST,
+	-- then re-engages IN_ZOOM to walk right through.
 	local nowCmd = CurTime()
-	local isNearBarricade = (facesHindrance or minorStuck or majorStuck) and HANDLER.FacesBarricade(bot)
+	local openingDoorFirst = IsValid(vol.HumanWantOpenDoor) and not (vol.HumanBreakDoor and (vol.HumanBreakDoorUntil or 0) > nowCmd)
+	local isNearBarricade = (not openingDoorFirst) and (facesHindrance or minorStuck or majorStuck) and HANDLER.FacesBarricade(bot)
 	if isNearBarricade then
 		mem.PhaseTime = nowCmd
 		if not (bot.GetBarricadeGhosting and bot:GetBarricadeGhosting()) then
 			mem.PhaseNeedEdge = true
 		end
 	end
-	local isPhasing = (mem.PhaseTime and mem.PhaseTime > nowCmd - 1.6) == true
-	if isPhasing then
+	local isPhasing = (not openingDoorFirst) and ((mem.PhaseTime and mem.PhaseTime > nowCmd - 1.6) == true)
+	if openingDoorFirst then
+		actions.Phase = false
+		if bot.GetBarricadeGhosting and bot:GetBarricadeGhosting() then
+			-- Gently back out of the nailed prop so GetBarricadeGhosting() clears and IN_USE can open the door
+			forwardSpeed = -100
+			sideSpeed = 0
+			actions.MoveForward = false
+			actions.MoveBackward = true
+			actions.MoveLeft = false
+			actions.MoveRight = false
+		end
+	elseif isPhasing then
 		if not mem.TgtOrNil and not mem.PosTgtOrNil and not mem.NodeTgtOrNil then
 			local wc = D3bot.WorldCache
 			local humans = wc and wc.GetHumans() or {}
@@ -412,8 +524,125 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		end
 	end
 
-	-- Phase 2: Non-suicidal human stuck recovery (sidestep + jump only when NOT phasing + recompute path)
-	if tacticsOn and not isStationaryAction and (minorStuck or majorStuck) then
+	-- Break unnailed map windows/glass/slats (func_breakable / func_breakable_surf / physbox)
+	-- OR an unnailed jammed/locked door that refused to open (vol.HumanBreakDoor).
+	-- NEVER targets nailed friendly barricades, nailed doors, or deployables.
+	if IsValid(vol.HumanBreakDoor) and (vol.HumanBreakDoorUntil or 0) > nowCmd and not vol.HumanBreakDoor.Broken then
+		vol.BreakObstacleTarget = vol.HumanBreakDoor
+		vol.BreakObstaclePos = vol.HumanBreakDoorPos
+		vol.BreakObstacleUntil = vol.HumanBreakDoorUntil
+	else
+		vol.HumanBreakDoor = nil
+		vol.HumanBreakDoorPos = nil
+		vol.HumanBreakDoorUntil = nil
+		if (not IsValid(vol.BreakObstacleTarget) or (vol.BreakObstacleUntil or 0) <= nowCmd)
+			and (facesHindrance or minorStuck or majorStuck) and HANDLER.FindBreakableObstacle then
+			local moveProbeDir = nil
+			local probeGoal = activeWalkPos or (mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil)) or mem.PosTgtOrNil
+			if probeGoal then
+				local dv = Vector(probeGoal.x - botPos.x, probeGoal.y - botPos.y, 0)
+				if dv:Length2DSqr() > 4 then
+					dv:Normalize()
+					moveProbeDir = dv
+				end
+			end
+			local brkEnt, brkPos = HANDLER.FindBreakableObstacle(bot, moveProbeDir)
+			if IsValid(brkEnt) and brkPos then
+				if vol.BreakObstacleTarget ~= brkEnt then
+					vol.BreakObstacleStart = nowCmd
+					vol.BreakObstacleInitHp = brkEnt.Health and brkEnt:Health() or nil
+				end
+				vol.BreakObstacleTarget = brkEnt
+				vol.BreakObstaclePos = brkPos
+				vol.BreakObstacleUntil = nowCmd + 1.2
+			end
+		elseif not IsValid(vol.BreakObstacleTarget) or vol.BreakObstacleTarget.Broken then
+			vol.BreakObstacleTarget = nil
+			vol.BreakObstaclePos = nil
+			vol.BreakObstacleUntil = nil
+			vol.BreakObstacleStart = nil
+			vol.BreakObstacleInitHp = nil
+		end
+	end
+	local breakingObstacle = (not isStationaryAction)
+		and (not IsValid(mem.AttackTgtOrNil) or majorStuck)
+		and IsValid(vol.BreakObstacleTarget) and not vol.BreakObstacleTarget.Broken and (vol.BreakObstacleUntil or 0) > nowCmd
+	if breakingObstacle then
+		local brkEnt = vol.BreakObstacleTarget
+		-- Timeout guard: if a window/glass takes no damage for >= 2.2s (e.g. blocked by cabinets/sill
+		-- or out of melee reach), blacklist it for 18s, penalize this nav edge, and reroute via doorway!
+		local startAt = vol.BreakObstacleStart or nowCmd
+		vol.BreakObstacleStart = startAt
+		local curHp = brkEnt.Health and brkEnt:Health() or nil
+		local isDoor = D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(brkEnt)
+		if curHp and vol.BreakObstacleInitHp and curHp < vol.BreakObstacleInitHp then
+			-- Making real damage progress: reset stall timer
+			vol.BreakObstacleInitHp = curHp
+			vol.BreakObstacleStart = nowCmd
+		elseif not isDoor and (nowCmd - startAt) >= 2.2 then
+			vol.UnreachableBreakable = vol.UnreachableBreakable or {}
+			vol.UnreachableBreakable[brkEnt] = nowCmd + 18.0
+			vol.BreakObstacleTarget = nil
+			vol.BreakObstaclePos = nil
+			vol.BreakObstacleUntil = nil
+			vol.BreakObstacleStart = nil
+			vol.BreakObstacleInitHp = nil
+			if bot.D3bot_AddEdgePenalty and mem.NodeOrNil and mem.NextNodeOrNil then
+				bot:D3bot_AddEdgePenalty(mem.NodeOrNil, mem.NextNodeOrNil, 3000)
+			end
+			mem.RecastBypassUntil = 0
+			mem.ForceRecomputePath = true
+			breakingObstacle = false
+		end
+	end
+	if breakingObstacle then
+		local brkEnt = vol.BreakObstacleTarget
+		local shootPos = bot:GetShootPos()
+		local hitPos = (brkEnt.NearestPoint and brkEnt:NearestPoint(shootPos))
+			or vol.BreakObstaclePos
+			or (brkEnt.WorldSpaceCenter and brkEnt:WorldSpaceCenter())
+		if hitPos then
+			local distSqr = shootPos:DistToSqr(hitPos)
+			if distSqr > 130 * 130 then
+				vol.BreakObstacleTarget = nil
+				vol.BreakObstaclePos = nil
+				vol.BreakObstacleUntil = nil
+				breakingObstacle = false
+			else
+				local lookAng = (hitPos - shootPos):Angle()
+				bot:D3bot_AngsRotateTo(lookAng, 0.85)
+				aimAngle = mem.Angs
+				-- Hold steady in front of the breakable window instead of jumping/strafing off it
+				actions.Jump = false
+				actions.Duck = (hitPos.z < botPos.z + 28)
+				actions.MoveLeft = false
+				actions.MoveRight = false
+				actions.MoveBackward = false
+				sideSpeed = 0
+				forwardSpeed = (distSqr > 52 * 52) and 110 or 0
+				actions.MoveForward = forwardSpeed > 0
+				local activeWep = bot:GetActiveWeapon()
+				if IsValid(activeWep) and activeWep:GetMaxClip1() > 0 and activeWep:Clip1() <= 0 then
+					actions.Attack = false
+					actions.Reload = true
+					mem.WasPressingBreakAttack = false
+				else
+					-- Pulse trigger for semi-auto pistols (e.g. Battleaxe/Peashooter) so they don't stall after 1 shot
+					local isAuto = (not IsValid(activeWep))
+						or (activeWep.Primary and activeWep.Primary.Automatic)
+						or (activeWep.IsMelee == true)
+						or (activeWep.GetMaxClip1 and activeWep:GetMaxClip1() <= 0)
+					actions.Attack = isAuto or (not mem.WasPressingBreakAttack)
+					mem.WasPressingBreakAttack = actions.Attack
+				end
+			end
+		end
+	else
+		mem.WasPressingBreakAttack = false
+	end
+
+	-- Phase 2: Non-suicidal human stuck recovery (sidestep + jump only when NOT phasing or breaking a window)
+	if tacticsOn and not isStationaryAction and not breakingObstacle and (minorStuck or majorStuck) then
 		if (vol.NextHumanStuckStep or 0) <= nowCmd then
 			vol.NextHumanStuckStep = nowCmd + 0.65
 			vol.HumanStuckSign = -(vol.HumanStuckSign or 1)
@@ -422,36 +651,6 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		sideSpeed = (sideSpeed or 0) + (vol.HumanStuckSign or 1) * 180
 		if majorStuck and not isPhasing then
 			actions.Jump = true
-		end
-	end
-
-	-- Break unnailed map windows/glass/slats (func_breakable / func_breakable_surf / physbox)
-	-- blocking the bot's path. NEVER targets nailed friendly barricades or deployables.
-	if (not IsValid(vol.BreakObstacleTarget) or (vol.BreakObstacleUntil or 0) <= nowCmd)
-		and (facesHindrance or minorStuck or majorStuck) and HANDLER.FindBreakableObstacle then
-		local brkEnt, brkPos = HANDLER.FindBreakableObstacle(bot)
-		if IsValid(brkEnt) and brkPos then
-			vol.BreakObstacleTarget = brkEnt
-			vol.BreakObstaclePos = brkPos
-			vol.BreakObstacleUntil = nowCmd + 0.9
-		end
-	end
-	local breakingObstacle = (not isStationaryAction)
-		and (not IsValid(mem.AttackTgtOrNil) or majorStuck)
-		and IsValid(vol.BreakObstacleTarget) and (vol.BreakObstacleUntil or 0) > nowCmd
-	if breakingObstacle then
-		local hitPos = vol.BreakObstaclePos or (vol.BreakObstacleTarget.WorldSpaceCenter and vol.BreakObstacleTarget:WorldSpaceCenter())
-		if hitPos then
-			local lookAng = (hitPos - bot:GetShootPos()):Angle()
-			bot:D3bot_AngsRotateTo(lookAng, 0.7)
-			aimAngle = mem.Angs
-			actions.Attack = true
-			-- Ensure a dry ranged weapon reloads instead of stalling
-			local activeWep = bot:GetActiveWeapon()
-			if IsValid(activeWep) and activeWep:GetMaxClip1() > 0 and activeWep:Clip1() <= 0 then
-				actions.Attack = false
-				actions.Reload = true
-			end
 		end
 	end
 
@@ -474,15 +673,18 @@ end
 ---Select best combat weapon for current distance (nil-safe across all ZS bases + ammoexpand).
 local function updateBestWeapon(bot, mem)
 	local vol = mem and mem.Volatile
-	-- Keep active utility tool equipped while executing medic/repair intent
+	-- Keep active utility tool equipped ONLY when self-healing or close to the heal/repair target
+	-- (never run 800u across the map holding a hammer/medkit instead of a gun!).
 	if D3bot.UseSurvivorBrain ~= false and vol then
-		if vol.SelfHeal or IsValid(vol.HealTarget) then
+		local botPos = bot:GetPos()
+		if vol.SelfHeal or (IsValid(vol.HealTarget) and botPos:DistToSqr(vol.HealTarget:GetPos()) <= 180 * 180) then
 			local medkit = D3bot.SurvivorBrain and D3bot.SurvivorBrain.GetMedkit(bot)
 			if IsValid(medkit) and D3bot.SurvivorBrain.GetMedkitAmmo(bot, medkit) > 0 then
 				bot:SelectWeapon(medkit:GetClass())
 				return
 			end
-		elseif IsValid(vol.RepairTarget) and IsValid(vol.RepairTool) then
+		elseif IsValid(vol.RepairTarget) and IsValid(vol.RepairTool)
+			and botPos:DistToSqr(vol.RepairTarget:GetPos()) <= 180 * 180 then
 			bot:SelectWeapon(vol.RepairTool:GetClass())
 			return
 		end
@@ -494,6 +696,7 @@ local function updateBestWeapon(bot, mem)
 	local realEconomy = (D3bot.SurvivorRealEconomy ~= false)
 	local enemyDist = IsValid(mem.AttackTgtOrNil) and mem.AttackTgtOrNil:GetPos():Distance(bot:GetPos()) or 400
 	local bestRangedRating, bestRangedClass, bestRangedMaxDist, bestRangedClipEmpty = -1, nil, 1000, false
+	local bestLoadedRating, bestLoadedClass, bestLoadedMaxDist = -1, nil, 1000
 	local bestMeleeRating, bestMeleeClass, bestMeleeMaxDist = -1, nil, 90
 
 	for i = 1, #weaponsList do
@@ -523,6 +726,11 @@ local function updateBestWeapon(bot, mem)
 					bestRangedMaxDist = maxDist
 					bestRangedClipEmpty = (clip <= 0)
 				end
+				if clip > 0 and rating > bestLoadedRating then
+					bestLoadedRating = rating
+					bestLoadedClass = wep:GetClass()
+					bestLoadedMaxDist = maxDist
+				end
 			else
 				if rating > bestMeleeRating then
 					bestMeleeRating = rating
@@ -533,8 +741,13 @@ local function updateBestWeapon(bot, mem)
 		end
 	end
 
-	-- Distance-aware fallback: pull melee if zombie is in our face while gun clip is empty, or if no ammo left
-	if enemyDist <= 115 and bestMeleeClass and ((not bestRangedClass) or bestRangedClipEmpty) then
+	-- Distance-aware weapon switching:
+	--   1. If primary gun clip is empty under close pressure (<=260u), switch to a loaded secondary gun immediately!
+	--   2. Only fall back to melee at point-blank (<=115u) when no loaded gun is ready, or when completely out of ammo.
+	if enemyDist <= 260 and bestRangedClipEmpty and bestLoadedClass then
+		bot:SelectWeapon(bestLoadedClass)
+		mem.MaxShootingDistance = bestLoadedMaxDist
+	elseif enemyDist <= 115 and bestMeleeClass and ((not bestRangedClass) or bestRangedClipEmpty) then
 		bot:SelectWeapon(bestMeleeClass)
 		mem.MaxShootingDistance = bestMeleeMaxDist
 	elseif bestRangedClass then
@@ -640,6 +853,14 @@ function HANDLER.ThinkFunction(bot)
 			mem.AttackTgtOrNil = closeEnemies[math.random(#closeEnemies)]
 		end
 
+		-- Immediate combat weapon draw when point-blank danger arrives while holding a tool/medkit
+		if #dangerousEnemies > 0 then
+			local activeWep = bot:GetActiveWeapon()
+			if IsValid(activeWep) and not isUsableCombatWeapon(activeWep) then
+				updateBestWeapon(bot, mem)
+			end
+		end
+
 		-- Check if escape door is open (end-of-round extraction)
 		local gm = GAMEMODE
 		local escapeOpen = (gm and gm.IsEscapeDoorOpen and gm:IsEscapeDoorOpen())
@@ -668,7 +889,7 @@ function HANDLER.ThinkFunction(bot)
 				if escapeOpen then
 					if not mem.nextEscapeUpdate or mem.nextEscapeUpdate < now then
 						mem.nextEscapeUpdate = now + 3.0 + math.random() * 1.5
-						local escapeDoors = ents.FindByClass("prop_obj_exit")
+						local escapeDoors = (wc and wc.GetEscapeDoors and wc.GetEscapeDoors()) or ents.FindByClass("prop_obj_exit")
 						local closestDoor, bestDistSqr = nil, math.huge
 						for i = 1, #escapeDoors do
 							local door = escapeDoors[i]
@@ -746,15 +967,29 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
-	-- 2. Path recomputation using unified D3bot.NavGraph & D3bot.GetNodeMetadata
+	-- 2. Path recomputation using unified D3bot.NavGraph & native Recast 3D
+	-- When Recast 3D is active, pass nil pathCostFunction for standard navigation so human bots
+	-- use native C++ Recast/Detour 3D (obstacle-accurate, ~0.01ms) instead of unconditionally
+	-- falling back to coarse D3botNav("绕后/热区避险"). Escape/kiting paths still use FindEscapePath.
+	local recastActive = nav and nav.IsRecastReady and nav.IsRecastReady()
+	local pathCostFn = (not recastActive) and survivorPathCostFunction or nil
 	if bot:D3bot_ShouldRecomputePath() and (not mem.NextPathFailRetry or mem.NextPathFailRetry <= now) then
-		local pathResult = bot:D3bot_UpdatePath(survivorPathCostFunction, nil, true)
+		local pathResult = bot:D3bot_UpdatePath(pathCostFn, nil, true)
 		if pathResult == "deferred" then
 			-- Per-tick A* budget reached; retry next Think
 		elseif not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
+			if IsValid(vol.RepairTarget) then
+				vol.RepairPathFails = (vol.RepairPathFails or 0) + 1
+				if vol.RepairPathFails >= 2 then
+					markRepairUnreachable(vol, vol.RepairTarget, now)
+				end
+			else
+				vol.RepairPathFails = 0
+			end
 			mem.ForceRecomputePath = true
 			mem.NextPathFailRetry = now + 1.0
 		else
+			vol.RepairPathFails = 0
 			mem.NextPathFailRetry = nil
 		end
 	end
@@ -787,13 +1022,29 @@ function HANDLER.OnDeathFunction(bot)
 		mem.Volatile.RepairTool = nil
 		mem.Volatile.SupplyTarget = nil
 		mem.Volatile.SupplyType = nil
+		mem.Volatile.UpgradeWeapon = nil
+		mem.Volatile.DefenseCade = nil
 		mem.Volatile.CoverTarget = nil
 		mem.Volatile.GrenadeTarget = nil
 		mem.Volatile.GrenadeWeapon = nil
 		mem.Volatile.EscapeSigil = nil
+		mem.Volatile.ActiveSigilTarget = nil
+		mem.Volatile.ActiveSigilFrom = nil
+		mem.Volatile.HumanWantOpenDoor = nil
+		mem.Volatile.HumanBreakDoor = nil
+		mem.Volatile.HumanBreakDoorPos = nil
+		mem.Volatile.HumanBreakDoorUntil = nil
+		mem.Volatile.UnreachableRepair = nil
+		mem.Volatile.RepairStuckTarget = nil
+		mem.Volatile.RepairStuckSince = nil
+		mem.Volatile.RepairStuckPos = nil
+		mem.Volatile.RepairPathFails = nil
 		mem.Volatile.BreakObstacleTarget = nil
 		mem.Volatile.BreakObstaclePos = nil
 		mem.Volatile.BreakObstacleUntil = nil
+		mem.Volatile.BreakObstacleStart = nil
+		mem.Volatile.BreakObstacleInitHp = nil
+		mem.Volatile.UnreachableBreakable = nil
 		mem.Volatile.DodgeX, mem.Volatile.DodgeY, mem.Volatile.DodgeUrgency = 0, 0, 0
 	end
 end
@@ -934,13 +1185,16 @@ end
 function HANDLER.CanShootTarget(bot, target)
 	if not IsValid(target) then return false end
 	local filter = D3bot.WorldCache and D3bot.WorldCache.GetPlayers() or player.GetAll()
+	local endPos = (target.IsPlayer and target:IsPlayer() and target.EyePos) and target:EyePos()
+		or (target.WorldSpaceCenter and target:WorldSpaceCenter())
+		or target:GetPos()
 	local tr = util.TraceLine({
 		start = bot:EyePos(),
-		endpos = target:EyePos(),
+		endpos = endPos,
 		filter = filter,
 		mask = MASK_SHOT_HULL,
 	})
-	return not tr.Hit
+	return (not tr.Hit) or (tr.Entity == target)
 end
 
 local function isBarricadeProp(entity)
@@ -968,26 +1222,47 @@ local function isNeutralBreakableObstacle(ent)
 	return false
 end
 
----Find an unnailed breakable map window/glass/slat blocking the bot's path.
-function HANDLER.FindBreakableObstacle(bot)
+local function isAllowedBreakable(ent, unreach, now)
+	if not isNeutralBreakableObstacle(ent) then return false end
+	if unreach and (unreach[ent] or 0) > now then return false end
+	return true
+end
+
+---Find an unnailed breakable map window/glass/slat blocking the bot's path (zero per-call allocs).
+---@param bot Player
+---@param moveDir Vector|nil
+---@return Entity|nil ent
+---@return Vector|nil hitPos
+function HANDLER.FindBreakableObstacle(bot, moveDir)
 	if not IsValid(bot) then return nil, nil end
+	local mem = bot.D3bot_Mem
+	local unreach = mem and mem.Volatile and mem.Volatile.UnreachableBreakable or nil
+	local now = CurTime and CurTime() or 0
 	local tr = bot:GetEyeTrace()
-	if isNeutralBreakableObstacle(tr.Entity) and bot:EyePos():DistToSqr(tr.HitPos) <= 105 * 105 then
+	if isAllowedBreakable(tr.Entity, unreach, now) and bot:EyePos():DistToSqr(tr.HitPos) <= 105 * 105 then
 		return tr.Entity, tr.HitPos
 	end
 	if util and util.TraceHull then
-		local origin = bot:GetPos() + Vector(0, 0, 32)
-		local fwd = bot:GetForward()
-		local htr = util.TraceHull({
-			start = origin,
-			endpos = origin + fwd * 64,
-			mins = Vector(-16, -16, -16),
-			maxs = Vector(16, 16, 16),
-			filter = bot,
-			mask = MASK_SOLID,
-		})
-		if isNeutralBreakableObstacle(htr.Entity) then
-			return htr.Entity, htr.HitPos
+		local pos = bot:GetPos()
+		BREAK_START_VEC.x, BREAK_START_VEC.y, BREAK_START_VEC.z = pos.x, pos.y, pos.z + 32
+		BREAK_TRACE_CFG.start = BREAK_START_VEC
+		BREAK_TRACE_CFG.endpos = BREAK_END_VEC
+		BREAK_TRACE_CFG.filter = bot
+		BREAK_TRACE_CFG.mask = MASK_SOLID
+
+		local dir1 = (moveDir and moveDir:Length2DSqr() > 0.01) and moveDir or nil
+		local dir2 = bot:GetForward()
+		for i = 1, 2 do
+			local d = (i == 1) and dir1 or dir2
+			if d then
+				BREAK_END_VEC.x = BREAK_START_VEC.x + d.x * 72
+				BREAK_END_VEC.y = BREAK_START_VEC.y + d.y * 72
+				BREAK_END_VEC.z = BREAK_START_VEC.z + d.z * 72
+				local htr = util.TraceHull(BREAK_TRACE_CFG)
+				if isAllowedBreakable(htr.Entity, unreach, now) then
+					return htr.Entity, htr.HitPos
+				end
+			end
 		end
 	end
 	return nil, nil
@@ -1022,10 +1297,21 @@ function HANDLER.FacesBarricade(bot)
 	return false
 end
 
-function HANDLER.IsEnemy(bot, ply)
-	if not IsValid(ply) or bot == ply or not ply:IsPlayer() then return false end
-	if ply.D3bot_FakeDead or (FL_NOTARGET and ply.IsFlagSet and ply:IsFlagSet(FL_NOTARGET)) then return false end
-	return ply:Team() ~= bot:Team() and ply:GetObserverMode() == OBS_MODE_NONE and ply:Alive()
+---@param bot Player
+---@param ent Entity
+---@return boolean
+function HANDLER.IsEnemy(bot, ent)
+	if not IsValid(ent) or bot == ent then return false end
+	if ent.IsPlayer and ent:IsPlayer() then
+		if ent.D3bot_FakeDead or (FL_NOTARGET and ent.IsFlagSet and ent:IsFlagSet(FL_NOTARGET)) then return false end
+		return ent:Team() ~= bot:Team() and ent:GetObserverMode() == OBS_MODE_NONE and ent:Alive()
+	end
+	if ent.GetClass and ent:GetClass() == "prop_creepernest" then
+		if ent.Destroyed then return false end
+		local hp = (ent.GetNestHealth and ent:GetNestHealth()) or 1
+		return hp > 0
+	end
+	return false
 end
 
 function HANDLER.IsFriend(bot, ply)

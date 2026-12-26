@@ -1,13 +1,23 @@
--- ============================================================================
--- basics.lua — DEbot Unified Locomotion, Obstacle Avoidance & Combat Basics
--- Refactored to:
---   1. Deduplicate Walk and WalkAttackAuto into shared MoveInternal (fixing
---      the missing nextMaxHeightParam bug in WalkAttackAuto).
---   2. Unify stuck/obstacle/nest-blocking avoidance into ApplyObstacleAvoidance.
---   3. Provide WalkAimShoot for kiting while shooting (survivor bots).
---   4. Use D3bot.NavGraph uniformly (zero D3bot.UsingSourceNav sprawl).
--- Pure Lua 5.1 / LuaJIT compliant.
--- ============================================================================
+--[[
+    DEbot 通用移动、门/路障交互与瞄准射击原语
+
+    游戏内位置：服务端每帧 `StartCommand` 中由各阵营 Bot Handler 调用
+    文件位置：
+        本文件    d3bot/sv_zs_bot_handler/basics.lua  移动核心、开门/拆门 ROI、脱困与瞄准射击
+        关联      d3bot/sv_zs_bot_handler/handlers/survivor_fallback.lua  幸存者调用 Walk / WalkAimShoot / AimAndShoot
+                  d3bot/sv_zs_bot_handler/handlers/undead_fallback.lua    僵尸调用 WalkAttackAuto / UpdateStuckRecovery
+                  d3bot/sv_extend_player.lua          路径节点推进与寻路预算
+                  其余见 docs/ai/index.md
+    常改：
+        门交互与破门    D3bot.Basics.TryInteractDoor    门交互区，L471
+        分层卡死脱困    D3bot.Basics.UpdateStuckRecovery 脱困区，L831
+        通用步行原语    D3bot.Basics.Walk               移动核心区，L1581
+        瞄准与射击      D3bot.Basics.AimAndShoot        战斗射击区，L2154
+        边走边打拉扯    D3bot.Basics.WalkAimShoot       战斗射击区，L2273
+    区域：
+        1 导航节点读取与按键转换  2 门实体识别与破门 ROI  3 障碍/卡死脱困
+        4 共享移动核心           5 扑击原语             6 骨骼瞄准/枪线避让/边走边打
+]]
 
 D3bot.Basics = D3bot.Basics or {}
 
@@ -158,7 +168,7 @@ D3bot.Basics.IsBreakableObstacle = isBreakableObstacle
 
 ---Throttled door interaction when hindered: pulses IN_USE to open unlocked doors;
 ---escalates to attacking the door if still blocked (locked or nailed).
----@param bot GPlayer
+---@param bot Player
 ---@param mem table
 ---@param actions table
 ---@return boolean facingDoor
@@ -196,7 +206,7 @@ end
 
 ---Inspect whether a map door can actually be destroyed under ZS sv_objecthealth.lua rules,
 ---and estimate its remaining / max HP (`door.Heal`, NOT engine `door:Health()` which is 0!).
----@param door GEntity
+---@param door Entity
 ---@return boolean breakable
 ---@return number remHp
 ---@return number maxHp
@@ -303,8 +313,8 @@ end
 ---High ROI when: multiple zombies are jammed at the door, a Boss/breacher is snagged,
 ---the door is already chipped, or teammates are already breaking it.
 ---Low ROI when: a lone regular zombie briefly brushes a full-HP door (just walk around!).
----@param door GEntity
----@param bot GPlayer
+---@param door Entity
+---@param bot Player
 ---@param stuckSec number
 ---@param crowdInfo table|nil { nearby, jammed, extraDps, committed }
 ---@return boolean shouldBreak
@@ -443,6 +453,8 @@ end
 local function clearDoorState(vol)
 	vol.DoorEntity = nil
 	vol.DoorHitPos = nil
+	vol.DoorBehindBarricade = nil
+	vol.HumanWantOpenDoor = nil
 	vol.DoorInteractSince = nil
 	vol.DoorUseEntity = nil
 	vol.DoorUseYaw = nil
@@ -461,6 +473,7 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 	local vol = mem.Volatile
 	if not vol then return false end
 
+	local isUndead = (not bot.Team) or (bot:Team() == TEAM_UNDEAD)
 	local aimDir = bot:GetAimVector()
 	local probeDir = (moveDir and moveDir:Length2DSqr() >= 0.01) and moveDir or aimDir
 
@@ -468,12 +481,14 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		vol.NextDoorCheck = now + 0.2
 		local eyePos = bot:EyePos()
 		local filter = getDoorProbeFilter(bot)
+		local behindBarricade = false
 		local tr = util.TraceLine({
 			start = eyePos,
 			endpos = eyePos + aimDir * 85,
 			filter = filter,
 			mask = MASK_SOLID,
 		})
+		local cadeBlocker = (tr.Hit and IsValid(tr.Entity) and not isDoorEntity(tr.Entity)) and tr.Entity or nil
 		-- 细射线没打到门时，改用齐腰盒体沿移动方向探测（解决 Bot 透过门缝瞄准水晶/人类但身体被门板卡住）
 		if not (tr.Hit and IsValid(tr.Entity) and isDoorEntity(tr.Entity)) then
 			local waistPos = bot:GetPos() + DOOR_WAIST_OFFSET
@@ -485,6 +500,29 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 				filter = filter,
 				mask = MASK_SOLID,
 			})
+			if not cadeBlocker and tr.Hit and IsValid(tr.Entity) and not isDoorEntity(tr.Entity) then
+				cadeBlocker = tr.Entity
+			end
+		end
+		-- 人类虚化穿障时，路障架子可能贴在关闭木门前挡住首次探测：穿透该路障再探一次，识别门板先开再过
+		if not isUndead and not (tr.Hit and IsValid(tr.Entity) and isDoorEntity(tr.Entity)) and IsValid(cadeBlocker) then
+			local hitEnt = cadeBlocker
+			local isCade = (D3bot.WorldCache and D3bot.WorldCache.IsBarricadeEntity and D3bot.WorldCache.IsBarricadeEntity(hitEnt))
+				or (hitEnt.IsNailed and hitEnt:IsNailed())
+			if isCade then
+				local waistPos = bot:GetPos() + DOOR_WAIST_OFFSET
+				local passFilter = getDoorProbeFilter(bot, hitEnt)
+				local tr2 = util.TraceLine({
+					start = waistPos,
+					endpos = waistPos + probeDir * 95,
+					filter = passFilter,
+					mask = MASK_SOLID,
+				})
+				if tr2.Hit and IsValid(tr2.Entity) and isDoorEntity(tr2.Entity) then
+					tr = tr2
+					behindBarricade = true
+				end
+			end
 		end
 		if tr.Hit and IsValid(tr.Entity) and isDoorEntity(tr.Entity) then
 			if vol.DoorEntity ~= tr.Entity then
@@ -504,6 +542,7 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 				vol.DoorInteractSince = carrySince and prevSince or now
 			end
 			vol.DoorHitPos = tr.HitPos
+			vol.DoorBehindBarricade = behindBarricade
 			vol.DoorInteractSince = vol.DoorInteractSince or now
 		else
 			clearDoorState(vol)
@@ -517,7 +556,7 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 	end
 
 	-- Already committed to attacking this door (e.g. from OnDoDamage / previous escalation): do not reset back to IN_USE
-	if mem.BarricadeAttackEntity == door and (mem.BarricadeLockUntil or 0) > now
+	if isUndead and mem.BarricadeAttackEntity == door and (mem.BarricadeLockUntil or 0) > now
 		and not (D3bot.ClassTraits and D3bot.ClassTraits.HasTrait and D3bot.ClassTraits.HasTrait(bot, "chem_burster")) then
 		local breakable = isNailedDoorEntity(door) or D3bot.Basics.GetDoorBreakableInfo(door)
 		if breakable then
@@ -527,8 +566,14 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		end
 	end
 
-	-- 门本身被钉死：直接拆门
+	-- 门本身被钉死：僵尸直接拆门，人类绝不破坏友方钉门，交给 IN_ZOOM 虚化穿障或绕路
 	if isNailedDoorEntity(door) then
+		if not isUndead then
+			vol.HumanWantOpenDoor = nil
+			actions.Use = false
+			actions.Attack = false
+			return false
+		end
 		mem.BarricadeAttackEntity = door
 		mem.BarricadeAttackPos = vol.DoorHitPos or door:WorldSpaceCenter()
 		mem.BarricadeLockUntil = now + 2.5
@@ -536,16 +581,29 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		return true
 	end
 
-	-- 门已上锁但可被破坏（例如非 spawnflag 2048 的上锁旋转门）：跳过无效按 E，直接拆门
-	if not isDoorOpeningOrOpen(door, vol) and isLockedDoorEntity(door)
-		and D3bot.Basics.GetDoorBreakableInfo(door)
-		and not (D3bot.ClassTraits and D3bot.ClassTraits.HasTrait and D3bot.ClassTraits.HasTrait(bot, "chem_burster")) then
-		mem.BarricadeAttackEntity = door
-		mem.BarricadeAttackPos = vol.DoorHitPos or (door.WorldSpaceCenter and door:WorldSpaceCenter())
-		mem.BarricadeLockUntil = now + 2.5
-		actions.Use = false
-		actions.Attack = true
-		return true
+	-- 门已上锁但可被破坏（例如非 spawnflag 2048 的上锁旋转门）：
+	-- 僵尸直接拆门；人类仅在门未上钉且可卸时把门卸掉（绝不碰上钉门或友方路障）
+	if not isDoorOpeningOrOpen(door, vol) and isLockedDoorEntity(door) then
+		if not isUndead then
+			vol.HumanWantOpenDoor = nil
+			if D3bot.Basics.GetDoorBreakableInfo(door) then
+				vol.HumanBreakDoor = door
+				vol.HumanBreakDoorPos = vol.DoorHitPos or (door.WorldSpaceCenter and door:WorldSpaceCenter())
+				vol.HumanBreakDoorUntil = now + 2.5
+			end
+			actions.Use = false
+			actions.Attack = false
+			return false
+		end
+		if D3bot.Basics.GetDoorBreakableInfo(door)
+			and not (D3bot.ClassTraits and D3bot.ClassTraits.HasTrait and D3bot.ClassTraits.HasTrait(bot, "chem_burster")) then
+			mem.BarricadeAttackEntity = door
+			mem.BarricadeAttackPos = vol.DoorHitPos or (door.WorldSpaceCenter and door:WorldSpaceCenter())
+			mem.BarricadeLockUntil = now + 2.5
+			actions.Use = false
+			actions.Attack = true
+			return true
+		end
 	end
 
 	-- 门已处于正在开启/已打开状态，或上次按 E 后角度/位移已显著变化：
@@ -553,6 +611,7 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 	-- 持续受阻 >=1.6s 再按需打门或推门脱困！
 	if isDoorOpeningOrOpen(door, vol) then
 		vol.DoorInteractSince = nil
+		vol.HumanWantOpenDoor = nil
 		if not facesHindrance then
 			vol.OpenDoorStuckSince = nil
 			vol.OpenDoorUseCount = nil
@@ -575,9 +634,9 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 			end
 		end
 
-		-- 自动评估打门性价比（卡门尸群数量、Boss/队伍DPS、门剩余血量与协同集火）：
+		-- 自动评估打门性价比（仅僵尸：卡门尸群数量、Boss/队伍DPS、门剩余血量与协同集火）：
 		-- 性价比 >= 1.0 且受阻 >= 0.35s 时直接集火拆门，永久清除卡点！
-		if stuckDur >= 0.35 then
+		if isUndead and stuckDur >= 0.35 then
 			local shouldBreak, roi, info = D3bot.Basics.EvaluateDoorBreakValue(door, bot, stuckDur)
 			if shouldBreak then
 				door._D3botBreakCommittedUntil = now + 4.0
@@ -594,7 +653,7 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		end
 
 		-- 低性价比（例如单个小僵尸独自卡满血门）持续 >= 1.6s 仍脱不出夹角：
-		-- 优先尝试推门一次挪开门板；若推不动则切回打门兜底
+		-- 优先尝试推门一次挪开门板；若推不动则僵尸切回打门兜底
 		if stuckDur >= 1.6 then
 			if (vol.OpenDoorUseCount or 0) == 0 and (now - (vol.LastOpenDoorUsePulse or 0)) >= 2.5 then
 				vol.LastOpenDoorUsePulse = now
@@ -612,7 +671,7 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 				actions.Attack = false
 				mem.ForceRecomputePath = true
 				return true
-			elseif (vol.OpenDoorUseCount or 0) >= 1
+			elseif isUndead and (vol.OpenDoorUseCount or 0) >= 1
 				and D3bot.Basics.GetDoorBreakableInfo(door)
 				and not (D3bot.ClassTraits and D3bot.ClassTraits.HasTrait and D3bot.ClassTraits.HasTrait(bot, "chem_burster")) then
 				door._D3botBreakCommittedUntil = now + 4.0
@@ -640,6 +699,22 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 	local stuckOnDoor = (vol.DoorUseEntity == door and vol.DoorUseTime and useCount >= 2 and (now - vol.DoorUseTime >= 1.25))
 		or (vol.DoorInteractSince and (now - vol.DoorInteractSince >= 1.8))
 	if stuckOnDoor then
+		if not isUndead then
+			-- 人类多次按 E 仍打不开（例如被门前路障顶死无法摆开）：
+			-- 若门本身未上钉且可卸，直接把门卸掉腾出通道；绝不砸友方路障！
+			vol.HumanWantOpenDoor = nil
+			if D3bot.Basics.GetDoorBreakableInfo(door) then
+				vol.HumanBreakDoor = door
+				vol.HumanBreakDoorPos = vol.DoorHitPos or (door.WorldSpaceCenter and door:WorldSpaceCenter())
+				vol.HumanBreakDoorUntil = now + 2.5
+			else
+				clearDoorState(vol)
+				mem.ForceRecomputePath = true
+			end
+			actions.Use = false
+			actions.Attack = false
+			return false
+		end
 		local behindEnt, behindPos = findBarricadeBehindDoor(bot, door, probeDir, vol.DoorHitPos)
 		if IsValid(behindEnt) and behindPos then
 			mem.BarricadeAttackEntity = behindEnt
@@ -656,6 +731,16 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 		mem.BarricadeLockUntil = now + 2.5
 		actions.Attack = true
 		return true
+	end
+
+	-- 人类遇到未上钉的关闭门：先标记需暂停虚化穿障（GM:PlayerUse 禁止虚化态按 E），待退出虚化后按 E 开门
+	if not isUndead then
+		vol.HumanWantOpenDoor = door
+		if bot.GetBarricadeGhosting and bot:GetBarricadeGhosting() then
+			actions.Use = false
+			actions.Attack = false
+			return true
+		end
 	end
 
 	-- 未上钉且尚未按过 E，或达到重试冷却（最多 3 次脉冲）：对齐门板视线并按 IN_USE 开门
@@ -681,6 +766,14 @@ function D3bot.Basics.TryInteractDoor(bot, mem, actions, moveDir, facesHindrance
 			if lookVec:LengthSqr() > 0.01 then
 				mem.Angs = lookVec:Angle()
 			end
+		end
+
+		-- 若路障架子隔在门前挡住引擎默认 +use 射线，在满足 GM:PlayerUse 全部守卫时合法触发 door:Use 开门
+		if not isUndead and vol.DoorBehindBarricade and door.Use
+			and now >= (door.m_AntiDoorSpam or 0)
+			and not (bot.GetBarricadeGhosting and bot:GetBarricadeGhosting()) then
+			door.m_AntiDoorSpam = now + 0.85
+			door:Use(bot, bot, USE_ON or 1, 1)
 		end
 
 		actions.Use = true
@@ -728,7 +821,7 @@ end
 
 ---Shared net-displacement staged stuck recovery for Fallback, Headcrab, and Flesh Creeper.
 ---Prevents transient >40u/s jitter from resetting stuck timers; requires real >85u net displacement to clear.
----@param bot GPlayer
+---@param bot Player
 ---@param mem table
 ---@param actions table
 ---@param facesHindrance boolean
@@ -892,6 +985,15 @@ local function forwardTraceShouldPenalize(bot, nodeOrNil, nextNodeOrNil)
 	if not tr or not tr.Hit then return false end
 	if tr.HitWorld then return true end
 	if IsValid(tr.Entity) and tr.Entity:IsPlayer() then return false end
+	-- Humans cannot smash friendly nailed barricades/cabinets sealing a window: penalize any
+	-- blocked non-door edge after sustained sidestep failure so humans reroute to open doorways!
+	local isHuman = bot.Team and TEAM_UNDEAD and (bot:Team() ~= TEAM_UNDEAD)
+	if isHuman then
+		if isDoorEntity(tr.Entity) and not isNailedDoorEntity(tr.Entity) and not isLockedDoorEntity(tr.Entity) then
+			return false
+		end
+		return true
+	end
 	return not isBreakableObstacle(tr.Entity)
 end
 
@@ -900,7 +1002,7 @@ end
 ---  1. Nest-blocking multi-phase strafe/backstep (when mem.Volatile.NestBlockingUntil > now)
 ---  2. Two alternating sidesteps on sustained hindrance
 ---  3. Edge blacklisting via D3bot.NavGraph.BlacklistEdge + path recomputation on persistent block
----@param bot GPlayer
+---@param bot Player
 ---@param mem table
 ---@param actions table
 ---@param facesHindrance boolean
@@ -978,13 +1080,18 @@ function D3bot.Basics.ApplyObstacleAvoidance(bot, mem, actions, facesHindrance, 
 	if not mem.SidestepUntil or now >= mem.SidestepUntil then
 		mem.SidestepCount = (mem.SidestepCount or 0) + 1
 		if mem.SidestepCount > 3 then
+			local isHuman = bot.Team and TEAM_UNDEAD and (bot:Team() ~= TEAM_UNDEAD)
 			if mem.PathSource == "Recast" then
-				-- Temporarily bypass Recast if a bot repeatedly fails to squeeze past a tight doorway/obstacle
-				mem.RecastBypassUntil = now + 3.5
+				-- Temporarily bypass Recast if a bot repeatedly fails to squeeze past a tight doorway/obstacle.
+				-- For humans actively ghosting through a barricade, stay on Recast (don't drop onto D3botNav window links!).
+				local ghosting = isHuman and bot.GetBarricadeGhosting and bot:GetBarricadeGhosting()
+				if not ghosting then
+					mem.RecastBypassUntil = now + (isHuman and 2.0 or 3.5)
+				end
 			elseif nodeOrNil and nextNodeOrNil and forwardTraceShouldPenalize(bot, nodeOrNil, nextNodeOrNil) then
-				-- Per-bot soft path cost penalty (+1500) so long detours still override a blocked shortcut
+				-- Per-bot soft path cost penalty so open doorways override a blocked/sealed window shortcut
 				if bot.D3bot_AddEdgePenalty then
-					bot:D3bot_AddEdgePenalty(nodeOrNil, nextNodeOrNil, 1500)
+					bot:D3bot_AddEdgePenalty(nodeOrNil, nextNodeOrNil, isHuman and 2500 or 1500)
 				end
 			end
 			mem.ForceRecomputePath = true
@@ -1011,7 +1118,7 @@ end
 D3bot.Basics.ApplyHindranceRecovery = D3bot.Basics.ApplyObstacleAvoidance
 
 ---Let the bot suicide or retarget based on the node Wall parameter.
----@param bot GPlayer
+---@param bot Player
 function D3bot.Basics.SuicideOrRetarget(bot)
 	local mem = bot.D3bot_Mem
 	if not mem then return end
@@ -1041,14 +1148,20 @@ end
 -- Shared Locomotion Core (deduplicates Walk and WalkAttackAuto)
 --------------------------------------------------------------------------------
 
----@param bot GPlayer
----@param movePos GVector
----@param origin GVector
+---@param bot Player
+---@param movePos Vector
+---@param origin Vector
 ---@param actions table
 ---@param opts table { slowdown, proximity, minInvProximity, shouldClimb, facesTgt }
 local mathRad = math.rad
 local mathCos = math.cos
 local mathSin = math.sin
+local mathSqrt = math.sqrt
+local mathMin = math.min
+local mathAbs = math.abs
+local AIM_BONE_VEC = Vector(0, 0, 0)
+local AIM_EYE_FALLBACK_VEC = Vector(0, 0, 0)
+local LOF_CENTER_VEC = Vector(0, 0, 0)
 
 local function resetBotActions(mem)
 	local a = mem._Actions
@@ -1845,11 +1958,11 @@ function D3bot.Basics.PounceAuto(bot, crab)
 end
 
 ---Compute a modest deterministic velocity-lead aim position (practical human feel, no twitching).
----@param origin GVector
----@param targetPos GVector
----@param targetVel GVector|nil
+---@param origin Vector
+---@param targetPos Vector
+---@param targetVel Vector|nil
 ---@param maxLeadSec number|nil
----@return GVector
+---@return Vector
 function D3bot.Basics.ComputeLeadPosition(origin, targetPos, targetVel, maxLeadSec)
 	if not origin or not targetPos or not targetVel then
 		return targetPos
@@ -1867,8 +1980,177 @@ function D3bot.Basics.ComputeLeadPosition(origin, targetPos, targetVel, maxLeadS
 	return Vector(targetPos.x + vx * leadTime, targetPos.y + vy * leadTime, targetPos.z + vz * leadTime)
 end
 
+---Compute an effective, archetype-aware aim point on `target` (zero per-frame Vector allocation).
+--- - Non-players (e.g. prop_creepernest): WorldSpaceCenter()
+--- - Low-profile zombies (headcrabs, torsos, crawlers; height < 48u): WorldSpaceCenter()
+--- - Upright zombies: bone-guided head/upper-chest aim (precision rifles/snipers favor head bone,
+---   other guns favor upper-chest/low-head) so bots land reliable hits & headshots without aimbot lock.
+---@param bot Player
+---@param target Entity
+---@param weapon Entity|nil
+---@param mem table|nil
+---@return Vector
+function D3bot.Basics.ComputeAimTargetPos(bot, target, weapon, mem)
+	if not IsValid(target) then
+		AIM_BONE_VEC.x, AIM_BONE_VEC.y, AIM_BONE_VEC.z = 0, 0, 0
+		return AIM_BONE_VEC
+	end
+	if not (target.IsPlayer and target:IsPlayer()) then
+		return target.WorldSpaceCenter and target:WorldSpaceCenter() or target:GetPos()
+	end
+
+	local tPos = target:GetPos()
+	local tEye = target.EyePos and target:EyePos()
+	if not tEye then
+		AIM_EYE_FALLBACK_VEC.x = tPos.x
+		AIM_EYE_FALLBACK_VEC.y = tPos.y
+		AIM_EYE_FALLBACK_VEC.z = tPos.z + 56
+		tEye = AIM_EYE_FALLBACK_VEC
+	end
+	local height = tEye.z - tPos.z
+	if target.OBBMins and target.OBBMaxs then
+		local mins, maxs = target:OBBMins(), target:OBBMaxs()
+		if mins and maxs then
+			local obbH = (maxs.z or 0) - (mins.z or 0)
+			if obbH > 0 and obbH < height then
+				height = obbH
+			end
+		end
+	end
+
+	-- Headcrabs, torsos, crawlers: aim center mass so bullets never sail over them
+	if height < 48 then
+		return target.WorldSpaceCenter and target:WorldSpaceCenter() or LerpVector(0.55, tPos, tEye)
+	end
+
+	local preferHead = false
+	if IsValid(weapon) then
+		if weapon.Scoped == true then
+			preferHead = true
+		elseif weapon.ConeMax and weapon.ConeMax <= 4.0 then
+			preferHead = true
+		end
+	end
+
+	if target.LookupBone and target.GetBonePosition then
+		local boneName = preferHead and "ValveBiped.Bip01_Head1" or "ValveBiped.Bip01_Spine2"
+		local boneId = target:LookupBone(boneName)
+		if boneId and boneId >= 0 then
+			local bPos = target:GetBonePosition(boneId)
+			if bPos and (bPos.x ~= 0 or bPos.y ~= 0 or bPos.z ~= 0) then
+				-- Slight downward bias on head bone to hit neck/chin/head hitbox reliably
+				AIM_BONE_VEC.x = bPos.x
+				AIM_BONE_VEC.y = bPos.y
+				AIM_BONE_VEC.z = preferHead and (bPos.z - 2) or (bPos.z + 4)
+				return AIM_BONE_VEC
+			end
+		end
+	end
+
+	local origin = (IsValid(bot) and bot.GetShootPos) and bot:GetShootPos() or tPos
+	local distApprox = origin:Distance(tPos)
+	local aimFactor = mem and mem.AimHeightFactor or nil
+	if not aimFactor then
+		aimFactor = preferHead and 0.88 or ((distApprox > 650) and 0.74 or 0.82)
+		if mem then mem.AimHeightFactor = aimFactor end
+	end
+	return LerpVector(aimFactor, tPos, tEye)
+end
+
+---Detect whether a close living teammate (< 180u) stands inside the bot's firing corridor
+---(pure 2D/3D point-to-segment distance, zero extra util.TraceLine or Vector allocation).
+---Returns `blocked`, and a perpendicular unit sidestep `(strafeX, strafeY)` away from the ally.
+---@param bot Player
+---@param origin Vector
+---@param targetPos Vector
+---@param humans table|nil
+---@return boolean blocked
+---@return number strafeX
+---@return number strafeY
+function D3bot.Basics.CheckFriendlyFireLine(bot, origin, targetPos, humans)
+	if not IsValid(bot) or not origin or not targetPos or not humans or #humans <= 1 then
+		return false, 0, 0
+	end
+	local dx = targetPos.x - origin.x
+	local dy = targetPos.y - origin.y
+	local dz = targetPos.z - origin.z
+	local segLenSqr = dx * dx + dy * dy + dz * dz
+	if segLenSqr < 40 * 40 then return false, 0, 0 end
+	local segLen = mathSqrt(segLenSqr)
+	local dirX, dirY, dirZ = dx / segLen, dy / segLen, dz / segLen
+	local maxCheckDist = mathMin(180, segLen - 28)
+	if maxCheckDist < 24 then return false, 0, 0 end
+
+	local botTeam = bot.Team and bot:Team() or nil
+	local hLen = mathSqrt(dirX * dirX + dirY * dirY)
+	if hLen < 0.01 then return false, 0, 0 end
+	local lx, ly = -dirY / hLen, dirX / hLen
+
+	for i = 1, #humans do
+		local ally = humans[i]
+		if ally ~= bot and IsValid(ally) and (not ally.Alive or ally:Alive())
+			and (not botTeam or not ally.Team or ally:Team() == botTeam) then
+			local aCenter = ally.WorldSpaceCenter and ally:WorldSpaceCenter()
+			if not aCenter then
+				local ap = ally:GetPos()
+				LOF_CENTER_VEC.x, LOF_CENTER_VEC.y, LOF_CENTER_VEC.z = ap.x, ap.y, ap.z + 36
+				aCenter = LOF_CENTER_VEC
+			end
+			local ax = aCenter.x - origin.x
+			local ay = aCenter.y - origin.y
+			local az = aCenter.z - origin.z
+			local proj = ax * dirX + ay * dirY + az * dirZ
+			if proj > 16 and proj < maxCheckDist then
+				local px = ax - dirX * proj
+				local py = ay - dirY * proj
+				local pz = az - dirZ * proj
+				if (px * px + py * py) <= 24 * 24 and mathAbs(pz) <= 34 then
+					-- Sidestep away from the blocking ally
+					local sideDot = px * lx + py * ly
+					if sideDot >= 0 then
+						return true, -lx, -ly
+					else
+						return true, lx, ly
+					end
+				end
+			end
+		end
+	end
+
+	return false, 0, 0
+end
+
+---Project a world-space LOF avoidance vector onto local forward/side move axes.
+---@param yawDeg number
+---@param sx number
+---@param sy number
+---@param speed number
+---@return number fwdPush
+---@return number sidePush
+local function computeLofStrafeProjection(yawDeg, sx, sy, speed)
+	local yawRad = mathRad(yawDeg or 0)
+	local fx, fy = mathCos(yawRad), mathSin(yawRad)
+	local rx, ry = fy, -fx
+	return (sx * fx + sy * fy) * speed, (sx * rx + sy * ry) * speed
+end
+
 ---Basic aim and shoot handler for survivor bots (uses cached player filter).
----Enhanced with modest velocity lead, stable chest/upper-torso aim height, and tactical reload.
+---Enhanced with archetype/bone aim, velocity lead, friendly line-of-fire sidestep,
+---and close-range tactical reload abort.
+---@param bot Player
+---@param target Entity
+---@param maxDistance number|nil
+---@param opts table|nil
+---@return boolean ok
+---@return table actions
+---@return number|nil forwardSpeed
+---@return number|nil sideSpeed
+---@return number|nil upSpeed
+---@return Angle aimAngle
+---@return boolean minorStuck
+---@return boolean majorStuck
+---@return boolean facesHindrance
+---@return boolean|nil canShootTarget
 function D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 	local mem = bot.D3bot_Mem
 	if not mem then return false, {}, nil, nil, nil, angle_zero, false, false, false end
@@ -1889,6 +2171,18 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 	local now = CurTime()
 	local actions = {}
 	local isMelee = (weapon.IsMelee == true) or (weapon:GetMaxClip1() <= 0)
+	local origin = bot:GetShootPos()
+	local rawTargetPos = D3bot.Basics.ComputeAimTargetPos(bot, target, weapon, mem)
+
+	local targetVel = (not isMelee and target.GetVelocity) and target:GetVelocity() or nil
+	local targetPos = targetVel and D3bot.Basics.ComputeLeadPosition(origin, rawTargetPos, targetVel, 0.14) or rawTargetPos
+
+	local distSqr = origin:DistToSqr(rawTargetPos)
+	local effMaxDist = isMelee and ((weapon.MeleeReach or 70) + 15) or maxDistance
+	if effMaxDist and distSqr > effMaxDist * effMaxDist then
+		return false, {}, nil, nil, nil, angle_zero, false, false, false
+	end
+
 	local reloading = false
 	local tacticalReload = false
 	if not isMelee then
@@ -1898,39 +2192,15 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 		local reserve = (ammoType and ammoType >= 0 and bot.GetAmmoCount) and (bot:GetAmmoCount(ammoType) or 0) or 0
 		if clip <= 0 and reserve > 0 then
 			reloading = true
-		elseif weapon.GetNextReload and (weapon:GetNextReload() or 0) > now - 0.5 then
+		elseif weapon.GetNextReload and (weapon:GetNextReload() or 0) > now - 0.5 and clip <= 0 then
 			reloading = true
-		elseif opts and opts.allowTacticalReload and maxClip > 0 and reserve > 0 and (clip / maxClip) < 0.50 then
+		elseif opts and opts.allowTacticalReload and distSqr > 260 * 260 and maxClip > 0 and reserve > 0 and (clip / maxClip) < 0.50 then
 			tacticalReload = true
 		end
 		actions.Reload = (reloading or tacticalReload) and ((mem._NextReloadPulse or 0) <= now)
 		if actions.Reload then
 			mem._NextReloadPulse = now + 0.35
 		end
-	end
-
-	local origin = bot:GetShootPos()
-	local rawTargetPos
-	if target:IsPlayer() then
-		-- Practical steady upper-chest/low-head aim (0.76-0.84) so bots hit reliably without aimbot headshot spam
-		local distApprox = origin:Distance(target:GetPos())
-		local aimFactor = mem.AimHeightFactor
-		if not aimFactor then
-			aimFactor = (distApprox > 650) and 0.72 or 0.80
-			mem.AimHeightFactor = aimFactor
-		end
-		rawTargetPos = LerpVector(aimFactor, target:GetPos(), target:EyePos())
-	else
-		rawTargetPos = target:WorldSpaceCenter()
-	end
-
-	local targetVel = (not isMelee and target.GetVelocity) and target:GetVelocity() or nil
-	local targetPos = targetVel and D3bot.Basics.ComputeLeadPosition(origin, rawTargetPos, targetVel, 0.14) or rawTargetPos
-
-	local distSqr = origin:DistToSqr(rawTargetPos)
-	local effMaxDist = isMelee and ((weapon.MeleeReach or 70) + 15) or maxDistance
-	if effMaxDist and distSqr > effMaxDist * effMaxDist then
-		return false, {}, nil, nil, nil, angle_zero, false, false, false
 	end
 
 	-- Throttled line-of-sight check (cached ~6Hz to save traces)
@@ -1945,7 +2215,7 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 			filter = filter,
 			mask = MASK_SHOT_HULL,
 		})
-		canShootTarget = not tr.Hit
+		canShootTarget = (not tr.Hit) or (tr.Entity == target)
 		mem._ShootLOSCacheTarget = target
 		mem._ShootLOSCacheUntil = now + 0.15
 		mem._ShootLOSCacheResult = canShootTarget
@@ -1955,6 +2225,19 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 		mem.AimHeightFactor = math.Rand(0.55, 0.90)
 	end
 
+	local friendlyBlocked, lofStrafeX, lofStrafeY = false, 0, 0
+	if canShootTarget and not isMelee then
+		local humans = D3bot.WorldCache and D3bot.WorldCache.GetHumans and D3bot.WorldCache.GetHumans() or nil
+		if humans and #humans > 1 then
+			friendlyBlocked, lofStrafeX, lofStrafeY = D3bot.Basics.CheckFriendlyFireLine(bot, origin, rawTargetPos, humans)
+		end
+	end
+	if mem.Volatile then
+		mem.Volatile.LOFBlocked = friendlyBlocked
+		mem.Volatile.LOFStrafeX = lofStrafeX
+		mem.Volatile.LOFStrafeY = lofStrafeY
+	end
+
 	if canShootTarget then
 		bot:D3bot_AngsRotateTo((targetPos - origin):Angle(), D3bot.BotAimAngLerpFactor)
 	end
@@ -1962,29 +2245,60 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 	local isAuto = weapon.Primary and weapon.Primary.Automatic
 	local triggerPull = isAuto or (not mem.WasPressingAttack)
 	local cosGate = (distSqr <= 220 * 220) and 0.78 or 0.86
-	actions.Attack = (not reloading) and (not tacticalReload) and canShootTarget and bot:D3bot_IsLookingAt(targetPos, cosGate) and triggerPull
+	actions.Attack = (not reloading) and (not tacticalReload) and (not friendlyBlocked)
+		and canShootTarget and bot:D3bot_IsLookingAt(targetPos, cosGate) and triggerPull
 	mem.WasPressingAttack = actions.Attack
 
-	return true, actions, 0, nil, nil, mem.Angs, false, false, false
+	return true, actions, 0, nil, nil, mem.Angs, false, false, false, canShootTarget
 end
 
 ---Combined move + shoot handler so Survivor bots can retreat/kite while firing!
+---When target is occluded (no LOS), lets Walk orient forward along `walkPos` instead of
+---locking the bot onto a stale wall-facing angle (while keeping tactical reload active).
+---When a close teammate blocks line of fire, adds gentle lateral sidestep to clear the lane.
+---@param bot Player
+---@param walkPos Vector|nil
+---@param target Entity
+---@param maxDistance number|nil
+---@param opts table|nil
+---@return boolean ok
+---@return table actions
+---@return number|nil forwardSpeed
+---@return number|nil sideSpeed
+---@return number|nil upSpeed
+---@return Angle aimAngle
+---@return boolean minorStuck
+---@return boolean majorStuck
+---@return boolean facesHindrance
 function D3bot.Basics.WalkAimShoot(bot, walkPos, target, maxDistance, opts)
-	local shootOk, shootActions, _, _, _, shootAng = D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
+	local shootOk, shootActions, _, _, _, shootAng, _, _, _, hasLOS = D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
+	local mem = bot.D3bot_Mem
+	local vol = mem and mem.Volatile
 	if not walkPos then
-		return shootOk, shootActions, 0, 0, nil, shootAng, false, false, false
+		local sidePush = 0
+		if vol and vol.LOFBlocked and shootAng then
+			_, sidePush = computeLofStrafeProjection(shootAng.y, vol.LOFStrafeX or 0, vol.LOFStrafeY or 0, 145)
+		end
+		return shootOk, shootActions, 0, sidePush, nil, shootAng, false, false, false
 	end
 
+	local overrideAim = (shootOk and hasLOS) and shootAng or nil
 	local walkOk, walkActions, fwd, side, up, walkAng, minorStuck, majorStuck, facesHindrance =
-		D3bot.Basics.Walk(bot, walkPos, shootOk and shootAng or nil, false, 16)
+		D3bot.Basics.Walk(bot, walkPos, overrideAim, false, 16)
 
 	if not walkOk then
 		return shootOk, shootActions, 0, 0, nil, shootAng, false, false, false
 	end
 
+	if vol and vol.LOFBlocked and overrideAim then
+		local df, ds = computeLofStrafeProjection(overrideAim.y, vol.LOFStrafeX or 0, vol.LOFStrafeY or 0, 130)
+		fwd = (fwd or 0) + df
+		side = (side or 0) + ds
+	end
+
 	walkActions.Attack = shootOk and shootActions.Attack or false
 	walkActions.Reload = shootOk and shootActions.Reload or false
-	return true, walkActions, fwd, side, up, (shootOk and shootAng or walkAng), minorStuck, majorStuck, facesHindrance
+	return true, walkActions, fwd, side, up, (overrideAim or walkAng), minorStuck, majorStuck, facesHindrance
 end
 
 ---Idle look-around handler for survivor bots.

@@ -1,10 +1,18 @@
--- ============================================================================
--- sv_zs_worldcache.lua — DEbot Event-Driven ZS World Entity Cache
--- Eliminates all ents.GetAll() and hot-path ents.FindByClass() scans by
--- tracking barricades, unnailed props, nests, sigils, spawns, gas spawners,
--- deployables, and per-tick player/human snapshots.
--- Pure Lua 5.1 / LuaJIT compliant.
--- ============================================================================
+--[[
+    DEbot 事件驱动世界实体缓存（WorldCache）
+
+    游戏内位置：服务端常驻，供僵尸/幸存者 AI、SmartSpawn 与导演系统零扫描查询
+    文件位置：
+        本文件    d3bot/sv_zs_worldcache.lua    路障、巢穴、印记、出生点、毒气、部署物、逃脱门与弹体缓存
+        关联      d3bot/sv_survivor_brain.lua   读取路障/巢穴/部署物/印记/逃脱门/毒气
+                  d3bot/sv_zs_director.lua      读取人类/巢穴/出生点缓存
+                  其余见 docs/ai/index.md
+    常改：
+        路障列表查询    WC.GetBarricades      查询接口区，L371
+        逃脱门查询      WC.GetEscapeDoors     查询接口区，L501
+    区域：
+        1 实体白名单与脏标记  2 分类重建器  3 缓存查询接口  4 实体生命周期钩子
+]]
 
 D3bot.WorldCache = D3bot.WorldCache or {}
 local WC = D3bot.WorldCache
@@ -73,6 +81,7 @@ WC._HumanSpawns = {}
 WC._GasSpawners = {}
 WC._Deployables = {}
 WC._DeployableSet = {}
+WC._EscapeDoors = {}
 WC._ZombieProjectiles = {}
 
 -- Dirty flags for lazy + staggered rebuild
@@ -83,6 +92,7 @@ WC._Dirty = {
 	spawns = true,
 	gas = true,
 	deployables = true,
+	escapes = true,
 }
 
 -- Per-tick player caches & barricade rebuild throttle
@@ -311,6 +321,17 @@ local function rebuildDeployables()
 	WC._Dirty.deployables = false
 end
 
+local function rebuildEscapeDoors()
+	local doors = {}
+	for _, ent in ipairs(ents.FindByClass("prop_obj_exit")) do
+		if IsValid(ent) then
+			doors[#doors + 1] = ent
+		end
+	end
+	WC._EscapeDoors = doors
+	WC._Dirty.escapes = false
+end
+
 local function pruneInvalid(list)
 	local writeIdx = 0
 	for i = 1, #list do
@@ -329,7 +350,7 @@ local function pruneInvalid(list)
 end
 
 ---Mark one or all cache categories dirty.
----@param category string|nil Optional category name ("barricades"|"nests"|"sigils"|"spawns"|"gas"|"deployables")
+---@param category string|nil Optional category name ("barricades"|"nests"|"sigils"|"spawns"|"gas"|"deployables"|"escapes")
 function WC.Invalidate(category)
 	if category then
 		if WC._Dirty[category] ~= nil then
@@ -473,6 +494,17 @@ function WC.IsDeployable(ent)
 		rebuildDeployables()
 	end
 	return WC._DeployableSet[ent] == true
+end
+
+---Get cached escape exit door entities (`prop_obj_exit`, zero hot-path ents.FindByClass).
+---@return table
+function WC.GetEscapeDoors()
+	if WC._Dirty.escapes then
+		rebuildEscapeDoors()
+	else
+		pruneInvalid(WC._EscapeDoors)
+	end
+	return WC._EscapeDoors
 end
 
 ---Get cached active zombie projectiles (event-driven, zero ents.FindByClass scan).
@@ -698,6 +730,8 @@ if hook and hook.Add then
 			WC._Dirty.nests = true
 		elseif cls == "prop_obj_sigil" then
 			WC._Dirty.sigils = true
+		elseif cls == "prop_obj_exit" then
+			WC._Dirty.escapes = true
 		elseif cls == "prop_nail" or cls == "prop_physics" or cls == "prop_physics_multiplayer"
 			or cls == "prop_obj_board" or cls == "prop_aegisboard" or cls == "prop_deployablebarricade" then
 			WC._Dirty.barricades = true
@@ -714,6 +748,7 @@ if hook and hook.Add then
 	local TRACKED_EXACT_CLASSES = {
 		prop_creepernest = true,
 		prop_obj_sigil = true,
+		prop_obj_exit = true,
 		prop_nail = true,
 		prop_physics = true,
 		prop_physics_multiplayer = true,
