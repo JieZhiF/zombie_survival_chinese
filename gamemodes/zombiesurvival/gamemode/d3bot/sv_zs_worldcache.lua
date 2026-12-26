@@ -73,6 +73,7 @@ WC._HumanSpawns = {}
 WC._GasSpawners = {}
 WC._Deployables = {}
 WC._DeployableSet = {}
+WC._ZombieProjectiles = {}
 
 -- Dirty flags for lazy + staggered rebuild
 WC._Dirty = {
@@ -474,6 +475,13 @@ function WC.IsDeployable(ent)
 	return WC._DeployableSet[ent] == true
 end
 
+---Get cached active zombie projectiles (event-driven, zero ents.FindByClass scan).
+---@return table
+function WC.GetZombieProjectiles()
+	pruneInvalid(WC._ZombieProjectiles)
+	return WC._ZombieProjectiles
+end
+
 ---Get per-tick cached player.GetAll() list (reused as trace filter without reallocating per trace).
 ---@return table
 function WC.GetPlayers()
@@ -668,11 +676,25 @@ if hook and hook.Add then
 		WC.Invalidate()
 	end)
 
+	local function isZombieProjectileClass(cls)
+		if not cls or string.sub(cls, 1, 11) ~= "projectile_" then return false end
+		return cls == "projectile_poisonspit"
+			or cls == "projectile_poisonflesh"
+			or cls == "projectile_poisonpuke"
+			or cls == "projectile_bonemesh"
+			or cls == "projectile_doomcrab"
+			or cls == "projectile_extinctioncrab"
+			or cls == "projectile_throwngib"
+			or string.sub(cls, 1, 21) == "projectile_ghoulflesh"
+	end
+
 	local function handleEntityChange(ent)
 		if not IsValid(ent) then return end
 		local cls = ent:GetClass()
 		if not cls then return end
-		if cls == "prop_creepernest" then
+		if isZombieProjectileClass(cls) then
+			WC._ZombieProjectiles[#WC._ZombieProjectiles + 1] = ent
+		elseif cls == "prop_creepernest" then
 			WC._Dirty.nests = true
 		elseif cls == "prop_obj_sigil" then
 			WC._Dirty.sigils = true
@@ -706,7 +728,7 @@ if hook and hook.Add then
 
 	local function isPossiblyTrackedClass(cls)
 		if not cls or cls == "" then return false end
-		return TRACKED_EXACT_CLASSES[cls] == true or isDeployableClass(cls)
+		return TRACKED_EXACT_CLASSES[cls] == true or isDeployableClass(cls) or isZombieProjectileClass(cls)
 	end
 
 	hook.Add("OnEntityCreated", hookPrefix .. "EntityCreated", function(ent)

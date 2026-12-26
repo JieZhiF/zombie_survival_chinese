@@ -1844,8 +1844,32 @@ function D3bot.Basics.PounceAuto(bot, crab)
 	return false, nil, nil, nil, nil, angle_zero, false, false, false
 end
 
+---Compute a modest deterministic velocity-lead aim position (practical human feel, no twitching).
+---@param origin GVector
+---@param targetPos GVector
+---@param targetVel GVector|nil
+---@param maxLeadSec number|nil
+---@return GVector
+function D3bot.Basics.ComputeLeadPosition(origin, targetPos, targetVel, maxLeadSec)
+	if not origin or not targetPos or not targetVel then
+		return targetPos
+	end
+	local vx = targetVel.x or 0
+	local vy = targetVel.y or 0
+	local vz = (targetVel.z or 0) * 0.25
+	if (vx * vx + vy * vy) < 900 then
+		return targetPos
+	end
+	local dist = origin:Distance(targetPos)
+	local cap = maxLeadSec or 0.14
+	-- Hitscan/fast ZS bullets need only a slight smoothing lead matching human reaction tracking.
+	local leadTime = math.Clamp(dist / 3600, 0.02, cap)
+	return Vector(targetPos.x + vx * leadTime, targetPos.y + vy * leadTime, targetPos.z + vz * leadTime)
+end
+
 ---Basic aim and shoot handler for survivor bots (uses cached player filter).
-function D3bot.Basics.AimAndShoot(bot, target, maxDistance)
+---Enhanced with modest velocity lead, stable chest/upper-torso aim height, and tactical reload.
+function D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 	local mem = bot.D3bot_Mem
 	if not mem then return false, {}, nil, nil, nil, angle_zero, false, false, false end
 
@@ -1862,30 +1886,54 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance)
 	local weapon = bot:GetActiveWeapon()
 	if not IsValid(weapon) then return false, {}, nil, nil, nil, angle_zero, false, false, false end
 
+	local now = CurTime()
 	local actions = {}
 	local isMelee = (weapon.IsMelee == true) or (weapon:GetMaxClip1() <= 0)
 	local reloading = false
+	local tacticalReload = false
 	if not isMelee then
-		if weapon:Clip1() <= 0 then reloading = true end
-		if weapon.GetNextReload and (weapon:GetNextReload() or 0) > CurTime() - 0.5 then
+		local clip = weapon:Clip1() or 0
+		local maxClip = weapon:GetMaxClip1() or 0
+		local ammoType = weapon.GetPrimaryAmmoType and weapon:GetPrimaryAmmoType() or -1
+		local reserve = (ammoType and ammoType >= 0 and bot.GetAmmoCount) and (bot:GetAmmoCount(ammoType) or 0) or 0
+		if clip <= 0 and reserve > 0 then
 			reloading = true
+		elseif weapon.GetNextReload and (weapon:GetNextReload() or 0) > now - 0.5 then
+			reloading = true
+		elseif opts and opts.allowTacticalReload and maxClip > 0 and reserve > 0 and (clip / maxClip) < 0.50 then
+			tacticalReload = true
 		end
-		actions.Reload = reloading and math.random(5) == 1
+		actions.Reload = (reloading or tacticalReload) and ((mem._NextReloadPulse or 0) <= now)
+		if actions.Reload then
+			mem._NextReloadPulse = now + 0.35
+		end
 	end
 
 	local origin = bot:GetShootPos()
-	local targetPos = target:IsPlayer()
-		and LerpVector(mem.AimHeightFactor or 0.85, target:GetPos(), target:EyePos())
-		or target:WorldSpaceCenter()
+	local rawTargetPos
+	if target:IsPlayer() then
+		-- Practical steady upper-chest/low-head aim (0.76-0.84) so bots hit reliably without aimbot headshot spam
+		local distApprox = origin:Distance(target:GetPos())
+		local aimFactor = mem.AimHeightFactor
+		if not aimFactor then
+			aimFactor = (distApprox > 650) and 0.72 or 0.80
+			mem.AimHeightFactor = aimFactor
+		end
+		rawTargetPos = LerpVector(aimFactor, target:GetPos(), target:EyePos())
+	else
+		rawTargetPos = target:WorldSpaceCenter()
+	end
 
-	local distSqr = origin:DistToSqr(targetPos)
+	local targetVel = (not isMelee and target.GetVelocity) and target:GetVelocity() or nil
+	local targetPos = targetVel and D3bot.Basics.ComputeLeadPosition(origin, rawTargetPos, targetVel, 0.14) or rawTargetPos
+
+	local distSqr = origin:DistToSqr(rawTargetPos)
 	local effMaxDist = isMelee and ((weapon.MeleeReach or 70) + 15) or maxDistance
 	if effMaxDist and distSqr > effMaxDist * effMaxDist then
 		return false, {}, nil, nil, nil, angle_zero, false, false, false
 	end
 
 	-- Throttled line-of-sight check (cached ~6Hz to save traces)
-	local now = CurTime()
 	local canShootTarget
 	if mem._ShootLOSCacheTarget == target and (mem._ShootLOSCacheUntil or 0) > now then
 		canShootTarget = mem._ShootLOSCacheResult
@@ -1893,7 +1941,7 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance)
 		local filter = D3bot.WorldCache and D3bot.WorldCache.GetPlayers() or player.GetAll()
 		local tr = util.TraceLine({
 			start = origin,
-			endpos = targetPos,
+			endpos = rawTargetPos,
 			filter = filter,
 			mask = MASK_SHOT_HULL,
 		})
@@ -1904,7 +1952,7 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance)
 	end
 
 	if not canShootTarget then
-		mem.AimHeightFactor = math.Rand(0.5, 1.0)
+		mem.AimHeightFactor = math.Rand(0.55, 0.90)
 	end
 
 	if canShootTarget then
@@ -1913,15 +1961,16 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance)
 
 	local isAuto = weapon.Primary and weapon.Primary.Automatic
 	local triggerPull = isAuto or (not mem.WasPressingAttack)
-	actions.Attack = (not reloading) and canShootTarget and bot:D3bot_IsLookingAt(targetPos, 0.82) and triggerPull
+	local cosGate = (distSqr <= 220 * 220) and 0.78 or 0.86
+	actions.Attack = (not reloading) and (not tacticalReload) and canShootTarget and bot:D3bot_IsLookingAt(targetPos, cosGate) and triggerPull
 	mem.WasPressingAttack = actions.Attack
 
 	return true, actions, 0, nil, nil, mem.Angs, false, false, false
 end
 
 ---Combined move + shoot handler so Survivor bots can retreat/kite while firing!
-function D3bot.Basics.WalkAimShoot(bot, walkPos, target, maxDistance)
-	local shootOk, shootActions, _, _, _, shootAng = D3bot.Basics.AimAndShoot(bot, target, maxDistance)
+function D3bot.Basics.WalkAimShoot(bot, walkPos, target, maxDistance, opts)
+	local shootOk, shootActions, _, _, _, shootAng = D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 	if not walkPos then
 		return shootOk, shootActions, 0, 0, nil, shootAng, false, false, false
 	end

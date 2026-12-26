@@ -393,6 +393,22 @@ ZS_OPTION_DESCRIPTORS = {
 		kind = "bool", label = "Option_D3botRecastBarricades",
 		debug = { realm = "server", kind = "bool", default = "1" },
 	},
+	["d3bot_survivor_brain"] = {
+		kind = "bool", label = "Option_D3botSurvivorBrain",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
+	["d3bot_survivor_real_economy"] = {
+		kind = "bool", label = "Option_D3botSurvivorRealEconomy",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
+	["d3bot_survivor_roles"] = {
+		kind = "bool", label = "Option_D3botSurvivorRoles",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
+	["d3bot_survivor_tactics"] = {
+		kind = "bool", label = "Option_D3botSurvivorTactics",
+		debug = { realm = "server", kind = "bool", default = "1" },
+	},
 }
 
 function ZS_OPTION.Get(key)
@@ -1053,6 +1069,54 @@ ZS_DEBUG.Options = {
 		desc = {
 			zh = "将玩家钉好的路障与编辑器的 BlockAll 区域动态同步为 DetourTileCache OBB 障碍物，使僵尸自动绕开封死通道。",
 			en = "Dynamically syncs nailed player barricades and editor BlockAll volumes into DetourTileCache OBB obstacles.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_survivor_brain",
+		key = "d3bot_survivor_brain",
+		category = "system",
+		name = { zh = "DEbot 幸存者决策脑 (IAUS + HTN)", en = "DEbot Survivor Utility Brain" },
+		desc = {
+			zh = "启用幸存者（人类）机器人的 IAUS Utility + HTN 决策脑（目标评分、协同救援、站位避险、医疗与保守工兵）。关闭时回退旧版 survivor_fallback 逻辑。",
+			en = "Enables the IAUS Utility + HTN decision brain for survivor bots (disabling falls back to legacy survivor_fallback logic).",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_survivor_real_economy",
+		key = "d3bot_survivor_real_economy",
+		category = "system",
+		name = { zh = "DEbot 幸存者真实经济与弹药", en = "DEbot Survivor Real Economy" },
+		desc = {
+			zh = "开启时人类 Bot 遵守真实弹药消耗、去补给箱按 E 补弹、在军火箱用点数买枪/弹药/工具；关闭时恢复机器人自动补弹以方便压测。",
+			en = "When enabled, survivor bots use real ammo, resupply boxes, and arsenal crate shopping; disable for infinite-ammo stress testing.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_survivor_roles",
+		key = "d3bot_survivor_roles",
+		category = "system",
+		name = { zh = "DEbot 幸存者动态小队分工", en = "DEbot Survivor Adaptive Squad Roles" },
+		desc = {
+			zh = "根据队伍人数与场上防线自适应分配火力输出、战地医疗与保守工兵角色。",
+			en = "Adaptively assigns assault, medic, and conservative engineer roles based on squad size and active defenses.",
+		},
+		source = "gamemode/d3bot/sv_config.lua",
+	},
+
+	{
+		id = "d3bot_survivor_tactics",
+		key = "d3bot_survivor_tactics",
+		category = "system",
+		name = { zh = "DEbot 幸存者二期战术反射", en = "DEbot Survivor Phase 2 Tactics" },
+		desc = {
+			zh = "启用毒液/飞蟹/冲锋躲避、狙击开镜、霰弹控距、聚群投雷、印记逃生传送与人类防卡死脱困。",
+			en = "Enables projectile/pounce/charge dodging, sniper scoping, shotgun range weighting, grenade throws, sigil escape teleport, and stuck recovery.",
 		},
 		source = "gamemode/d3bot/sv_config.lua",
 	},

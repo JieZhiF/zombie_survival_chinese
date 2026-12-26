@@ -80,6 +80,10 @@ D3bot.UseContextSteering = true					-- Phase 1: Enable 8-slot Context Steering l
 D3bot.UseBanditDirector = true					-- Phase 2: Enable online Discounted-UCB1 Contextual Bandit macro strategy director.
 D3bot.UseRecastNav = true						-- Phase 3: Enable optional native gmsv_zsnav Recast/Detour 3D nav backend (auto-fallback if absent).
 D3bot.RecastSyncBarricades = true				-- Phase 3: Sync nailed ZS barricades to DetourTileCache as dynamic OBB obstacles.
+D3bot.UseSurvivorBrain = true					-- Survivor: Enable IAUS Utility + HTN brain for human bots.
+D3bot.SurvivorRealEconomy = true				-- Survivor: Use real ZS ammo/points shop/resupply boxes (false = infinite ammo stress-test fallback).
+D3bot.SurvivorRoles = true						-- Survivor: Enable adaptive squad roles (assault / medic / engineer).
+D3bot.SurvivorTactics = true					-- Survivor Phase 2: Dodge projectiles/pouncers, scoped snipers, shotgun spacing, grenades, sigil escape.
 
 --------------------------------------------------------------------------------
 -- ConVar-backed runtime config synchronization
@@ -103,6 +107,10 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 	local cvBanditDirector = CreateConVar("d3bot_bandit_director", D3bot.UseBanditDirector and "1" or "0", cvarFlags, "启用 Phase 2 在线 Contextual Bandit 宏观战术自适应导演（零真人遥测）")
 	local cvRecastNav = CreateConVar("d3bot_recast_nav", D3bot.UseRecastNav and "1" or "0", cvarFlags, "启用 Phase 3 原生 64 位 gmsv_zsnav Recast/Detour 3D 导航引擎（缺失时自动无感降级）")
 	local cvRecastBarricades = CreateConVar("d3bot_recast_barricades", D3bot.RecastSyncBarricades and "1" or "0", cvarFlags, "将玩家搭建的路障动态同步为 DetourTileCache OBB 障碍物")
+	local cvSurvivorBrain = CreateConVar("d3bot_survivor_brain", D3bot.UseSurvivorBrain and "1" or "0", cvarFlags, "启用幸存者（人类）机器人 IAUS Utility + HTN 决策脑")
+	local cvSurvivorRealEconomy = CreateConVar("d3bot_survivor_real_economy", D3bot.SurvivorRealEconomy and "1" or "0", cvarFlags, "幸存者机器人启用真实 ZS 弹药、商店购买与补给箱规则（0 为压测无限弹药兜底）")
+	local cvSurvivorRoles = CreateConVar("d3bot_survivor_roles", D3bot.SurvivorRoles and "1" or "0", cvarFlags, "幸存者机器人启用动态小队分工（输出 / 医疗 / 保守工兵）")
+	local cvSurvivorTactics = CreateConVar("d3bot_survivor_tactics", D3bot.SurvivorTactics and "1" or "0", cvarFlags, "幸存者机器人启用二期战术反射（躲投射物/飞蟹/冲锋、狙击开镜、霰弹控距、聚群投雷、印记逃生）")
 	local cvNameFile = CreateConVar("d3bot_name_file", "", FCVAR_ARCHIVE, "可选：覆盖 D3bot.BotNameFile 的名字表文件名（留空则沿用 sv_config.lua 默认值）")
 
 	local function syncFromConVars()
@@ -127,6 +135,10 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 		D3bot.UseBanditDirector = cvBanditDirector:GetBool()
 		D3bot.UseRecastNav = cvRecastNav:GetBool()
 		D3bot.RecastSyncBarricades = cvRecastBarricades:GetBool()
+		D3bot.UseSurvivorBrain = cvSurvivorBrain:GetBool()
+		D3bot.SurvivorRealEconomy = cvSurvivorRealEconomy:GetBool()
+		D3bot.SurvivorRoles = cvSurvivorRoles:GetBool()
+		D3bot.SurvivorTactics = cvSurvivorTactics:GetBool()
 		if D3bot.Scheduler then
 			D3bot.Scheduler.MaxBudgetMs = math.Clamp(cvSchedulerBudget:GetFloat(), 0.2, 10.0)
 		end
@@ -214,6 +226,22 @@ if CreateConVar and cvars and cvars.AddChangeCallback then
 
 	cvars.AddChangeCallback("d3bot_recast_barricades", function(_, _, newVal)
 		D3bot.RecastSyncBarricades = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_survivor_brain", function(_, _, newVal)
+		D3bot.UseSurvivorBrain = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_survivor_real_economy", function(_, _, newVal)
+		D3bot.SurvivorRealEconomy = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_survivor_roles", function(_, _, newVal)
+		D3bot.SurvivorRoles = tobool(newVal)
+	end, "D3bot_ConfigSync")
+
+	cvars.AddChangeCallback("d3bot_survivor_tactics", function(_, _, newVal)
+		D3bot.SurvivorTactics = tobool(newVal)
 	end, "D3bot_ConfigSync")
 
 	cvars.AddChangeCallback("d3bot_name_file", function(_, _, newVal)

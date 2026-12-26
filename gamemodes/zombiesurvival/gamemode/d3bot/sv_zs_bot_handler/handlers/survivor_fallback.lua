@@ -81,15 +81,70 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 
 	local result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance
 
+	local sb = (D3bot.UseSurvivorBrain ~= false) and D3bot.SurvivorBrain or nil
+	local tacticsOn = sb ~= nil and (D3bot.SurvivorTactics ~= false)
+
+	-- 0. Phase 2 Emergency sigil escape teleport (legitimate prop_obj_sigil:Use, zero cheat)
+	local activeSigilTP = (bot.GetStatus and bot:GetStatus("sigilteleport")) or nil
+	if tacticsOn and (IsValid(activeSigilTP) or (vol.EscapeSigil and IsValid(vol.EscapeSigil.fromSigil) and IsValid(vol.EscapeSigil.targetSigil))) then
+		local tgtSigil = nil
+		if IsValid(activeSigilTP) then
+			tgtSigil = vol.EscapeSigil and vol.EscapeSigil.targetSigil or nil
+		else
+			local fromSigil = vol.EscapeSigil.fromSigil
+			tgtSigil = vol.EscapeSigil.targetSigil
+			if fromSigil.Use and botPos:DistToSqr(fromSigil:GetPos()) <= 128 * 128 then
+				fromSigil:Use(bot)
+			end
+			vol.EscapeSigil = nil
+		end
+		if IsValid(tgtSigil) then
+			local lookAng = (tgtSigil:WorldSpaceCenter() - bot:EyePos()):Angle()
+			bot:D3bot_AngsRotateTo(lookAng, D3bot.BotAimAngLerpFactor)
+			actions = { Speed = false }
+			forwardSpeed, sideSpeed = 0, 0
+			aimAngle = mem.Angs
+			result = true
+		end
+	end
+
+	-- 0b. Phase 2 Opportunistic cluster grenade throw
+	if not result and tacticsOn and vol.GrenadeTarget and IsValid(vol.GrenadeWeapon) then
+		local gWep = vol.GrenadeWeapon
+		if bot:GetActiveWeapon() ~= gWep then
+			bot:SelectWeapon(gWep:GetClass())
+		end
+		local aimPos = vol.GrenadeTarget
+		local lookVec = aimPos - bot:GetShootPos()
+		local flatDist = math.sqrt(lookVec.x * lookVec.x + lookVec.y * lookVec.y)
+		-- Gentle ballistic pitch compensation based on range (~ThrowVel=800)
+		local lobAng = lookVec:Angle()
+		local pitchLift = math.Clamp(flatDist / 42, 4, 24)
+		lobAng.p = math.Clamp(lobAng.p - pitchLift, -65, 65)
+		bot:D3bot_AngsRotateTo(lobAng, 0.75)
+		local aligned = true
+		if bot.D3bot_IsLookingAt then
+			aligned = bot:D3bot_IsLookingAt(aimPos, 0.85)
+		end
+		actions = { Attack = aligned }
+		if aligned then
+			vol.GrenadeTarget = nil
+			vol.GrenadeWeapon = nil
+		end
+		forwardSpeed, sideSpeed = 0, 0
+		aimAngle = mem.Angs
+		result = true
+	end
+
 	-- 1. Priority: Active downed teammate rescue when in range
 	local rescueTarget = vol.RescueTarget
-	if IsValid(rescueTarget) and ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(rescueTarget) then
+	if not result and IsValid(rescueTarget) and ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(rescueTarget) then
 		local rescuePos = D3bot.Director and D3bot.Director.GetDownedPos(rescueTarget) or rescueTarget:GetPos()
 		local rescueRange = (ZSDowned.RescueRange and ZSDowned.RescueRange > 0) and ZSDowned.RescueRange or 85
 		local distSqr = botPos:DistToSqr(rescuePos)
 
 		if distSqr <= (rescueRange - 8) * (rescueRange - 8) then
-			-- Hold USE while looking at downed teammate; if enemy is dangerously close, shoot while reviving if possible
+			-- Hold USE while looking at downed teammate
 			local lookAng = (rescuePos + Vector(0, 0, 16) - bot:EyePos()):Angle()
 			bot:D3bot_AngsRotateTo(lookAng, D3bot.BotAimAngLerpFactor)
 			actions = { Use = true, Duck = true }
@@ -110,6 +165,128 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		end
 	end
 
+	-- 1b. Medic self-heal (SecondaryAttack on weapon_zs_medicalkit)
+	if not result and sb and vol.SelfHeal then
+		local medkit = sb.GetMedkit(bot)
+		if IsValid(medkit) and sb.GetMedkitAmmo(bot, medkit) > 0 then
+			if bot:GetActiveWeapon() ~= medkit then
+				bot:SelectWeapon(medkit:GetClass())
+			end
+			local walkPos = mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or nil
+			if walkPos then
+				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+					D3bot.Basics.Walk(bot, walkPos, nil, false, 24)
+			else
+				actions = {}
+				forwardSpeed, sideSpeed = 0, 0
+				aimAngle = mem.Angs
+				result = true
+			end
+			if result and actions then
+				actions.Attack = false
+				actions.Attack2 = true
+			end
+		end
+	end
+
+	-- 1c. Medic heal injured ally (PrimaryAttack on weapon_zs_medicalkit within HealRange)
+	if not result and sb and IsValid(vol.HealTarget) and not vol.SelfHeal then
+		local ally = vol.HealTarget
+		local medkit = sb.GetMedkit(bot)
+		if IsValid(medkit) and sb.GetMedkitAmmo(bot, medkit) > 0 and ally:Alive() then
+			local healRange = (medkit.HealRange and medkit.HealRange > 0) and medkit.HealRange or 36
+			local allyPos = ally:GetPos()
+			local d2 = botPos:DistToSqr(allyPos)
+			if d2 <= (healRange + 14) * (healRange + 14) then
+				if bot:GetActiveWeapon() ~= medkit then
+					bot:SelectWeapon(medkit:GetClass())
+				end
+				local lookAng = (ally:WorldSpaceCenter() - bot:EyePos()):Angle()
+				bot:D3bot_AngsRotateTo(lookAng, D3bot.BotAimAngLerpFactor)
+				actions = { Attack = true }
+				forwardSpeed, sideSpeed = 0, 0
+				aimAngle = mem.Angs
+				result = true
+			else
+				local nextPos = mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or allyPos
+				if IsValid(mem.AttackTgtOrNil) then
+					result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+						D3bot.Basics.WalkAimShoot(bot, nextPos, mem.AttackTgtOrNil, mem.MaxShootingDistance)
+				else
+					result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+						D3bot.Basics.Walk(bot, nextPos, nil, false, 24)
+				end
+			end
+		end
+	end
+
+	-- 1d. Conservative engineer repair (hammer for barricades, wrench for deployables)
+	if not result and sb and IsValid(vol.RepairTarget) and IsValid(vol.RepairTool) then
+		local repEnt = vol.RepairTarget
+		local repTool = vol.RepairTool
+		local hitPt = repEnt.NearestPoint and repEnt:NearestPoint(bot:EyePos()) or repEnt:WorldSpaceCenter()
+		local reach = (repTool.MeleeReach and repTool.MeleeReach > 0) and (repTool.MeleeReach + 12) or 76
+		if bot:EyePos():DistToSqr(hitPt) <= reach * reach then
+			if bot:GetActiveWeapon() ~= repTool then
+				bot:SelectWeapon(repTool:GetClass())
+			end
+			local lookAng = (hitPt - bot:EyePos()):Angle()
+			bot:D3bot_AngsRotateTo(lookAng, D3bot.BotAimAngLerpFactor)
+			actions = { Attack = true }
+			forwardSpeed, sideSpeed = 0, 0
+			aimAngle = mem.Angs
+			result = true
+		else
+			local nextPos = mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or repEnt:GetPos()
+			if IsValid(mem.AttackTgtOrNil) then
+				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+					D3bot.Basics.WalkAimShoot(bot, nextPos, mem.AttackTgtOrNil, mem.MaxShootingDistance)
+			else
+				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+					D3bot.Basics.Walk(bot, nextPos, nil, false, 40)
+			end
+		end
+	end
+
+	-- 1e. Supply run (prop_resupplybox IN_USE / prop_arsenalcrate points shop)
+	if not result and sb and IsValid(vol.SupplyTarget) then
+		local supEnt = vol.SupplyTarget
+		local supPos = supEnt:GetPos()
+		local d2 = botPos:DistToSqr(supPos)
+		local now = CurTime()
+		if d2 <= 90 * 90 then
+			local lookAng = (supEnt:WorldSpaceCenter() - bot:EyePos()):Angle()
+			bot:D3bot_AngsRotateTo(lookAng, D3bot.BotAimAngLerpFactor)
+			actions = {}
+			if vol.SupplyType == "resupply" then
+				if (vol.NextResupplyUse or 0) <= now then
+					vol.NextResupplyUse = now + 1.0
+					if supEnt.Use then
+						supEnt:Use(bot, bot)
+					end
+				end
+				actions.Use = true
+			elseif vol.SupplyType == "arsenal" then
+				if (vol.NextShopTry or 0) <= now then
+					vol.NextShopTry = now + 1.5
+					sb.TryShopPurchase(bot, vol.SurvRole)
+				end
+			end
+			forwardSpeed, sideSpeed = 0, 0
+			aimAngle = mem.Angs
+			result = true
+		else
+			local nextPos = mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil) or supPos
+			if IsValid(mem.AttackTgtOrNil) then
+				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+					D3bot.Basics.WalkAimShoot(bot, nextPos, mem.AttackTgtOrNil, mem.MaxShootingDistance)
+			else
+				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
+					D3bot.Basics.Walk(bot, nextPos, nil, false, 44)
+			end
+		end
+	end
+
 	-- 2. Combat movement: Walk + Shoot simultaneously (retreat/kite while firing!)
 	if not result then
 		local walkPos = nil
@@ -121,18 +298,33 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			walkPos = mem.PosTgtOrNil
 		end
 
+		local shootOpts = nil
+		if sb then
+			local targetDist = IsValid(mem.AttackTgtOrNil) and mem.AttackTgtOrNil:GetPos():Distance(botPos) or 9999
+			shootOpts = { allowTacticalReload = (targetDist > 320) }
+		end
+
 		if walkPos and IsValid(mem.AttackTgtOrNil) then
 			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
-				D3bot.Basics.WalkAimShoot(bot, walkPos, mem.AttackTgtOrNil, mem.MaxShootingDistance)
+				D3bot.Basics.WalkAimShoot(bot, walkPos, mem.AttackTgtOrNil, mem.MaxShootingDistance, shootOpts)
 		elseif walkPos then
 			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
 				D3bot.Basics.Walk(bot, walkPos, nil, true, mem.TgtProximity or mem.PosTgtProximity or 24)
 			if result and actions then
 				actions.Attack = false
+				if sb and not IsValid(mem.AttackTgtOrNil) then
+					local activeWep = bot:GetActiveWeapon()
+					if IsValid(activeWep) and activeWep:GetMaxClip1() > 0 and activeWep:Clip1() < activeWep:GetMaxClip1() then
+						local aType = activeWep:GetPrimaryAmmoType()
+						if aType and aType >= 0 and (bot:GetAmmoCount(aType) or 0) > 0 then
+							actions.Reload = true
+						end
+					end
+				end
 			end
 		elseif IsValid(mem.AttackTgtOrNil) then
 			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle =
-				D3bot.Basics.AimAndShoot(bot, mem.AttackTgtOrNil, mem.MaxShootingDistance)
+				D3bot.Basics.AimAndShoot(bot, mem.AttackTgtOrNil, mem.MaxShootingDistance, shootOpts)
 		end
 
 		if not result then
@@ -142,6 +334,47 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	end
 
 	actions = actions or {}
+
+	-- Phase 2: Scoped sniper auto-ADS at mid/long range (>=420u); drop scope at close range (<220u)
+	if tacticsOn and IsValid(mem.AttackTgtOrNil) and not vol.SelfHeal and not vol.GrenadeTarget then
+		local activeWep = bot:GetActiveWeapon()
+		if IsValid(activeWep) and sb.IsScopedSniper(activeWep) then
+			local d2 = botPos:DistToSqr(mem.AttackTgtOrNil:GetPos())
+			if d2 >= 420 * 420 then
+				actions.Attack2 = true
+			elseif d2 < 220 * 220 then
+				actions.Attack2 = false
+			end
+		end
+	end
+
+	-- Phase 2: Lateral dodge against incoming zombie projectiles / pouncers / chargers
+	local isStationaryAction = actions.Use == true or IsValid(activeSigilTP) or (vol.GrenadeTarget ~= nil)
+	if tacticsOn and not isStationaryAction and (vol.DodgeUrgency or 0) > 0 then
+		local dx, dy = vol.DodgeX or 0, vol.DodgeY or 0
+		if (dx * dx + dy * dy) > 0.01 then
+			local yawRad = math.rad((aimAngle and aimAngle.y) or (mem.Angs and mem.Angs.y) or 0)
+			local fx, fy = math.cos(yawRad), math.sin(yawRad)
+			local rx, ry = fy, -fx
+			local dodgeSpeed = 260 * math.Clamp(vol.DodgeUrgency, 0.5, 1.0)
+			forwardSpeed = (forwardSpeed or 0) * 0.45 + (dx * fx + dy * fy) * dodgeSpeed
+			sideSpeed = (sideSpeed or 0) * 0.45 + (dx * rx + dy * ry) * dodgeSpeed
+		end
+	end
+
+	-- Phase 2: Non-suicidal human stuck recovery (sidestep + jump + recompute path)
+	if tacticsOn and not isStationaryAction and (minorStuck or majorStuck) then
+		local now = CurTime()
+		if (vol.NextHumanStuckStep or 0) <= now then
+			vol.NextHumanStuckStep = now + 0.65
+			vol.HumanStuckSign = -(vol.HumanStuckSign or 1)
+			mem.ForceRecomputePath = true
+		end
+		sideSpeed = (sideSpeed or 0) + (vol.HumanStuckSign or 1) * 180
+		if majorStuck then
+			actions.Jump = true
+		end
+	end
 
 	if bot:WaterLevel() == 3 and not mem.NextNodeOrNil then
 		actions.Jump = true
@@ -180,11 +413,27 @@ end
 
 ---Select best combat weapon for current distance (nil-safe across all ZS bases + ammoexpand).
 local function updateBestWeapon(bot, mem)
+	local vol = mem and mem.Volatile
+	-- Keep active utility tool equipped while executing medic/repair intent
+	if D3bot.UseSurvivorBrain ~= false and vol then
+		if vol.SelfHeal or IsValid(vol.HealTarget) then
+			local medkit = D3bot.SurvivorBrain and D3bot.SurvivorBrain.GetMedkit(bot)
+			if IsValid(medkit) and D3bot.SurvivorBrain.GetMedkitAmmo(bot, medkit) > 0 then
+				bot:SelectWeapon(medkit:GetClass())
+				return
+			end
+		elseif IsValid(vol.RepairTarget) and IsValid(vol.RepairTool) then
+			bot:SelectWeapon(vol.RepairTool:GetClass())
+			return
+		end
+	end
+
 	local weaponsList = bot:GetWeapons()
 	if not weaponsList then return end
 
+	local realEconomy = (D3bot.SurvivorRealEconomy ~= false)
 	local enemyDist = IsValid(mem.AttackTgtOrNil) and mem.AttackTgtOrNil:GetPos():Distance(bot:GetPos()) or 400
-	local bestRangedRating, bestRangedClass, bestRangedMaxDist = -1, nil, 1000
+	local bestRangedRating, bestRangedClass, bestRangedMaxDist, bestRangedClipEmpty = -1, nil, 1000, false
 	local bestMeleeRating, bestMeleeClass, bestMeleeMaxDist = -1, nil, 90
 
 	for i = 1, #weaponsList do
@@ -197,8 +446,8 @@ local function updateBestWeapon(bot, mem)
 				local reserve = (ammoType and ammoType >= 0) and (bot:GetAmmoCount(ammoType) or 0) or 0
 				local totalAmmo = clip + reserve
 
-				-- Top up ammo for bots so AI vs AI scenarios stay active (ammoexpand compatible)
-				if totalAmmo <= 0 and ammoType and ammoType >= 0 then
+				-- Only top up ammo when real economy is explicitly disabled (stress-test fallback)
+				if not realEconomy and totalAmmo <= 0 and ammoType and ammoType >= 0 then
 					if bot:IsBot() then
 						local topUp = math.max(30, (wep:GetMaxClip1() or 15) * 3)
 						bot:SetAmmo(topUp, ammoType)
@@ -212,6 +461,7 @@ local function updateBestWeapon(bot, mem)
 					bestRangedRating = rating
 					bestRangedClass = wep:GetClass()
 					bestRangedMaxDist = maxDist
+					bestRangedClipEmpty = (clip <= 0)
 				end
 			else
 				if rating > bestMeleeRating then
@@ -223,8 +473,11 @@ local function updateBestWeapon(bot, mem)
 		end
 	end
 
-	-- Prefer ranged unless enemy is in melee reach and we have no ranged ammo
-	if bestRangedClass then
+	-- Distance-aware fallback: pull melee if zombie is in our face while gun clip is empty, or if no ammo left
+	if enemyDist <= 115 and bestMeleeClass and ((not bestRangedClass) or bestRangedClipEmpty) then
+		bot:SelectWeapon(bestMeleeClass)
+		mem.MaxShootingDistance = bestMeleeMaxDist
+	elseif bestRangedClass then
 		bot:SelectWeapon(bestRangedClass)
 		mem.MaxShootingDistance = bestRangedMaxDist
 	elseif bestMeleeClass then
@@ -332,85 +585,92 @@ function HANDLER.ThinkFunction(bot)
 		local escapeOpen = (gm and gm.IsEscapeDoorOpen and gm:IsEscapeDoorOpen())
 			or (gm and gm.GetWave and gm.GetNumberOfWaves and gm:GetWave() >= gm:GetNumberOfWaves())
 
-		-- Check for downed teammate to rescue (unless surrounded by immediate threats)
-		local rescuePl = (#dangerousEnemies == 0) and findDownedTeammate(bot) or nil
-		if IsValid(rescuePl) then
-			vol.RescueTarget = rescuePl
-			local rescuePos = D3bot.Director and D3bot.Director.GetDownedPos(rescuePl) or rescuePl:GetPos()
-			bot:D3bot_SetPosTgtOrNil(rescuePos, 40)
+		-- Delegate tactical decision-making to D3bot.SurvivorBrain when enabled
+		local sb = (D3bot.UseSurvivorBrain ~= false) and D3bot.SurvivorBrain or nil
+		if sb and sb.EvaluateThink then
+			sb.EvaluateThink(bot, HANDLER, {
+				enemies = enemies,
+				closeEnemies = closeEnemies,
+				closerEnemies = closerEnemies,
+				dangerousEnemies = dangerousEnemies,
+				escapeOpen = escapeOpen,
+			})
 		else
-			vol.RescueTarget = nil
-
-			if escapeOpen then
-				-- Navigate toward nearest escape door
-				if not mem.nextEscapeUpdate or mem.nextEscapeUpdate < now then
-					mem.nextEscapeUpdate = now + 3.0 + math.random() * 1.5
-					local escapeDoors = ents.FindByClass("prop_obj_exit")
-					local closestDoor, bestDistSqr = nil, math.huge
-					for i = 1, #escapeDoors do
-						local door = escapeDoors[i]
-						if IsValid(door) then
-							local d2 = door:GetPos():DistToSqr(botPos)
-							if d2 < bestDistSqr then
-								bestDistSqr = d2
-								closestDoor = door
-							end
-						end
-					end
-					if IsValid(closestDoor) then
-						bot:D3bot_SetTgtOrNil(closestDoor, true, 16)
-					end
-				end
-			elseif #dangerousEnemies > 0 then
-				-- Kite/retreat along safe escape path while continuing to fire!
-				local threat = dangerousEnemies[1]
-				mem.AttackTgtOrNil = threat
-				if (not mem.NextNodeOrNil or (mem.lastEscapePath or 0) < now - 1.8) and nav and nav.GetNearestNode then
-					mem.lastEscapePath = now
-					local startNode = nav.GetNearestNode(botPos)
-					if startNode then
-						local escapePath = HANDLER.FindEscapePath(bot, startNode, closerEnemies)
-						if escapePath then
-							mem.holdPathTime = now + 2.0
-							bot:D3bot_SetPath(escapePath, false)
-						end
-					end
-				end
+			-- Legacy fallback path (d3bot_survivor_brain = 0)
+			local rescuePl = (#dangerousEnemies == 0) and findDownedTeammate(bot) or nil
+			if IsValid(rescuePl) then
+				vol.RescueTarget = rescuePl
+				local rescuePos = D3bot.Director and D3bot.Director.GetDownedPos(rescuePl) or rescuePl:GetPos()
+				bot:D3bot_SetPosTgtOrNil(rescuePos, 40)
 			else
-				if not mem.holdPathTime or mem.holdPathTime < now then
-					bot:D3bot_ResetTgt()
-				end
+				vol.RescueTarget = nil
 
-				-- Group up near barricades / uncorrupted sigils / teammates when idle
-				if not mem.NextNodeOrNil and ((mem.nextHumanPath or 0) < now or bot:WaterLevel() == 3) then
-					mem.nextHumanPath = now + 6 + math.random() * 8
-
-					local defended = false
-					-- Priority A: Hold near cached barricades or uncorrupted sigil
-					if wc then
-						local nearestCade, cadeDist = wc.FindNearestBarricade(botPos, 1800)
-						if IsValid(nearestCade) and cadeDist > 260 then
-							bot:D3bot_SetPosTgtOrNil(nearestCade:GetPos(), 160)
-							mem.holdPathTime = now + 10
-							defended = true
-						elseif not defended then
-							local nearestSigil, sigilDistSqr = wc.FindNearestSigil(botPos, true)
-							if IsValid(nearestSigil) and sigilDistSqr > 300 * 300 then
-								bot:D3bot_SetPosTgtOrNil(nearestSigil:GetPos(), 180)
-								mem.holdPathTime = now + 10
-								defended = true
+				if escapeOpen then
+					if not mem.nextEscapeUpdate or mem.nextEscapeUpdate < now then
+						mem.nextEscapeUpdate = now + 3.0 + math.random() * 1.5
+						local escapeDoors = ents.FindByClass("prop_obj_exit")
+						local closestDoor, bestDistSqr = nil, math.huge
+						for i = 1, #escapeDoors do
+							local door = escapeDoors[i]
+							if IsValid(door) then
+								local d2 = door:GetPos():DistToSqr(botPos)
+								if d2 < bestDistSqr then
+									bestDistSqr = d2
+									closestDoor = door
+								end
 							end
 						end
+						if IsValid(closestDoor) then
+							bot:D3bot_SetTgtOrNil(closestDoor, true, 16)
+						end
 					end
-
-					-- Priority B: Move toward survivor-populated nodes
-					if not defended and nav and nav.GetNearestNode then
+				elseif #dangerousEnemies > 0 then
+					local threat = dangerousEnemies[1]
+					mem.AttackTgtOrNil = threat
+					if (not mem.NextNodeOrNil or (mem.lastEscapePath or 0) < now - 1.8) and nav and nav.GetNearestNode then
+						mem.lastEscapePath = now
 						local startNode = nav.GetNearestNode(botPos)
 						if startNode then
-							local path = HANDLER.FindPathToHuman(startNode)
-							if path then
-								mem.holdPathTime = now + 14
-								bot:D3bot_SetPath(path, false)
+							local escapePath = HANDLER.FindEscapePath(bot, startNode, closerEnemies)
+							if escapePath then
+								mem.holdPathTime = now + 2.0
+								bot:D3bot_SetPath(escapePath, false)
+							end
+						end
+					end
+				else
+					if not mem.holdPathTime or mem.holdPathTime < now then
+						bot:D3bot_ResetTgt()
+					end
+
+					if not mem.NextNodeOrNil and ((mem.nextHumanPath or 0) < now or bot:WaterLevel() == 3) then
+						mem.nextHumanPath = now + 6 + math.random() * 8
+
+						local defended = false
+						if wc then
+							local nearestCade, cadeDist = wc.FindNearestBarricade(botPos, 1800)
+							if IsValid(nearestCade) and cadeDist > 260 then
+								bot:D3bot_SetPosTgtOrNil(nearestCade:GetPos(), 160)
+								mem.holdPathTime = now + 10
+								defended = true
+							elseif not defended then
+								local nearestSigil, sigilDistSqr = wc.FindNearestSigil(botPos, true)
+								if IsValid(nearestSigil) and sigilDistSqr > 300 * 300 then
+									bot:D3bot_SetPosTgtOrNil(nearestSigil:GetPos(), 180)
+									mem.holdPathTime = now + 10
+									defended = true
+								end
+							end
+						end
+
+						if not defended and nav and nav.GetNearestNode then
+							local startNode = nav.GetNearestNode(botPos)
+							if startNode then
+								local path = HANDLER.FindPathToHuman(startNode)
+								if path then
+									mem.holdPathTime = now + 14
+									bot:D3bot_SetPath(path, false)
+								end
 							end
 						end
 					end
@@ -461,6 +721,17 @@ function HANDLER.OnDeathFunction(bot)
 	local mem = bot.D3bot_Mem
 	if mem and mem.Volatile then
 		mem.Volatile.RescueTarget = nil
+		mem.Volatile.HealTarget = nil
+		mem.Volatile.SelfHeal = false
+		mem.Volatile.RepairTarget = nil
+		mem.Volatile.RepairTool = nil
+		mem.Volatile.SupplyTarget = nil
+		mem.Volatile.SupplyType = nil
+		mem.Volatile.CoverTarget = nil
+		mem.Volatile.GrenadeTarget = nil
+		mem.Volatile.GrenadeWeapon = nil
+		mem.Volatile.EscapeSigil = nil
+		mem.Volatile.DodgeX, mem.Volatile.DodgeY, mem.Volatile.DodgeUrgency = 0, 0, 0
 	end
 end
 
@@ -510,7 +781,13 @@ function HANDLER.WeaponRatingFunction(weapon, targetDistance)
 	local spreadArea = math.max(1, math.pi * spreadRadius * spreadRadius)
 	local areaIntersection = math.min(targetArea, spreadArea) / spreadArea
 
-	return HANDLER.Weapon_Types.RANGED, dmgPerSec * areaIntersection, maxDistance
+	local rangeMult = 1.0
+	if D3bot.UseSurvivorBrain ~= false and D3bot.SurvivorTactics ~= false
+		and D3bot.SurvivorBrain and D3bot.SurvivorBrain.GetWeaponRangeMultiplier then
+		rangeMult = D3bot.SurvivorBrain.GetWeaponRangeMultiplier(weapon, sweptable, dist)
+	end
+
+	return HANDLER.Weapon_Types.RANGED, dmgPerSec * areaIntersection * rangeMult, maxDistance
 end
 
 --------------------------------------------------------------------------------
