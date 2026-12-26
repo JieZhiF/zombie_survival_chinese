@@ -14,6 +14,11 @@ SWEP.Base = "weapon_zs_base"
 
 -- 持枪姿势：霰弹枪（重型武器）
 SWEP.HoldType = "shotgun"
+-- 显式覆写枪口粒子：HoldType 为 shotgun 时默认映射 muzzleflash_shotgun（含 muzzle_center_big /
+-- muzzle_heavy_flame），在高速连射下会遮蔽视野。改为紧凑的 muzzleflash_smg。
+SWEP.MuzzleParticle = "muzzleflash_smg"
+-- 收敛高频连射时的枪口动态光半径与持续时间，避免屏幕过曝闪烁
+SWEP.MuzzleLight = { r = 244, g = 209, b = 66, Brightness = 1.5, Decay = 3200, Size = 180, DieTime = 0.07 }
 
 -- 第一人称视角模型（物理枪模型，实际显示由附加模型完成）
 SWEP.ViewModel = "models/weapons/c_physcannon.mdl"
@@ -77,6 +82,10 @@ GAMEMODE:AddNewRemantleBranch(SWEP, 1, ""..translate.Get("weapon_zs_bulwark_r1")
 	wept.GetFireDelay = function(self)
 		return self.BaseClass.GetFireDelay(self) - (self:GetSpool() * 0.35)
 	end
+
+	-- 重型弹链射速较慢、单发威力更高，切用 muzzleflash_lmg（仍小于 shotgun 爆焰）
+	wept.MuzzleParticle = "muzzleflash_lmg"
+	wept.MuzzleLight = { r = 244, g = 209, b = 66, Brightness = 1.9, Decay = 2600, Size = 220, DieTime = 0.09 }
 
 	-- 重型弹链的专属开火音效（低沉机枪声）
 	wept.EmitFireSound = function(self)

@@ -150,3 +150,42 @@ function SWEP:CalcViewModelView(vm, oldpos, oldang, pos, ang)
 
 	return pos, ang
 end
+
+-- ==== 枪口锚点（跟随自定义多管枪管前端 triangle+++++，避免回退 c_physcannon.mdl 原生枪口）====
+-- circle1 的 -Forward 为枪管朝向且绕 Forward 旋转，故该点在旋转过程中完全居中不动。
+local function ResolveBulwarkMuzzle(wep, elems, ent, tipName)
+	if not (elems and wep.GetBoneOrientation and IsValid(ent)) then return nil end
+	local el = elems[tipName]
+	if not (el and el.pos) then return nil end
+
+	local cp, ca = wep:GetBoneOrientation(elems, el, ent)
+	if not (cp and ca) then return nil end
+
+	local pos = cp + ca:Forward() * el.pos.x + ca:Right() * el.pos.y + ca:Up() * el.pos.z
+	local ang = (-ca:Forward()):Angle()
+	return pos, ang
+end
+
+function SWEP:HasCustomMuzzleQCA()
+	return true
+end
+
+function SWEP:GetQCA(name, wm)
+	if name == "muzzle" and self.GetBoneOrientation then
+		if wm then
+			local p, a = ResolveBulwarkMuzzle(self, self.WElements, self, "triangle++++")
+			if p and a then return p, a, true end
+		else
+			local owner = self:GetOwner()
+			local vm = IsValid(owner) and owner.GetViewModel and owner:GetViewModel()
+			local p, a = ResolveBulwarkMuzzle(self, self.VElements, vm, "triangle+++++")
+			if p and a then return p, a, true end
+		end
+	end
+
+	local base = self.BaseClass
+	if base and base.GetQCA then
+		return base.GetQCA(self, name, wm)
+	end
+	return nil
+end

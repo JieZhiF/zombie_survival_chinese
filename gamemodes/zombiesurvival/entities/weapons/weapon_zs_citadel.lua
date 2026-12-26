@@ -61,10 +61,56 @@ SWEP.HUD3DPos = Vector(1.4, -1.3, 5)
 SWEP.HUD3DAng = Angle(180, 0, -15)
 SWEP.HUD3DScale = 0.015
 SWEP.TracerName = "AR2Tracer"
+-- 蓝色等离子枪口焰与动态光（匹配 AR2Tracer 与枪身青蓝光条；粒子来自 arc9_fas_muzzleflashes.pcf）
+SWEP.MuzzleParticle = { "new_muzzle_center_blue", "muzzle_glow_blue", "muzzle_trace_blue" }
+SWEP.MuzzleLight = { r = 80, g = 195, b = 255, Brightness = 2.0, Decay = 2800, Size = 220, DieTime = 0.08 }
 -- [机瞄配置 · ARC9 形式] Pos/Ang=开镜贴瞄偏移
 SWEP.IronSights = {
 	Magnification = 1.15,
 	Pos = Vector(-5.88, -13.76, 1.8),
 	Ang = Angle(0, 0, 0),
 }
+
+-- ==== 枪口锚点（跟随自定义 VElements/WElements 的 base + muzzle，避免回退 CS:S M249 原生枪口）====
+-- 原因：本武器隐藏/覆盖了 c_mach_m249para.mdl 原枪身，实际可见枪口为 rel="base" 的
+-- VElements["muzzle"]（combinethumper002.mdl）；未声明 QCA 时 SpawnMuzzleFX 会挂到原生
+-- M249 的 1 号附件，导致枪口焰相对实际枪口左上偏移。
+-- 此处复用 cl_model.lua 的 GetBoneOrientation 直接换算 Screen 渲染位姿（base 的 -Forward 为枪口方向），
+-- 避免手填骨骼局部坐标时受 ViewModelFlip/RotateAroundAxis 符号约定影响。
+local function ResolveCitadelMuzzle(wep, elems, ent)
+	if not (elems and wep.GetBoneOrientation and IsValid(ent)) then return nil end
+	local el = elems["muzzle"]
+	if not (el and el.pos) then return nil end
+
+	local bp, ba = wep:GetBoneOrientation(elems, el, ent)
+	if not (bp and ba) then return nil end
+
+	local pos = bp + ba:Forward() * el.pos.x + ba:Right() * el.pos.y + ba:Up() * el.pos.z
+	local ang = (-ba:Forward()):Angle()
+	return pos, ang
+end
+
+function SWEP:HasCustomMuzzleQCA()
+	return true
+end
+
+function SWEP:GetQCA(name, wm)
+	if name == "muzzle" and CLIENT and self.GetBoneOrientation then
+		if wm then
+			local p, a = ResolveCitadelMuzzle(self, self.WElements, self)
+			if p and a then return p, a, true end
+		else
+			local owner = self:GetOwner()
+			local vm = IsValid(owner) and owner.GetViewModel and owner:GetViewModel()
+			local p, a = ResolveCitadelMuzzle(self, self.VElements, vm)
+			if p and a then return p, a, true end
+		end
+	end
+
+	local base = self.BaseClass
+	if base and base.GetQCA then
+		return base.GetQCA(self, name, wm)
+	end
+	return nil
+end
 

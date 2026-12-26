@@ -25,6 +25,10 @@ local precache = {
 	"muzzleflash_m3",
 	"muzzleflash_g3",
 	"muzzleflash_FAMAS",
+	-- 蓝色/等离子枪口粒子（weapon_zs_citadel 等使用）
+	"new_muzzle_center_blue",
+	"muzzle_glow_blue",
+	"muzzle_trace_blue",
 }
 for _, name in ipairs(precache) do
 	PrecacheParticleSystem(name)
