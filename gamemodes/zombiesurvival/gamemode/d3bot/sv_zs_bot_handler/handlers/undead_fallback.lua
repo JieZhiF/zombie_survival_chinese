@@ -39,6 +39,51 @@ local function isStandardZSMap()
 	return gm and not gm.ZombieEscape and not gm.ObjectiveMap
 end
 
+local UNREACHABLE_TARGET_TTL = 12
+local UNREACHABLE_HIGH_Z = 90
+local UNREACHABLE_CLOSE_XY_SQR = 260 * 260
+
+local function botCanReachHigh(bot)
+	local ct = D3bot.ClassTraits
+	if not ct or not ct.HasTrait then return false end
+	return ct.HasTrait(bot, "climb")
+		or ct.HasTrait(bot, "pounce")
+		or ct.HasTrait(bot, "wisp_fly")
+		or ct.HasTrait(bot, "ranged")
+end
+
+local function isTargetTemporarilyIgnored(vol, tgt, now)
+	local map = vol and vol.UnreachableTargets
+	if not map or not tgt then return false end
+	local untilT = map[tgt]
+	if not untilT then return false end
+	if not IsValid(tgt) or untilT <= now then
+		map[tgt] = nil
+		return false
+	end
+	return true
+end
+
+local function markTargetUnreachable(vol, tgt, now, ttl)
+	if not vol or not IsValid(tgt) then return end
+	local map = vol.UnreachableTargets
+	if not map then
+		map = {}
+		vol.UnreachableTargets = map
+	end
+	map[tgt] = now + (ttl or UNREACHABLE_TARGET_TTL)
+end
+
+local function isVerticallyUnreachable(bot, botPos, tgtPos)
+	if not botPos or not tgtPos then return false end
+	if botCanReachHigh(bot) then return false end
+	local dz = tgtPos.z - botPos.z
+	if dz <= UNREACHABLE_HIGH_Z then return false end
+	local dx = tgtPos.x - botPos.x
+	local dy = tgtPos.y - botPos.y
+	return (dx * dx + dy * dy) <= UNREACHABLE_CLOSE_XY_SQR
+end
+
 ---Fixed path-clear check (old filter returned false, ignoring EVERY entity!).
 ---@param botPos GVector
 ---@param targetPos GVector
@@ -819,7 +864,14 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			skipStuck = validAmbushWait,
 			isBoss = isBoss,
 			isBaby = isBaby,
-			onRetarget = HANDLER.RerollTarget,
+			onRetarget = function(b)
+				local bmem = b and b.D3bot_Mem
+				local bvol = bmem and bmem.Volatile
+				if bvol and bmem and IsValid(bmem.TgtOrNil) then
+					markTargetUnreachable(bvol, bmem.TgtOrNil, CurTime(), UNREACHABLE_TARGET_TTL)
+				end
+				HANDLER.RerollTarget(b)
+			end,
 			onWarp = tryWarpBossToNavNode,
 		})
 	end
@@ -1046,6 +1098,9 @@ function HANDLER.ThinkFunction(bot)
 
 			local curTgt = mem.TgtOrNil
 			local curIsPlayer = IsValid(curTgt) and curTgt:IsPlayer() and HANDLER.CanBeTgt(bot, curTgt)
+			local curIgnored = curIsPlayer and isTargetTemporarilyIgnored(vol, curTgt, now)
+			local hasCurWaypoint = mem.NextNodeOrNil ~= nil or (mem.RemainingNodes and mem.RemainingNodes[1] ~= nil)
+			local curHighBlocked = curIsPlayer and not hasCurWaypoint and isVerticallyUnreachable(bot, botPos, curTgt:GetPos())
 			local curVisible = curIsPlayer and bot:D3bot_CanSeeTargetCached()
 			local curWalkable = curIsPlayer and (bot.D3bot_CanWalkDirectlyToCached and bot:D3bot_CanWalkDirectlyToCached() or curVisible)
 			local blockedByCade = IsValid(mem.BarricadeAttackEntity) and (mem.BarricadeLockUntil or 0) > now
@@ -1055,8 +1110,10 @@ function HANDLER.ThinkFunction(bot)
 				local curRescuing = dir and dir.IsRescuing and dir.IsRescuing(curTgt)
 				local base = curRescuing and (curDist * 0.35) or curDist
 				-- Hysteresis bonus (0.75x) only when current target is genuinely reachable;
-				-- if behind a wall or barricade, penalize +400 so closer open humans immediately break tunnel fixation!
-				if curWalkable and not blockedByCade then
+				-- if behind a wall/barricade or temporarily unreachable/high-ledge with no path, yield to reachable humans!
+				if curIgnored or curHighBlocked then
+					curScore = base + 1200
+				elseif curWalkable and not blockedByCade then
 					curScore = base * 0.75
 				elseif curVisible and not blockedByCade then
 					curScore = base * 0.9
@@ -1071,24 +1128,38 @@ function HANDLER.ThinkFunction(bot)
 			for i = 1, #humans do
 				local pl = humans[i]
 				if IsValid(pl) and HANDLER.CanBeTgt(bot, pl) then
-					local d2 = botPos:DistToSqr(pl:GetPos())
-					if d2 < 650 * 650 and bot:D3bot_CanSeeTarget(nil, pl) then
-						local isRescuing = dir and dir.IsRescuing and dir.IsRescuing(pl)
-						local dist = math.sqrt(d2)
-						local score = isRescuing and (dist * 0.35) or dist
-						if pl == curTgt then
-							score = curScore
-						end
-						if score < bestScore then
-							bestScore = score
-							bestTarget = pl
+					local plPos = pl:GetPos()
+					local skipUnreachable = (pl ~= curTgt) and (
+						isTargetTemporarilyIgnored(vol, pl, now)
+						or isVerticallyUnreachable(bot, botPos, plPos)
+					)
+					if not skipUnreachable then
+						local d2 = botPos:DistToSqr(plPos)
+						if d2 < 650 * 650 and bot:D3bot_CanSeeTarget(nil, pl) then
+							local isRescuing = dir and dir.IsRescuing and dir.IsRescuing(pl)
+							local dist = math.sqrt(d2)
+							local score = isRescuing and (dist * 0.35) or dist
+							if pl == curTgt then
+								score = curScore
+							end
+							if score < bestScore then
+								bestScore = score
+								bestTarget = pl
+							end
 						end
 					end
 				end
 			end
 
 			if bestTarget and bestTarget ~= curTgt then
+				if curHighBlocked then
+					markTargetUnreachable(vol, curTgt, now, UNREACHABLE_TARGET_TTL)
+				end
 				bot:D3bot_SetTgtOrNil(bestTarget, false, nil)
+				mem.ForceRecomputePath = true
+			elseif curHighBlocked then
+				markTargetUnreachable(vol, curTgt, now, UNREACHABLE_TARGET_TTL)
+				HANDLER.RerollTarget(bot)
 				mem.ForceRecomputePath = true
 			end
 		end
@@ -1122,6 +1193,14 @@ function HANDLER.ThinkFunction(bot)
 		if pathResult == "deferred" then
 			-- Per-tick A* budget reached; keep current path and retry on a subsequent Think
 		elseif not mem.NextNodeOrNil and not (mem.RemainingNodes and mem.RemainingNodes[1]) then
+			local failTgt = mem.TgtOrNil
+			if IsValid(failTgt) then
+				local failPos = failTgt.GetPos and failTgt:GetPos() or nil
+				local cantWalk = (bot.D3bot_CanWalkDirectlyTo and not bot:D3bot_CanWalkDirectlyTo(failTgt)) or false
+				if isVerticallyUnreachable(bot, botPos, failPos) or cantWalk then
+					markTargetUnreachable(vol, failTgt, now, UNREACHABLE_TARGET_TTL)
+				end
+			end
 			mem.ForceRecomputePath = true
 			mem.NextPathFailRetry = now + 1.0
 			if not mem.NextNoTargetRetry or mem.NextNoTargetRetry < now then
@@ -1170,6 +1249,11 @@ function HANDLER.OnTakeDamageFunction(bot, dmg)
 	end
 	if not HANDLER.CanBeTgt(bot, attacker) then return end
 
+	if isTargetTemporarilyIgnored(vol, attacker, now)
+		and isVerticallyUnreachable(bot, bot:GetPos(), attacker:GetPos()) then
+		return
+	end
+
 	if vol.NestSpawnTargetLockTime and vol.NestSpawnTargetLockTime > now then
 		return
 	end
@@ -1209,6 +1293,10 @@ function HANDLER.OnDoDamageFunction(bot, ent, dmg)
 end
 
 function HANDLER.OnDeathFunction(bot)
+	local mem = bot and bot.D3bot_Mem
+	if mem and mem.Volatile then
+		mem.Volatile.UnreachableTargets = nil
+	end
 	if D3bot.Director and D3bot.Director.ClearAmbush then
 		D3bot.Director.ClearAmbush(bot)
 	end
@@ -1402,12 +1490,20 @@ function HANDLER.RerollTarget(bot)
 	local ff = D3bot.FlowField
 	local botPos = bot:GetPos()
 
+	local mem = bot.D3bot_Mem
+	local vol = mem and mem.Volatile or nil
+	local now = CurTime and CurTime() or 0
+
 	local rawHumans = wc and wc.GetHumans() or D3bot.RemoveObsDeadTgts(team.GetPlayers(TEAM_HUMAN))
 	local humans = {}
+	local fallbackHumans = {}
 	for i = 1, #rawHumans do
 		local h = rawHumans[i]
 		if IsValid(h) and h ~= bot then
-			humans[#humans + 1] = h
+			fallbackHumans[#fallbackHumans + 1] = h
+			if not isTargetTemporarilyIgnored(vol, h, now) then
+				humans[#humans + 1] = h
+			end
 		end
 	end
 
@@ -1415,20 +1511,37 @@ function HANDLER.RerollTarget(bot)
 	local downed = {}
 
 	local sigils = {}
+	local fallbackSigils = {}
 	local deployables = {}
+	local fallbackDeployables = {}
 	if wc then
 		local rawSigils = wc.GetSigils(true)
 		for i = 1, #rawSigils do
-			if IsValid(rawSigils[i]) then
-				sigils[#sigils + 1] = rawSigils[i]
+			local s = rawSigils[i]
+			if IsValid(s) then
+				fallbackSigils[#fallbackSigils + 1] = s
+				if not isTargetTemporarilyIgnored(vol, s, now) then
+					sigils[#sigils + 1] = s
+				end
 			end
 		end
 		local rawDeps = wc.GetDeployables()
 		for i = 1, #rawDeps do
-			if IsValid(rawDeps[i]) then
-				deployables[#deployables + 1] = rawDeps[i]
+			local dep = rawDeps[i]
+			if IsValid(dep) then
+				fallbackDeployables[#fallbackDeployables + 1] = dep
+				if not isTargetTemporarilyIgnored(vol, dep, now) then
+					deployables[#deployables + 1] = dep
+				end
 			end
 		end
+	end
+
+	-- Only fall back to ignored targets when zero reachable alternatives remain on the map
+	if #humans == 0 and #sigils == 0 and #deployables == 0 then
+		humans = fallbackHumans
+		sigils = fallbackSigils
+		deployables = fallbackDeployables
 	end
 
 	local function getDist(tgt, kind)

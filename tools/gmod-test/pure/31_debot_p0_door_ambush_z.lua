@@ -738,5 +738,45 @@ do
 	traceHullFn = function() return { Hit = false, HitWorld = false } end
 end
 
+-- ============================================================================
+-- 5. P0-UNREACHABLE: 普通僵尸打不到高台人类时临时拉黑并切换至可达目标
+-- ============================================================================
+do
+	curTime = 600.0
+	local UF = D3bot.Handlers.Undead_Fallback
+	local highHuman = makeHuman(Vector(20, 0, 200))
+	local groundHuman = makeHuman(Vector(300, 0, 0))
+	D3bot.WorldCache._Humans = { highHuman, groundHuman }
+	traceLineFn = function() return { Hit = false, HitWorld = false } end
+	traceHullFn = function() return { Hit = false, HitWorld = false } end
+
+	local gz = makeBot(1, Vector(0, 0, 0))
+	gz.D3bot_Mem.TgtOrNil = highHuman
+	gz.D3bot_Mem.NextNodeOrNil = nil
+	gz.D3bot_Mem.RemainingNodes = {}
+	gz.D3bot_Mem.nextUpdateSurroundingPlayers = 0
+	UF.ThinkFunction(gz)
+	check(gz.D3bot_Mem.TgtOrNil == groundHuman
+		and gz.D3bot_Mem.Volatile.UnreachableTargets ~= nil
+		and (gz.D3bot_Mem.Volatile.UnreachableTargets[highHuman] or 0) > curTime,
+		"P0-UNREACHABLE.1 无路径且高差 >90u 时普通僵尸自动拉黑高台人类并切换至地面目标")
+
+	-- Fast Zombie (climb/pounce) keeps targeting high human
+	local fz = makeBot(2, Vector(0, 0, 0))
+	fz.D3bot_Mem.TgtOrNil = highHuman
+	fz.D3bot_Mem.NextNodeOrNil = nil
+	fz.D3bot_Mem.RemainingNodes = {}
+	fz.D3bot_Mem.nextUpdateSurroundingPlayers = 0
+	UF.ThinkFunction(fz)
+	check(fz.D3bot_Mem.TgtOrNil == highHuman,
+		"P0-UNREACHABLE.2 可攀爬/扑击的速僵不无视高台人类")
+
+	-- RerollTarget falls back when ALL humans are ignored (never freeze at nil target)
+	gz.D3bot_Mem.Volatile.UnreachableTargets[groundHuman] = curTime + 12
+	UF.RerollTarget(gz)
+	check(gz.D3bot_Mem.TgtOrNil ~= nil,
+		"P0-UNREACHABLE.3 所有目标都在临时拉黑表时回退兜底，不冻结在无目标")
+end
+
 print(string.format("\n31_debot_p0_door_ambush_z: %d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)
