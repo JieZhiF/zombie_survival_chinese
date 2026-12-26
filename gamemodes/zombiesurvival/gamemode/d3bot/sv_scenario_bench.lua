@@ -1,21 +1,20 @@
--- ============================================================================
--- sv_scenario_bench.lua — 可复现三档负载 AI 场景基准测试套件
---
--- 说明：
---   在固定地图与同一套已保存防线（data/zs_nailplacer/maps/<地图名>.json）上，
---   驱动人类 Bot 与僵尸 Bot 进行三档负载对抗（low / medium / high），支持 0 真人在线直接从服务端控制台运行。
---   测试采用两阶段隔离采样：
---     Phase 1（纯净帧时阶段）：关闭 debug.sethook，在满血 JIT 下采集真实帧时 P50/P95/P99、GC 内存与战斗/防线事件。
---     Phase 2（热点剖析窗口）：紧接着开启内置 Mini Profiler（默认 10 秒，0=关闭）采集函数级 Self/Inclusive 耗时与尖峰，不污染 Phase 1 帧时。
---
--- 服务端控制台 / 超管用法（无需进服）：
---   d3bot_scenario_run <low|medium|high|all> [时长秒] [随机种子] [剖析秒数]
---     示例：
---       d3bot_scenario_run low               -- 低负载（4 人类 vs 8 僵尸，第 1 波，默认 90s + 10s 剖析）
---       d3bot_scenario_run medium 120 1337 15 -- 中负载（8 人类 vs 16 僵尸，第 3 波，自定义 15s 剖析窗口）
---       d3bot_scenario_run high 120 1337 0   -- 高负载（12 人类 vs 24 僵尸 + 2 Boss，第 5 波，关闭剖析）
---       d3bot_scenario_run all               -- 自动连续跑完 low -> medium -> high
---   d3bot_scenario_run_low / _medium / _high -- 无空格快捷命令（亦供 !debugmenu 白名单按钮调用）
+--[[
+    DEbot 三档负载 AI 场景基准测试套件（两阶段无污染采样）
+
+    游戏内位置：服务端控制台或超管执行 `d3bot_scenario_run <low|medium|high|all>` 及 `!debugmenu` 快捷按钮
+    文件位置：
+        本文件    d3bot/sv_scenario_bench.lua   防线加载、人类预热、僵尸渐进释放、帧时采样与报表输出
+        关联      d3bot/sv_mini_profiler.lua    Phase 2 热点剖析窗口采样器
+                  sh_debugregistry.lua          调试菜单中的无空格快捷命令入口
+                  其余见 docs/ai/index.md
+    常改：
+        僵尸渐进定时    ensureZombieRampTimer   人口与波次控制区，L508
+        人口平衡维护    balanceScenarioBots     人口与波次控制区，L522
+        压测启动入口    Scenario.Run            生命周期区，L1121
+    区域：
+        1 ConVar 与档位定义  2 防线保存与加载  3 人口预热与渐进生成
+        4 Phase 1 帧时采样   5 Phase 2 热点剖析  6 报表落盘与对比指令
+]]
 --   d3bot_scenario_status                    -- 查看当前测试阶段、实时帧时、内存与战斗统计
 --   d3bot_scenario_stop                      -- 立即中止测试、踢出测试 Bot 并恢复服务器原配置
 --   d3bot_scenario_compare <文件A> <文件B>    -- 对比两份 JSON 报告的帧时、内存、事件与 DEbot CPU 占比回归
@@ -43,10 +42,14 @@ local HOOK_PREFIX = "D3bot_ScenarioBench_"
 local TIMER_FINISH = "D3bot_ScenarioBench_Finish"
 local TIMER_PROFILE_FINISH = "D3bot_ScenarioBench_ProfileFinish"
 local TIMER_MAINTAIN = "D3bot_ScenarioBench_Maintain"
+local TIMER_WARMUP = "D3bot_ScenarioBench_Warmup"
+local TIMER_ZOMBIE_RAMP = "D3bot_ScenarioBench_ZombieRamp"
 local TIMER_NEXT_TIER = "D3bot_ScenarioBench_NextTier"
 
 -- 可自定义三档负载参数与 Phase 2 剖析窗口 ConVar
 local cvProfileSec      = CreateConVar("d3bot_scenario_profile_sec", "10", FCVAR_ARCHIVE, "场景基准 Phase 1 结束后追加的 Mini Profiler 热点采样秒数（0 = 关闭）")
+local cvZombieDelay     = CreateConVar("d3bot_scenario_zombie_delay", "12", FCVAR_ARCHIVE, "压力测试先生成人类后，等待多少秒再开始加入僵尸（默认 12 秒，推荐 10-15 秒）")
+local cvZombieInterval  = CreateConVar("d3bot_scenario_zombie_interval", "0.3", FCVAR_ARCHIVE, "压力测试僵尸逐只加入的时间间隔（秒，默认 0.3s）")
 local cvLowSurvivors    = CreateConVar("d3bot_scenario_low_survivors", "4", FCVAR_ARCHIVE, "低负载档（low）人类 Bot 数量")
 local cvLowZombies      = CreateConVar("d3bot_scenario_low_zombies", "8", FCVAR_ARCHIVE, "低负载档（low）僵尸 Bot 数量")
 local cvLowWave         = CreateConVar("d3bot_scenario_low_wave", "1", FCVAR_ARCHIVE, "低负载档（low）目标波次")
@@ -427,8 +430,18 @@ local function spawnBossOnBot(bot)
 	return false
 end
 
-local function balanceScenarioBots(state)
-	if not state or not state.active then return end
+local function clearBotPreviouslyDied(bot)
+	if GAMEMODE and GAMEMODE.PreviouslyDied then
+		if bot.UniqueID then
+			GAMEMODE.PreviouslyDied[bot:UniqueID()] = nil
+		end
+		if bot.SteamID64 and bot:SteamID64() then
+			GAMEMODE.PreviouslyDied[bot:SteamID64()] = nil
+		end
+	end
+end
+
+local function computeScenarioTargetCounts(state)
 	local desiredSurvivors = state.tier.survivors
 	local desiredZombies = state.tier.zombies
 	local maxAllowed = math.max(1, game.MaxPlayers() - 2)
@@ -437,6 +450,80 @@ local function balanceScenarioBots(state)
 		desiredSurvivors = math.max(1, math.floor(desiredSurvivors * scale))
 		desiredZombies = math.max(1, maxAllowed - desiredSurvivors)
 	end
+	return desiredSurvivors, desiredZombies, maxAllowed
+end
+
+---Spawn a single zombie bot for the active scenario tier (paced at `zombieIntervalSec` = 0.3s).
+---@param state table
+---@return boolean spawned
+---@return boolean reachedTarget
+local function spawnOneScenarioZombie(state)
+	if not state or not state.active or not state.zombieSpawnStarted then
+		return false, false
+	end
+	local _, desiredZombies, maxAllowed = computeScenarioTargetCounts(state)
+	local bots = player.GetBots()
+	local zombies = 0
+	for _, bot in ipairs(bots) do
+		if IsValid(bot) and bot:Team() == TEAM_UNDEAD then
+			zombies = zombies + 1
+		end
+	end
+	if zombies >= desiredZombies then
+		return false, true
+	end
+	if player.GetCount() >= maxAllowed then
+		return false, true
+	end
+
+	local now = CurTime()
+	if now < (state.nextZombieSpawnAt or 0) then
+		return false, false
+	end
+
+	local username = (D3bot.GetUsername and D3bot.GetUsername()) or ("ScenarioBot_" .. math.random(1000, 9999))
+	if D3bot.SetNextSpawnTeam then D3bot.SetNextSpawnTeam(TEAM_UNDEAD) end
+	local bot = player.CreateNextBot(username)
+	if D3bot.SetNextSpawnTeam then D3bot.SetNextSpawnTeam(nil) end
+	if IsValid(bot) then
+		state.spawnedBots[bot] = true
+		bot.D3bot_Protected = true
+		bot.D3bot_SpawnTeam = nil
+		if bot:Team() ~= TEAM_UNDEAD then
+			bot:ChangeTeam(TEAM_UNDEAD)
+		end
+		bot:UnSpectateAndSpawn()
+		if bot.D3bot_InitializeOrReset then
+			bot:D3bot_InitializeOrReset()
+		end
+		zombies = zombies + 1
+		state.nextZombieSpawnAt = now + (state.zombieIntervalSec or 0.3)
+		return true, (zombies >= desiredZombies)
+	end
+	return false, false
+end
+
+---Ensure the staggered zombie ramp timer is running when zombies have been released.
+---@param state table
+local function ensureZombieRampTimer(state)
+	if not state or timer.Exists(TIMER_ZOMBIE_RAMP) then return end
+	timer.Create(TIMER_ZOMBIE_RAMP, state.zombieIntervalSec or 0.3, 0, function()
+		if not activeState or not activeState.active or not activeState.zombieSpawnStarted then
+			timer.Remove(TIMER_ZOMBIE_RAMP)
+			return
+		end
+		local _, done = spawnOneScenarioZombie(activeState)
+		if done then
+			timer.Remove(TIMER_ZOMBIE_RAMP)
+		end
+	end)
+end
+
+local function balanceScenarioBots(state)
+	if not state or not state.active then return end
+	local desiredSurvivors, fullDesiredZombies, maxAllowed = computeScenarioTargetCounts(state)
+	local zombiesReleased = state.zombieSpawnStarted == true
+	local desiredZombies = zombiesReleased and fullDesiredZombies or 0
 
 	D3bot.ScenarioOverrideCounts = {
 		survivors = desiredSurvivors,
@@ -455,61 +542,17 @@ local function balanceScenarioBots(state)
 		end
 	end
 
-	local function clearPreviouslyDied(bot)
-		if GAMEMODE and GAMEMODE.PreviouslyDied then
-			if bot.UniqueID then
-				GAMEMODE.PreviouslyDied[bot:UniqueID()] = nil
-			end
-			if bot.SteamID64 and bot:SteamID64() then
-				GAMEMODE.PreviouslyDied[bot:SteamID64()] = nil
-			end
-		end
-	end
-
-	-- Spawn additional bots if needed (works even when 0 human players are connected).
-	local totalneeded = (desiredSurvivors + desiredZombies) - #bots
-	for i = 1, math.min(totalneeded, 6) do
-		if player.GetCount() >= maxAllowed then break end
-		local username = (D3bot.GetUsername and D3bot.GetUsername()) or ("ScenarioBot_" .. math.random(1000, 9999))
-		local wantTeam = (#survivors < desiredSurvivors) and TEAM_HUMAN or TEAM_UNDEAD
-		if D3bot.SetNextSpawnTeam then D3bot.SetNextSpawnTeam(wantTeam) end
-		local bot = player.CreateNextBot(username)
-		if D3bot.SetNextSpawnTeam then D3bot.SetNextSpawnTeam(nil) end
-		if IsValid(bot) then
-			state.spawnedBots[bot] = true
-			bot.D3bot_Protected = true
-			bot.D3bot_SpawnTeam = nil
-			if wantTeam == TEAM_HUMAN then
-				clearPreviouslyDied(bot)
-				if bot:Team() ~= TEAM_HUMAN then
-					bot:ChangeTeam(TEAM_HUMAN)
-				end
-				bot:UnSpectateAndSpawn()
-				giveSurvivorScenarioLoadout(bot, state.tier.wave)
-				positionSurvivorNearBarricade(bot, state.barricadeAnchor)
-				survivors[#survivors + 1] = bot
-			else
-				if bot:Team() ~= TEAM_UNDEAD then
-					bot:ChangeTeam(TEAM_UNDEAD)
-				end
-				bot:UnSpectateAndSpawn()
-				zombies[#zombies + 1] = bot
-			end
-			if bot.D3bot_InitializeOrReset then
-				bot:D3bot_InitializeOrReset()
-			end
-		end
-	end
-
-	-- Rebalance existing bots across teams cleanly without mutating the survivors list out of order.
+	-- 1. Always populate ALL desired survivor bots FIRST (during warmup humans spawn immediately
+	--    and get 10-15s to advance to barricades before any zombie joins).
 	if #survivors < desiredSurvivors then
+		-- Reuse existing zombie bots first if transitioning between tiers
 		for i = #zombies, 1, -1 do
 			if #survivors >= desiredSurvivors then break end
 			local bot = zombies[i]
 			if IsValid(bot) then
 				bot.D3bot_Protected = true
 				bot.D3bot_SpawnTeam = nil
-				clearPreviouslyDied(bot)
+				clearBotPreviouslyDied(bot)
 				bot:ChangeTeam(TEAM_HUMAN)
 				bot:UnSpectateAndSpawn()
 				giveSurvivorScenarioLoadout(bot, state.tier.wave)
@@ -519,27 +562,70 @@ local function balanceScenarioBots(state)
 				survivors[#survivors + 1] = bot
 			end
 		end
+		while #survivors < desiredSurvivors and player.GetCount() < maxAllowed do
+			local username = (D3bot.GetUsername and D3bot.GetUsername()) or ("ScenarioBot_" .. math.random(1000, 9999))
+			if D3bot.SetNextSpawnTeam then D3bot.SetNextSpawnTeam(TEAM_HUMAN) end
+			local bot = player.CreateNextBot(username)
+			if D3bot.SetNextSpawnTeam then D3bot.SetNextSpawnTeam(nil) end
+			if not IsValid(bot) then break end
+			state.spawnedBots[bot] = true
+			bot.D3bot_Protected = true
+			bot.D3bot_SpawnTeam = nil
+			clearBotPreviouslyDied(bot)
+			if bot:Team() ~= TEAM_HUMAN then
+				bot:ChangeTeam(TEAM_HUMAN)
+			end
+			bot:UnSpectateAndSpawn()
+			giveSurvivorScenarioLoadout(bot, state.tier.wave)
+			positionSurvivorNearBarricade(bot, state.barricadeAnchor)
+			if bot.D3bot_InitializeOrReset then
+				bot:D3bot_InitializeOrReset()
+			end
+			survivors[#survivors + 1] = bot
+		end
 	elseif #survivors > desiredSurvivors then
 		for i = #survivors, 1, -1 do
 			if #survivors <= desiredSurvivors then break end
 			local bot = survivors[i]
 			if IsValid(bot) then
-				bot.D3bot_Protected = true
-				bot.D3bot_SpawnTeam = nil
-				bot:ChangeTeam(TEAM_UNDEAD)
-				bot:UnSpectateAndSpawn()
-				if bot.D3bot_InitializeOrReset then bot:D3bot_InitializeOrReset() end
-				table.remove(survivors, i)
-				zombies[#zombies + 1] = bot
+				if zombiesReleased and #zombies < desiredZombies then
+					bot.D3bot_Protected = true
+					bot.D3bot_SpawnTeam = nil
+					bot:ChangeTeam(TEAM_UNDEAD)
+					bot:UnSpectateAndSpawn()
+					if bot.D3bot_InitializeOrReset then bot:D3bot_InitializeOrReset() end
+					table.remove(survivors, i)
+					zombies[#zombies + 1] = bot
+				elseif state.spawnedBots[bot] then
+					table.remove(survivors, i)
+					state.spawnedBots[bot] = nil
+					bot:Kick("Scenario tier rebalance")
+				end
 			end
 		end
+	end
+
+	-- 2. During warmup (before zombie release), remove leftover zombie bots from prior tiers
+	--    so humans truly get the full prep window before zombies trickle in at 0.3s intervals.
+	if not zombiesReleased then
+		for i = #zombies, 1, -1 do
+			local bot = zombies[i]
+			if IsValid(bot) and state.spawnedBots[bot] then
+				table.remove(zombies, i)
+				state.spawnedBots[bot] = nil
+				bot:Kick("Scenario warmup reset")
+			end
+		end
+	elseif #zombies < desiredZombies then
+		-- After release, ensure the 0.3s staggered zombie ramp timer is active to top up cleanly
+		ensureZombieRampTimer(state)
 	end
 
 	-- Keep survivor bots alive/respawned to sustain the target load tier while recording their deaths.
 	for _, bot in ipairs(survivors) do
 		if IsValid(bot) and bot:Team() == TEAM_HUMAN and not bot:Alive()
 			and not (ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(bot)) then
-			clearPreviouslyDied(bot)
+			clearBotPreviouslyDied(bot)
 			bot.D3bot_SpawnTeam = nil
 			bot:ChangeTeam(TEAM_HUMAN)
 			bot:UnSpectateAndSpawn()
@@ -548,8 +634,8 @@ local function balanceScenarioBots(state)
 		end
 	end
 
-	-- Spawn target number of bosses once zombie bots are present.
-	if state.bossesSpawned < state.tier.bosses and #zombies > 0 then
+	-- Spawn target number of bosses once zombie bots have started joining.
+	if zombiesReleased and state.bossesSpawned < state.tier.bosses and #zombies > 0 then
 		for _, bot in ipairs(zombies) do
 			if state.bossesSpawned >= state.tier.bosses then break end
 			local cls = bot.GetZombieClassTable and bot:GetZombieClassTable()
@@ -681,6 +767,8 @@ local function removeScenarioHooks()
 	timer.Remove(TIMER_FINISH)
 	timer.Remove(TIMER_PROFILE_FINISH)
 	timer.Remove(TIMER_MAINTAIN)
+	timer.Remove(TIMER_WARMUP)
+	timer.Remove(TIMER_ZOMBIE_RAMP)
 end
 
 local function restoreSnapshot(snapshot, kickSpawnedBots, spawnedBots)
@@ -824,17 +912,20 @@ startNextQueuedTier = function(tierCfg, remainingQueue, seed, profileSec, snapsh
 	removeScenarioHooks()
 	math.randomseed(seed)
 
+	local zombieDelaySec = math.Clamp(cvZombieDelay and cvZombieDelay:GetFloat() or 12, 0, 60)
+	local zombieIntervalSec = math.Clamp(cvZombieInterval and cvZombieInterval:GetFloat() or 0.3, 0.05, 5.0)
+
 	D3bot.IsEnabledCached = true
 	D3bot.SurvivorsEnabled = true
 	D3bot.ScenarioOverrideCounts = {
 		survivors = tierCfg.survivors,
-		zombies = tierCfg.zombies,
+		zombies = (zombieDelaySec > 0) and 0 or tierCfg.zombies,
 	}
 
 	if GAMEMODE then
 		if GAMEMODE.SetWave then pcall(GAMEMODE.SetWave, GAMEMODE, tierCfg.wave) end
 		if GAMEMODE.SetWaveActive then pcall(GAMEMODE.SetWaveActive, GAMEMODE, true) end
-		if GAMEMODE.SetWaveEnd then pcall(GAMEMODE.SetWaveEnd, GAMEMODE, CurTime() + tierCfg.duration + (profileSec or 0) + 120) end
+		if GAMEMODE.SetWaveEnd then pcall(GAMEMODE.SetWaveEnd, GAMEMODE, CurTime() + zombieDelaySec + tierCfg.duration + (profileSec or 0) + 120) end
 	end
 
 	local nailsLoaded, anchorPos = Scenario.LoadSavedBarricade(caller)
@@ -842,10 +933,11 @@ startNextQueuedTier = function(tierCfg, remainingQueue, seed, profileSec, snapsh
 	collectgarbage("collect")
 	local startMemKb = collectgarbage("count")
 	local nowSys = SysTime()
+	local nowCur = CurTime()
 
 	activeState = {
 		active = true,
-		phase = "benchmark",
+		phase = (zombieDelaySec > 0) and "warmup" or "benchmark",
 		tier = tierCfg,
 		queue = remainingQueue,
 		seed = seed,
@@ -857,6 +949,11 @@ startNextQueuedTier = function(tierCfg, remainingQueue, seed, profileSec, snapsh
 		caller = caller,
 		barricadeNailsLoaded = nailsLoaded,
 		barricadeAnchor = anchorPos,
+		zombieDelaySec = zombieDelaySec,
+		zombieIntervalSec = zombieIntervalSec,
+		zombieReleaseAt = nowCur + zombieDelaySec,
+		zombieSpawnStarted = (zombieDelaySec <= 0),
+		nextZombieSpawnAt = nowCur + zombieDelaySec,
 		startSysTime = nowSys,
 		lastTickSysTime = nowSys,
 		startMemKb = startMemKb,
@@ -878,9 +975,10 @@ startNextQueuedTier = function(tierCfg, remainingQueue, seed, profileSec, snapsh
 		},
 	}
 
-	emit(caller, string.format("Starting scenario tier '%s' | survivors=%d zombies=%d wave=%d bosses=%d duration=%ds profileWindow=%ds seed=%d",
-		tierCfg.name, tierCfg.survivors, tierCfg.zombies, tierCfg.wave, tierCfg.bosses, tierCfg.duration, profileSec or 0, seed))
+	emit(caller, string.format("Starting scenario tier '%s' | survivors=%d zombies=%d wave=%d bosses=%d warmup=%.1fs zomInterval=%.2fs duration=%ds profileWindow=%ds seed=%d",
+		tierCfg.name, tierCfg.survivors, tierCfg.zombies, tierCfg.wave, tierCfg.bosses, zombieDelaySec, zombieIntervalSec, tierCfg.duration, profileSec or 0, seed))
 
+	-- Immediately spawn ALL human bots first so they position during the warmup window
 	balanceScenarioBots(activeState)
 
 	timer.Create(TIMER_MAINTAIN, 1.0, 0, function()
@@ -980,9 +1078,44 @@ startNextQueuedTier = function(tierCfg, remainingQueue, seed, profileSec, snapsh
 		end
 	end)
 
-	timer.Create(TIMER_FINISH, tierCfg.duration, 1, function()
-		beginPhase2Profiling(caller)
-	end)
+	local function beginZombieRelease()
+		local st = activeState
+		if not st or not st.active then return end
+		st.zombieSpawnStarted = true
+		st.phase = "benchmark"
+		st.nextZombieSpawnAt = CurTime()
+		collectgarbage("collect")
+		st.startSysTime = SysTime()
+		st.lastTickSysTime = st.startSysTime
+		st.startMemKb = collectgarbage("count")
+		st.peakMemKb = st.startMemKb
+		st.frameSamplesMs = {}
+
+		local desiredSurvivors, desiredZombies = computeScenarioTargetCounts(st)
+		D3bot.ScenarioOverrideCounts = {
+			survivors = desiredSurvivors,
+			zombies = desiredZombies,
+		}
+		emit(caller, string.format("Warmup complete — releasing %d zombies at %.2fs intervals and starting %ds Phase 1 benchmark.",
+			desiredZombies, st.zombieIntervalSec or 0.3, st.tier.duration))
+
+		local _, done = spawnOneScenarioZombie(st)
+		if not done then
+			ensureZombieRampTimer(st)
+		end
+
+		timer.Create(TIMER_FINISH, st.tier.duration, 1, function()
+			beginPhase2Profiling(caller)
+		end)
+	end
+
+	if zombieDelaySec > 0 then
+		emit(caller, string.format("Warmup phase: %d survivors spawned first; zombies will join in %.1fs at %.2fs intervals.",
+			tierCfg.survivors, zombieDelaySec, zombieIntervalSec))
+		timer.Create(TIMER_WARMUP, zombieDelaySec, 1, beginZombieRelease)
+	else
+		beginZombieRelease()
+	end
 end
 
 function Scenario.Run(ply, tierArg, durationOverride, seedOverride, profileSecOverride)
@@ -1051,7 +1184,11 @@ function Scenario.Status(ply)
 	local f = st.benchFrameStats or computeFrameStats(st.frameSamplesMs)
 	local curKb = collectgarbage("count")
 	local e = st.events
-	if st.phase == "profiling" then
+	if st.phase == "warmup" then
+		local waitRem = math.max(0, (st.zombieReleaseAt or CurTime()) - CurTime())
+		emit(ply, string.format("Status: WARMUP (humans positioning; zombies join in %.1fs at %.2fs intervals) | tier='%s' seed=%d",
+			waitRem, st.zombieIntervalSec or 0.3, st.tier.name, st.seed))
+	elseif st.phase == "profiling" then
 		local profElapsed = SysTime() - (st.profileStartSysTime or SysTime())
 		local profRem = math.max(0, (st.profileSec or 0) - profElapsed)
 		emit(ply, string.format("Status: PROFILING (Phase 2) tier='%s' (%.1fs / %ds, %.1fs left) | seed=%d",

@@ -353,6 +353,14 @@ ZS_OPTION_DESCRIPTORS = {
 		kind = "int", label = "Option_D3botScenarioProfileSec",
 		debug = { realm = "server", kind = "int", default = "10", min = 0, max = 60 },
 	},
+	["d3bot_scenario_zombie_delay"] = {
+		kind = "float", label = "Option_D3botScenarioZombieDelay", min = 0, max = 60, decimals = 1,
+		debug = { realm = "server", kind = "float", default = "12", min = 0, max = 60, decimals = 1 },
+	},
+	["d3bot_scenario_zombie_interval"] = {
+		kind = "float", label = "Option_D3botScenarioZombieInterval", min = 0.05, max = 5.0, decimals = 2,
+		debug = { realm = "server", kind = "float", default = "0.3", min = 0.05, max = 5.0, decimals = 2 },
+	},
 	["d3bot_flowfield_interval"] = {
 		kind = "float", label = "Option_D3botFlowFieldInterval", min = 0.3, max = 5.0, decimals = 1,
 		debug = { realm = "server", kind = "float", default = "1.0", min = 0.3, max = 5.0, decimals = 1 },
@@ -944,10 +952,10 @@ ZS_DEBUG.Options = {
 		id = "d3bot_zombies_mod",
 		key = "d3bot_zombies_mod",
 		category = "system",
-		name = { zh = "DEbot 僵尸数量附加修正", en = "DEbot zombie bot count modifier" },
+		name = { zh = "DEbot 僵尸数量永久附加修正", en = "DEbot persistent zombie bot count modifier" },
 		desc = {
-			zh = "在基础僵尸数量公式上额外增减僵尸机器人数量（等效于 !botmod）。",
-			en = "Additive modifier applied on top of the base zombie bot count formula (equivalent to !botmod).",
+			zh = "在基础僵尸数量公式上永久增减僵尸机器人数量（等效于 !botmodperm，跨图生效；仅本图临时调整请用 !botmod）。",
+			en = "Persistent additive modifier on top of the base zombie bot count formula (equivalent to !botmodperm; use !botmod for current-map-only changes).",
 		},
 		source = "gamemode/d3bot/sv_config.lua",
 		danger = true,
@@ -1143,6 +1151,30 @@ ZS_DEBUG.Options = {
 			zh = "场景基准 Phase 1 帧时测试结束后，自动追加的 Phase 2 函数级热点剖析窗口秒数（0 = 关闭）。\n"
 				.. "两阶段隔离采样，避免 debug.sethook 污染真实帧时 P50/P95/P99。",
 			en = "Duration in seconds of the Phase 2 function-level Mini Profiler window appended after Phase 1 frame-time benchmarking (0 = disabled).",
+		},
+		source = "gamemode/d3bot/sv_scenario_bench.lua",
+	},
+
+	{
+		id = "d3bot_scenario_zombie_delay",
+		key = "d3bot_scenario_zombie_delay",
+		category = "perf",
+		name = { zh = "场景压测僵尸延迟入场 (s)", en = "Scenario zombie join delay (s)" },
+		desc = {
+			zh = "场景压力测试开始时先全部生成人类 Bot，等待该秒数（默认 12 秒，推荐 10-15 秒）让人类就位后再开始加入僵尸。",
+			en = "Seconds to wait after spawning survivor bots before zombies begin joining during scenario stress tests (default 12s).",
+		},
+		source = "gamemode/d3bot/sv_scenario_bench.lua",
+	},
+
+	{
+		id = "d3bot_scenario_zombie_interval",
+		key = "d3bot_scenario_zombie_interval",
+		category = "perf",
+		name = { zh = "场景压测僵尸加入间隔 (s)", en = "Scenario zombie spawn interval (s)" },
+		desc = {
+			zh = "场景压力测试预热结束后，每只僵尸 Bot 逐只加入的时间间隔（默认 0.3s），避免瞬间同时刷出造成卡顿与扎堆。",
+			en = "Interval in seconds between each zombie bot joining after warmup in scenario stress tests (default 0.3s).",
 		},
 		source = "gamemode/d3bot/sv_scenario_bench.lua",
 	},
