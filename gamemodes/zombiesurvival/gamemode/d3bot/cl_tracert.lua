@@ -126,6 +126,8 @@ end
 function TU.PopulateMenuList()
 	local scroll = TU.MenuScroll
 	if not IsValid(scroll) then return end
+	local vbar = scroll.GetVBar and scroll:GetVBar() or nil
+	local savedScroll = (vbar and vbar.GetScroll) and vbar:GetScroll() or 0
 	scroll:Clear()
 
 	local roster = TU.Roster or {}
@@ -170,6 +172,14 @@ function TU.PopulateMenuList()
 			TU.SendCmd("pick", tostring(entry.entIdx))
 			TU.CloseMenu()
 		end
+	end
+
+	if vbar and vbar.SetScroll and savedScroll > 0 then
+		timer.Simple(0, function()
+			if IsValid(vbar) then
+				vbar:SetScroll(savedScroll)
+			end
+		end)
 	end
 end
 
@@ -295,12 +305,18 @@ function TU.OpenMenu()
 		end
 	end
 
+	frame._nextListRefresh = RealTime() + 1.0
 	botBar.Think = function()
 		local allow = (TU.Active and TU.State.allowBotSuicide ~= false)
 			or (not TU.Active and (TU.MenuMeta.allowBotSuicide ~= false))
 		btnToggleBotSuicide._lbl = allow and "允许僵尸自杀: 开" or "允许僵尸自杀: 禁"
 		local vm = (TU.Active and TU.State.viewMode) or (TU.MenuMeta.viewMode or "3p")
 		topBtns[3]._lbl = (vm == "1p") and "当前: 第一人称 (切3P)" or "当前: 第三人称 (切1P)"
+		local rt = RealTime()
+		if rt >= (frame._nextListRefresh or 0) then
+			frame._nextListRefresh = rt + 1.0
+			TU.SendCmd("refresh_list", "")
+		end
 	end
 
 	local scroll = vgui.Create("DScrollPanel", frame)

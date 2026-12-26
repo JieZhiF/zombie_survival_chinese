@@ -33,7 +33,7 @@ local stringFind = string.find
 TR._Sessions = TR._Sessions or {}
 TR._TracedBots = TR._TracedBots or {}
 TR._SelfKillConfirmUntil = TR._SelfKillConfirmUntil or {}
-TR.STREAM_INTERVAL = 0.15
+TR.STREAM_INTERVAL = 0.2
 TR.MAX_EVENTS = 12
 
 --------------------------------------------------------------------------------
@@ -656,10 +656,10 @@ function TR.SendState(pl, session, snap)
 	local wps = snap.waypoints or {}
 	local wpCount = math.min(#wps, 16)
 	local events = session.events or {}
-	local evCount = math.min(#events, 10)
+	local evCount = math.min(#events, 6)
 	local evStart = math.max(1, #events - evCount + 1)
 
-	net.Start(getNetState(), true)
+	net.Start(getNetState(), false)
 		net.WriteBool(true)
 		net.WriteString(session.viewMode or "3p")
 		net.WriteBool(D3bot.IsFakeDead(pl))
