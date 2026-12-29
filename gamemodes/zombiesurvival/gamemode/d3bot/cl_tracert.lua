@@ -1,8 +1,20 @@
--- ============================================================================
--- cl_tracert.lua — DEbot Zombie Tracert Client Camera, Bottom-Center HUD,
--- 3D Active Path Overlay & Interactive Zombie Selector / Suicide Control Panel
--- Pure Lua 5.1 / LuaJIT compliant. Zero render cost when inactive.
--- ============================================================================
+--[[
+    DEbot 机器人追踪客户端界面（TRACERT）
+
+    游戏内位置：管理员执行 `d3bot_tracert` 或 `!bot tracert` 后，屏幕中下显示追踪 HUD；按 R 打开列表与控制面板
+    文件位置：
+        本文件    d3bot/cl_tracert.lua       1P/3P 镜头接管、3D 路径渲染、底部遥测 HUD 与选择面板
+        关联      d3bot/sv_tracert.lua       服务端假死保护、快照 diff、net 下发与指令处理
+                  d3bot/languages/d3bot_chinesesim.lua  tracert 双语文案
+                  其余见 docs/ai/index.md
+    常改：
+        发送追踪指令    TU.SendCmd            网络收发区，L75
+        选择控制面板    TU.OpenMenu           菜单 UI 区，L209
+        底部遥测 HUD    HUDPaint 回调         镜头与 HUD 区，L584
+    区域：
+        1 缩放与网络工具  2 字体与列表刷新  3 追踪控制面板
+        4 网络消息接收    5 镜头与 3D 路径  6 底部遥测 HUD
+]]
 
 if not CLIENT then return end
 
@@ -16,6 +28,17 @@ TU.Roster = TU.Roster or {}
 TU.MenuMeta = TU.MenuMeta or {}
 TU.SmoothOrigin = TU.SmoothOrigin or nil
 TU.SmoothAng = TU.SmoothAng or nil
+
+---@param key string
+---@param fallback string
+---@return string
+local function trText(key, fallback)
+	local s = (translate and translate.Get and translate.Get(key)) or ""
+	if s == "" or s == key then
+		return fallback
+	end
+	return s
+end
 
 local function getScale()
 	if istable(GAMEMODE) and GAMEMODE.InterfaceSize and type(BetterScreenScale) == "function" then
@@ -396,6 +419,13 @@ if net and net.Receive then
 		end
 		st.events = events
 
+		local econLabel = trText("D3bot_tracert_economy", "经济")
+		local extraLabel = st.isHuman and econLabel or "Bandit"
+		local brainFmt = trText("D3bot_tracert_brain_fmt", "决策: 意图=%s(%.2f)  |  HTN=%s  |  %s=%s")
+		st.brainLine = string.format(brainFmt,
+			st.intent or "-", st.intentScore or 0, st.htnText or "-", extraLabel, st.banditText or "-")
+		st.hintText = trText("D3bot_tracert_hint", "左/右键: 切换上下机器人  ·  空格: 1P/3P视角  ·  R: 选择机器人与自杀控制  ·  d3bot_tracert off: 退出追踪")
+
 		if TU.State and TU.State.entIdx ~= st.entIdx then
 			TU.SmoothOrigin = nil
 			TU.SmoothAng = nil
@@ -593,14 +623,9 @@ if hook and hook.Add then
 			st.allowBotSuicide ~= false and "开" or "禁")
 		draw.SimpleText(rightBadges, "DEbot_TraceHint", x + panelW - UI(10), y + headerH * 0.5, COL.cyan, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 
-		-- Meta strip (2 compact lines: AI Brain + Nav/Target/Barricade)
+		-- 决策概览（已在 net.Receive 中按快照频率预格式化，避免每帧查表与拼接）
 		local my = y + headerH + UI(4)
-		local econLabel = (translate and translate.Get and translate.Get("D3bot_tracert_economy")) or "经济"
-		if econLabel == "" or econLabel == "D3bot_tracert_economy" then econLabel = "经济" end
-		local extraLabel = st.isHuman and econLabel or "Bandit"
-		local brainLine = string.format("决策: 意图=%s(%.2f)  |  HTN=%s  |  %s=%s",
-			st.intent or "-", st.intentScore or 0, st.htnText or "-", extraLabel, st.banditText or "-")
-		draw.SimpleText(brainLine, "DEbot_TraceBody", x + UI(10), my + UI(9), COL.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+		draw.SimpleText(st.brainLine or "", "DEbot_TraceBody", x + UI(10), my + UI(9), COL.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
 		local losTxt = st.canWalkDirect and "可直行" or (st.canSee and "直视" or "遮挡")
 		local cadeTxt = (st.barricadeName and st.barricadeName ~= "")
@@ -653,7 +678,7 @@ if hook and hook.Add then
 		local fy = y + panelH - footerH
 		surface.SetDrawColor(COL.dimBorder)
 		surface.DrawLine(x + UI(8), fy, x + panelW - UI(8), fy)
-		local hint = "左/右键: 切换上下机器人  ·  空格: 1P/3P视角  ·  R: 选择机器人与自杀控制  ·  d3bot_tracert off: 退出追踪"
+		local hint = st.hintText or "左/右键: 切换上下机器人  ·  空格: 1P/3P视角  ·  R: 选择机器人与自杀控制  ·  d3bot_tracert off: 退出追踪"
 		draw.SimpleText(hint, "DEbot_TraceHint", x + panelW * 0.5, fy + footerH * 0.5, COL.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 	end)
 end

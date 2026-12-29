@@ -1,19 +1,20 @@
--- ============================================================================
--- sv_tracert.lua — DEbot Zombie Lifecycle Tracer (`d3bot_tracert`) &
--- Safe Fake-Dead Roam State (`D3bot.SetFakeDead`)
---
--- Features:
---   1. Shared ref-counted Fake-Dead state (`D3bot.SetFakeDead`):
---      Keeps the admin technically alive (`Alive() == true`, zero `KillSilent()`)
---      while invisible, non-solid, godmoded, and `FL_NOTARGET` so Zombie Survival
---      never mistakes a roaming/tracing admin for dead and never triggers EndRound.
---   2. Live Zombie Tracert (`d3bot_tracert` / `!bot tracert`):
---      Pick any zombie bot (aimed target, interactive GUI selector, ID/name, or
---      nearest/next/prev), view from its 3P/1P camera via PVS + CalcView, stream
---      a full `tracert`-style lifecycle timeline & AI/Nav telemetry to the
---      bottom-center HUD, and give explicit optional suicide controls.
--- Pure Lua 5.1 / LuaJIT compliant. Zero ents.GetAll(). Zero idle overhead.
--- ============================================================================
+--[[
+    DEbot 机器人追踪服务端与假死漫游保护（TRACERT）
+
+    游戏内位置：管理员执行 `d3bot_tracert` / `!bot tracert` 追踪人类或僵尸机器人并查看生命周期日志
+    文件位置：
+        本文件    d3bot/sv_tracert.lua       引用计数假死保护、Bot 快照与事件 diff、net 同步与命令入口
+        关联      d3bot/cl_tracert.lua       客户端镜头、3D 路径与遥测 HUD
+                  d3bot/languages/d3bot_chinesesim.lua  tracert 双语文案
+                  其余见 docs/ai/index.md
+    常改：
+        假死保护开关    D3bot.SetFakeDead     假死保护区，L79
+        构建遥测快照    TR.BuildBotSnapshot   快照与事件区，L481
+        命令入口分发    TR.HandleCommand      指令与控制区，L1257
+    区域：
+        1 引用计数假死保护  2 目标筛选与拾取  3 快照构建与事件 diff
+        4 网络状态与列表    5 会话与自杀控制  6 控制台命令入口
+]]
 
 D3bot = D3bot or {}
 D3bot.Tracert = D3bot.Tracert or {}
@@ -185,6 +186,19 @@ local function getNetList()
 		or "D3bot Tracert List"
 end
 
+---@param key string
+---@param fallback string
+---@return string
+local function flagText(key, fallback)
+	local s = (translate and translate.Get and translate.Get(key)) or ""
+	if s == "" or s == key then
+		return fallback
+	end
+	return s
+end
+
+---@param n number|nil
+---@return number
 local function clampInt16(n)
 	n = mathFloor((tonumber(n) or 0) + 0.5)
 	if n > 32767 then return 32767 end
@@ -558,14 +572,14 @@ function TR.BuildBotSnapshot(bot, now)
 		end
 		if vol and (vol.DodgeUrgency or 0) > 0 then flags[#flags + 1] = "闪避" end
 		if vol and vol.SelfHeal then flags[#flags + 1] = "自奶" end
-		if vol and vol.SupplyType == "remantler" then flags[#flags + 1] = "升级武器" end
-		if vol and vol.CoverTarget and (not IsValid or IsValid(vol.CoverTarget)) then flags[#flags + 1] = "掩护" end
+		if vol and vol.SupplyType == "remantler" then flags[#flags + 1] = flagText("D3bot_tracert_flag_upgrade", "升级武器") end
+		if vol and vol.CoverTarget and (not IsValid or IsValid(vol.CoverTarget)) then flags[#flags + 1] = flagText("D3bot_tracert_flag_cover", "掩护") end
 		if mem and mem.AttackTgtOrNil and (not IsValid or IsValid(mem.AttackTgtOrNil))
 			and mem.AttackTgtOrNil.GetClass and mem.AttackTgtOrNil:GetClass() == "prop_creepernest" then
-			flags[#flags + 1] = "清巢"
+			flags[#flags + 1] = flagText("D3bot_tracert_flag_clearnest", "清巢")
 		end
-		if vol and vol.HumanWantOpenDoor and (not IsValid or IsValid(vol.HumanWantOpenDoor)) then flags[#flags + 1] = "开门" end
-		if vol and vol.HumanBreakDoor and (not IsValid or IsValid(vol.HumanBreakDoor)) then flags[#flags + 1] = "卸门" end
+		if vol and vol.HumanWantOpenDoor and (not IsValid or IsValid(vol.HumanWantOpenDoor)) then flags[#flags + 1] = flagText("D3bot_tracert_flag_opendoor", "开门") end
+		if vol and vol.HumanBreakDoor and (not IsValid or IsValid(vol.HumanBreakDoor)) then flags[#flags + 1] = flagText("D3bot_tracert_flag_breakdoor", "卸门") end
 	end
 	local flagsText = (#flags > 0) and table.concat(flags, " · ") or "正常行进"
 

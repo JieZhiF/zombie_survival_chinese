@@ -2964,3 +2964,7 @@ LANGUAGE.cust_desc_stock_buffer = "Strip the stock body down to the bare buffer 
 LANGUAGE.cust_desc_laser_red = "Side-mounted tactical laser module with visible beam emitter."
 LANGUAGE.cust_desc_mag_std = "Standard-capacity magazine."
 LANGUAGE.cust_desc_mag_extend = "High-capacity extended magazine / drum visual."
+
+-- Debug menu: DEbot scenario benchmark parameters
+LANGUAGE.Option_D3botScenarioZombieDelay = "Scenario zombie release delay (s)"
+LANGUAGE.Option_D3botScenarioZombieInterval = "Scenario zombie spawn interval (s)"

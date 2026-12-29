@@ -7,29 +7,20 @@
         关联      d3bot/sv_mini_profiler.lua    Phase 2 热点剖析窗口采样器
                   sh_debugregistry.lua          调试菜单中的无空格快捷命令入口
                   其余见 docs/ai/index.md
+    常用指令：
+        d3bot_scenario_status / stop / compare <A> <B> / save_cade
+        d3bot_profile_run [秒] [标签] / status / stop
+    报告目录：
+        场景基准  garrysmod/data/d3bot/benchmarks/scenarios/
+        独立剖析  garrysmod/data/d3bot/benchmarks/profiles/
     常改：
-        僵尸渐进定时    ensureZombieRampTimer   人口与波次控制区，L508
+        僵尸渐进定时    ensureZombieRampTimer   人口与波次控制区，L506
         人口平衡维护    balanceScenarioBots     人口与波次控制区，L522
-        压测启动入口    Scenario.Run            生命周期区，L1121
+        压测启动入口    Scenario.Run            生命周期区，L1119
     区域：
         1 ConVar 与档位定义  2 防线保存与加载  3 人口预热与渐进生成
         4 Phase 1 帧时采样   5 Phase 2 热点剖析  6 报表落盘与对比指令
 ]]
---   d3bot_scenario_status                    -- 查看当前测试阶段、实时帧时、内存与战斗统计
---   d3bot_scenario_stop                      -- 立即中止测试、踢出测试 Bot 并恢复服务器原配置
---   d3bot_scenario_compare <文件A> <文件B>    -- 对比两份 JSON 报告的帧时、内存、事件与 DEbot CPU 占比回归
---   d3bot_scenario_save_cade                 -- 保存当前地图防线到 data/zs_nailplacer/maps/<地图名>.json
---
--- 独立 Mini Profiler 用法（不跑场景测试也能随时抓线上热点）：
---   d3bot_profile_run [时长秒] [标签]        -- 采样服务端函数热点（默认 10 秒），报告输出到 data/d3bot/benchmarks/profiles/
---   d3bot_profile_status                     -- 查看 Mini Profiler 运行状态
---   d3bot_profile_stop                       -- 提前结束采样并立即保存报告
---
--- 报告输出目录：
---   场景基准：garrysmod/data/d3bot/benchmarks/scenarios/<地图>_<档位>_<时间戳>.(json|md.txt)
---   独立剖析：garrysmod/data/d3bot/benchmarks/profiles/<地图>_<标签>_<时间戳>.(json|md.txt)
---
--- Pure Lua 5.1 / LuaJIT compliant.
 -- ============================================================================
 
 D3bot = D3bot or {}
@@ -441,6 +432,11 @@ local function clearBotPreviouslyDied(bot)
 	end
 end
 
+---按当前压测档位与 `MaxPlayers` 上限等比缩放目标幸存者/僵尸人数。
+---@param state table
+---@return number desiredSurvivors
+---@return number desiredZombies
+---@return number maxAllowed
 local function computeScenarioTargetCounts(state)
 	local desiredSurvivors = state.tier.survivors
 	local desiredZombies = state.tier.zombies
@@ -453,7 +449,7 @@ local function computeScenarioTargetCounts(state)
 	return desiredSurvivors, desiredZombies, maxAllowed
 end
 
----Spawn a single zombie bot for the active scenario tier (paced at `zombieIntervalSec` = 0.3s).
+---为当前压测档位生成单只僵尸 Bot（受 `zombieIntervalSec` 节流控制）。
 ---@param state table
 ---@return boolean spawned
 ---@return boolean reachedTarget
@@ -503,7 +499,7 @@ local function spawnOneScenarioZombie(state)
 	return false, false
 end
 
----Ensure the staggered zombie ramp timer is running when zombies have been released.
+---僵尸进入释放阶段后确保渐进生成定时器处于运行状态。
 ---@param state table
 local function ensureZombieRampTimer(state)
 	if not state or timer.Exists(TIMER_ZOMBIE_RAMP) then return end
@@ -519,6 +515,8 @@ local function ensureZombieRampTimer(state)
 	end)
 end
 
+---维持当前压测档位的人类预热与僵尸渐进人数平衡。
+---@param state table
 local function balanceScenarioBots(state)
 	if not state or not state.active then return end
 	local desiredSurvivors, fullDesiredZombies, maxAllowed = computeScenarioTargetCounts(state)
@@ -542,10 +540,9 @@ local function balanceScenarioBots(state)
 		end
 	end
 
-	-- 1. Always populate ALL desired survivor bots FIRST (during warmup humans spawn immediately
-	--    and get 10-15s to advance to barricades before any zombie joins).
+	-- 1. 优先补齐全部目标幸存者 Bot（预热期人类立即就位，在僵尸加入前获得 10-15s 推进至防线的时间）。
 	if #survivors < desiredSurvivors then
-		-- Reuse existing zombie bots first if transitioning between tiers
+		-- 跨档位切换时优先复用现有僵尸 Bot
 		for i = #zombies, 1, -1 do
 			if #survivors >= desiredSurvivors then break end
 			local bot = zombies[i]
@@ -605,8 +602,7 @@ local function balanceScenarioBots(state)
 		end
 	end
 
-	-- 2. During warmup (before zombie release), remove leftover zombie bots from prior tiers
-	--    so humans truly get the full prep window before zombies trickle in at 0.3s intervals.
+	-- 2. 预热期（尚未释放僵尸前）清理上一档位残留僵尸，确保人类拥有完整准备窗口。
 	if not zombiesReleased then
 		for i = #zombies, 1, -1 do
 			local bot = zombies[i]
@@ -617,7 +613,7 @@ local function balanceScenarioBots(state)
 			end
 		end
 	elseif #zombies < desiredZombies then
-		-- After release, ensure the 0.3s staggered zombie ramp timer is active to top up cleanly
+		-- 释放后确保 0.3s 间隔的僵尸渐进定时器处于运行状态以平稳补员
 		ensureZombieRampTimer(state)
 	end
 
@@ -634,7 +630,7 @@ local function balanceScenarioBots(state)
 		end
 	end
 
-	-- Spawn target number of bosses once zombie bots have started joining.
+	-- 僵尸开始加入后再按目标数量生成 Boss。
 	if zombiesReleased and state.bossesSpawned < state.tier.bosses and #zombies > 0 then
 		for _, bot in ipairs(zombies) do
 			if state.bossesSpawned >= state.tier.bosses then break end
@@ -978,7 +974,7 @@ startNextQueuedTier = function(tierCfg, remainingQueue, seed, profileSec, snapsh
 	emit(caller, string.format("Starting scenario tier '%s' | survivors=%d zombies=%d wave=%d bosses=%d warmup=%.1fs zomInterval=%.2fs duration=%ds profileWindow=%ds seed=%d",
 		tierCfg.name, tierCfg.survivors, tierCfg.zombies, tierCfg.wave, tierCfg.bosses, zombieDelaySec, zombieIntervalSec, tierCfg.duration, profileSec or 0, seed))
 
-	-- Immediately spawn ALL human bots first so they position during the warmup window
+	-- 立即生成全部人类 Bot，使其在预热窗口内提前就位
 	balanceScenarioBots(activeState)
 
 	timer.Create(TIMER_MAINTAIN, 1.0, 0, function()

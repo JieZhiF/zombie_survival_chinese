@@ -9,7 +9,7 @@
                   其余见 docs/ai/index.md
     常改：
         指令注册辅助    registerCmd      指令注册区，L227
-        数量修正处理    applyBotMod      人口控制指令区，L263
+        数量修正处理    applyBotMod      人口控制指令区，L265
     区域：
         1 防重入与回执辅助  2 玩家自赎(!human)  3 人口与波次管理
         4 导航网格编辑指令  5 追踪面板与道具管理
@@ -105,6 +105,10 @@ if engine.ActiveGamemode() == "zombiesurvival" then
 			pl:PrintMessage(HUD_PRINTCENTER, response)
 			return
 		end
+		if pl:Team() ~= TEAM_UNDEAD then
+			pl:ChatPrint("This command can only be used by zombies.")
+			return
+		end
 		local remainingTime = (nextByKey[plKey] or 0) - CurTime()
 		if remainingTime > 0 then
 			local response = translate.ClientFormat(pl, "D3bot_selfredeemrecenty", math.ceil(remainingTime))
@@ -112,7 +116,10 @@ if engine.ActiveGamemode() == "zombiesurvival" then
 			pl:PrintMessage(HUD_PRINTCENTER, response)
 			return
 		end
-		if LASTHUMAN and not GAMEMODE.RoundEnded then
+		if GAMEMODE.RoundEnded then
+			return
+		end
+		if LASTHUMAN then
 			local response = translate.ClientGet(pl, "D3bot_noredeemlasthuman")
 			pl:ChatPrint(response)
 			pl:PrintMessage(HUD_PRINTCENTER, response)
@@ -253,6 +260,8 @@ local strParam = { type = ULib.cmds.StringArg }
 local strRestParam = { type = ULib.cmds.StringArg, ULib.cmds.takeRestOfLine }
 local optionalStrParam = { type = ULib.cmds.StringArg, ULib.cmds.optional }
 
+---@param n number
+---@return string
 local function formatBotModFormula(n)
 	return "[formula + (" .. tostring(n) .. ")]"
 end
@@ -269,7 +278,7 @@ local function applyBotMod(caller, num, permanent)
 			cvZombiesMod:SetInt(nextVal)
 		end
 	end
-	-- When permanent == false, only applies to the current map (resets on map change).
+	-- 当 permanent == false 时仅对当前地图生效，换图自动还原。
 	D3bot.ZombiesCountAddition = nextVal
 
 	local key = permanent and "D3bot_botmod_perm" or "D3bot_botmod_temp"

@@ -3081,3 +3081,7 @@ LANGUAGE.cust_desc_stock_buffer = "移除枪托主体，仅保留缓冲托杆。
 LANGUAGE.cust_desc_laser_red = "枪身侧挂激光指示器与红色激光束模块。"
 LANGUAGE.cust_desc_mag_std = "标准容量供弹弹匣。"
 LANGUAGE.cust_desc_mag_extend = "加大型大容量扩容弹匣/弹鼓外观。"
+
+-- 调试菜单：DEbot 场景压测参数
+LANGUAGE.Option_D3botScenarioZombieDelay = "场景压测僵尸释放延迟（秒）"
+LANGUAGE.Option_D3botScenarioZombieInterval = "场景压测僵尸生成间隔（秒）"

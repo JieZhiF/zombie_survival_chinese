@@ -202,7 +202,7 @@ hook.Add("Think", (D3bot.BotHooksId or "D3bot") .. "_supervisor", function()
 				end
 			end
 
-			-- Legitimate PvE downed self-revive for human bots carrying ZSSelfRevives
+			-- 持有 ZSSelfRevives 的倒地人类 Bot 执行合法 PvE 自救
 			if bot:Team() == TEAM_SURVIVOR and ZSDowned and ZSDowned.IsDowned and ZSDowned.IsDowned(bot) then
 				if D3bot.SurvivorBrain and D3bot.SurvivorBrain.TryBotSelfRevive then
 					D3bot.SurvivorBrain.TryBotSelfRevive(bot, now)

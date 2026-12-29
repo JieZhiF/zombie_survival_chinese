@@ -8,9 +8,9 @@
                   d3bot/sv_zs_bot_handler/basics.lua    使用 NextNodeOrNil 执行步行与攀爬
                   其余见 docs/ai/index.md
     常改：
-        人类避窗代价    humanWindowAvoidCost        寻路代价区，L809
-        路径重算入口    meta:D3bot_UpdatePath       寻路核心区，L1037
-        路径节点推进    meta:D3bot_UpdatePathProgress 推进判定区，L1218
+        人类避窗代价    humanWindowAvoidCost        寻路代价区，L808
+        路径重算入口    meta:D3bot_UpdatePath       寻路核心区，L1036
+        路径节点推进    meta:D3bot_UpdatePathProgress 推进判定区，L1217
     区域：
         1 记忆初始化与体型指标  2 视角与视线工具  3 避窗代价与 A* 预算
         4 路径重算与推进       5 职业刷新与重骰
@@ -800,8 +800,7 @@ local function consumeAStarBudget()
 	return true
 end
 
----Soft walkability cost for human bots on D3botNav/SourceNav fallback so they strongly prefer
----normal doorways/corridors over squeezing or crouch-jumping through high/narrow map windows.
+---人类 Bot 在 D3botNav/SourceNav 回退寻路上的软通行代价，引导其优先走正常门洞/走廊而非挤过狭高窗台。
 ---@param nodeA any
 ---@param nodeB any
 ---@param link any
@@ -836,7 +835,7 @@ local function humanWindowAvoidCost(nodeA, nodeB, link)
 		end
 	end
 
-	-- Penalize steep step-ups (>24u, typical window sills) unless it's a ladder
+	-- 惩罚非梯子的陡峭上阶（>24u，多为窗台）
 	if not (linkParams and linkParams.Path == "Ladder") then
 		local posA = (nav and nav.GetNodePos and nav.GetNodePos(nodeA)) or (istable(nodeA) and nodeA.Pos) or nil
 		local posB = (nav and nav.GetNodePos and nav.GetNodePos(nodeB)) or (istable(nodeB) and nodeB.Pos) or nil

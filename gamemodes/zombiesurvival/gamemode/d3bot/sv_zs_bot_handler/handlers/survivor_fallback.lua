@@ -9,11 +9,11 @@
                   d3bot/sv_extend_player.lua         Recast 3D / NavGraph 寻路与路径推进
                   其余见 docs/ai/index.md
     常改：
-        帧指令驱动      HANDLER.UpdateBotCmdFunction   主控区，L97
-        最佳武器切换    updateBestWeapon               武器选择区，L674
-        AI 周期 Think   HANDLER.ThinkFunction          思考循环区，L801
-        武器距离评分    HANDLER.WeaponRatingFunction   武器评分区，L1056
-        可破坏窗探测    HANDLER.FindBreakableObstacle  障碍探测区，L1236
+        帧指令驱动      HANDLER.UpdateBotCmdFunction   主控区，L109
+        最佳武器切换    updateBestWeapon               武器选择区，L671
+        AI 周期 Think   HANDLER.ThinkFunction          思考循环区，L797
+        武器距离评分    HANDLER.WeaponRatingFunction   武器评分区，L1050
+        可破坏窗探测    HANDLER.FindBreakableObstacle  障碍探测区，L1235
     区域：
         1 辅助工具与状态清理  2 每帧指令执行  3 武器选择与评分
         4 Think 主循环       5 撤退/集结寻路  6 障碍/路障/敌我判定
@@ -34,7 +34,7 @@ local function getNav()
 	return D3bot.NavGraph
 end
 
----Record a repair target as temporarily unreachable (12s) and clear active repair state.
+---将维修目标标记为临时不可达（12s）并清空当前维修状态。
 ---@param vol table
 ---@param repEnt Entity
 ---@param now number
@@ -50,6 +50,17 @@ local function markRepairUnreachable(vol, repEnt, now)
 	vol.RepairPathFails = 0
 end
 
+---清空当前打窗/破门障碍目标状态。
+---@param vol table|nil
+local function clearBreakObstacle(vol)
+	if not vol then return end
+	vol.BreakObstacleTarget = nil
+	vol.BreakObstaclePos = nil
+	vol.BreakObstacleUntil = nil
+	vol.BreakObstacleStart = nil
+	vol.BreakObstacleInitHp = nil
+end
+
 local BREAK_HULL_MINS = Vector(-16, -16, -16)
 local BREAK_HULL_MAXS = Vector(16, 16, 16)
 local BREAK_TRACE_CFG = {
@@ -59,6 +70,7 @@ local BREAK_TRACE_CFG = {
 }
 local BREAK_START_VEC = Vector(0, 0, 0)
 local BREAK_END_VEC = Vector(0, 0, 0)
+local SCRATCH_PROBE_DIR = Vector(0, 0, 0)
 
 local function isMeleeWeapon(weapon, sweptable)
 	if not IsValid(weapon) then return true end
@@ -118,8 +130,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	local tacticsOn = sb ~= nil and (D3bot.SurvivorTactics ~= false)
 
 	-- 0. Phase 2 Emergency sigil escape teleport (legitimate prop_obj_sigil:Use, zero cheat)
-	-- Preserve vol.ActiveSigilTarget & vol.ActiveSigilFrom across the full 2s channel so
-	-- SigilTeleportDestination() reads the bot's aim vector pointing at the destination sigil.
+	-- 在整个 2s 引导期间保留 vol.ActiveSigilTarget 与 vol.ActiveSigilFrom，以便 SigilTeleportDestination() 读取朝向。
 	local activeSigilTP = (bot.GetStatus and bot:GetStatus("sigilteleport")) or nil
 	local channelingSigilTP = IsValid(activeSigilTP)
 	if not channelingSigilTP then
@@ -304,8 +315,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 				result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
 					D3bot.Basics.Walk(bot, nextPos, nil, false, math.max(24, reach - 12))
 			end
-			-- Temporarily blacklist unreachable repair target ONLY if stuck on the SAME target
-			-- for >= 4s with < 48u net displacement (resets immediately when target changes or bot advances).
+			-- 仅当在同一维修目标上卡滞 >= 4s 且净位移 < 48u 时才临时拉黑（换目标或推进立即重置）
 			local nowRep = CurTime()
 			if majorStuck then
 				if vol.RepairStuckTarget ~= repEnt or not vol.RepairStuckPos then
@@ -331,7 +341,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		end
 	end
 
-	-- 1e. Supply run (prop_resupplybox IN_USE / prop_arsenalcrate or prop_obj_sigil points shop)
+	-- 1e. 补给与购物（prop_resupplybox 交互 / prop_arsenalcrate 或 prop_obj_sigil 点数商店）
 	if not result and sb and IsValid(vol.SupplyTarget) then
 		local supEnt = vol.SupplyTarget
 		local eyePos = bot:EyePos()
@@ -405,10 +415,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
 				D3bot.Basics.WalkAimShoot(bot, walkPos, mem.AttackTgtOrNil, mem.MaxShootingDistance, shootOpts)
 		elseif walkPos then
-			-- CRITICAL: Only apply final-destination slowdown & PosTgtProximity/TgtProximity when
-			-- walking directly to the FINAL target (no intermediate NextNodeOrNil). Passing
-			-- slowdown=true + proximity=90..160 on an intermediate waypoint clamps speed to 0 u/s
-			-- before entering NextNodeOrNil, permanently freezing the bot in wide-open space.
+			-- 仅在直奔最终目标（无中间 NextNodeOrNil）时启用终点减速与接近阈值，避免在开阔地中间路点把速度钳制为 0 u/s。
 			local useSlowdown = isFinalTarget
 			local useProximity = isFinalTarget and (mem.TgtProximity or mem.PosTgtProximity or 24) or 16
 			result, actions, forwardSpeed, sideSpeed, upSpeed, aimAngle, minorStuck, majorStuck, facesHindrance =
@@ -466,10 +473,8 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	end
 
 	-- Barricade phasing (humans hold IN_ZOOM continuously to ghost through nailed props).
-	-- IMPORTANT: GM:PlayerUse (init.lua:4230) returns false while GetBarricadeGhosting() is true!
-	-- When a closed, unlocked, unnailed door blocks the path behind a barricade (vol.HumanWantOpenDoor),
-	-- pause IN_ZOOM (and step back slightly if currently ghosting) so the bot opens the door FIRST,
-	-- then re-engages IN_ZOOM to walk right through.
+	-- 关键：GM:PlayerUse（init.lua:4230）在 GetBarricadeGhosting() 为真时返回 false！
+	-- 路障后方有未上钉且未锁的关闭门（vol.HumanWantOpenDoor）时，先暂停 IN_ZOOM 开门，再恢复穿障。
 	local nowCmd = CurTime()
 	local openingDoorFirst = IsValid(vol.HumanWantOpenDoor) and not (vol.HumanBreakDoor and (vol.HumanBreakDoorUntil or 0) > nowCmd)
 	local isNearBarricade = (not openingDoorFirst) and (facesHindrance or minorStuck or majorStuck) and HANDLER.FacesBarricade(bot)
@@ -483,7 +488,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 	if openingDoorFirst then
 		actions.Phase = false
 		if bot.GetBarricadeGhosting and bot:GetBarricadeGhosting() then
-			-- Gently back out of the nailed prop so GetBarricadeGhosting() clears and IN_USE can open the door
+			-- 轻退脱离上钉道具使 GetBarricadeGhosting() 解除，以便 IN_USE 正常开门
 			forwardSpeed = -100
 			sideSpeed = 0
 			actions.MoveForward = false
@@ -524,9 +529,8 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		end
 	end
 
-	-- Break unnailed map windows/glass/slats (func_breakable / func_breakable_surf / physbox)
-	-- OR an unnailed jammed/locked door that refused to open (vol.HumanBreakDoor).
-	-- NEVER targets nailed friendly barricades, nailed doors, or deployables.
+	-- 清理未上钉的地图可破坏窗/玻璃/木板，或被顶死推不开的未上钉门（vol.HumanBreakDoor）。
+	-- 严禁攻击已上钉的友方路障、已上钉门或部署物。
 	if IsValid(vol.HumanBreakDoor) and (vol.HumanBreakDoorUntil or 0) > nowCmd and not vol.HumanBreakDoor.Broken then
 		vol.BreakObstacleTarget = vol.HumanBreakDoor
 		vol.BreakObstaclePos = vol.HumanBreakDoorPos
@@ -540,10 +544,12 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 			local moveProbeDir = nil
 			local probeGoal = activeWalkPos or (mem.NextNodeOrNil and D3bot.Basics.GetNodePos(mem.NextNodeOrNil)) or mem.PosTgtOrNil
 			if probeGoal then
-				local dv = Vector(probeGoal.x - botPos.x, probeGoal.y - botPos.y, 0)
-				if dv:Length2DSqr() > 4 then
-					dv:Normalize()
-					moveProbeDir = dv
+				SCRATCH_PROBE_DIR.x = probeGoal.x - botPos.x
+				SCRATCH_PROBE_DIR.y = probeGoal.y - botPos.y
+				SCRATCH_PROBE_DIR.z = 0
+				if SCRATCH_PROBE_DIR:Length2DSqr() > 4 then
+					SCRATCH_PROBE_DIR:Normalize()
+					moveProbeDir = SCRATCH_PROBE_DIR
 				end
 			end
 			local brkEnt, brkPos = HANDLER.FindBreakableObstacle(bot, moveProbeDir)
@@ -557,11 +563,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 				vol.BreakObstacleUntil = nowCmd + 1.2
 			end
 		elseif not IsValid(vol.BreakObstacleTarget) or vol.BreakObstacleTarget.Broken then
-			vol.BreakObstacleTarget = nil
-			vol.BreakObstaclePos = nil
-			vol.BreakObstacleUntil = nil
-			vol.BreakObstacleStart = nil
-			vol.BreakObstacleInitHp = nil
+			clearBreakObstacle(vol)
 		end
 	end
 	local breakingObstacle = (not isStationaryAction)
@@ -569,24 +571,19 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		and IsValid(vol.BreakObstacleTarget) and not vol.BreakObstacleTarget.Broken and (vol.BreakObstacleUntil or 0) > nowCmd
 	if breakingObstacle then
 		local brkEnt = vol.BreakObstacleTarget
-		-- Timeout guard: if a window/glass takes no damage for >= 2.2s (e.g. blocked by cabinets/sill
-		-- or out of melee reach), blacklist it for 18s, penalize this nav edge, and reroute via doorway!
+		-- 超时保护：窗户/玻璃 >= 2.2s 未掉血时拉黑 18s、惩罚当前导航边并改走门洞。
 		local startAt = vol.BreakObstacleStart or nowCmd
 		vol.BreakObstacleStart = startAt
 		local curHp = brkEnt.Health and brkEnt:Health() or nil
 		local isDoor = D3bot.Basics and D3bot.Basics.IsDoorEntity and D3bot.Basics.IsDoorEntity(brkEnt)
 		if curHp and vol.BreakObstacleInitHp and curHp < vol.BreakObstacleInitHp then
-			-- Making real damage progress: reset stall timer
+			-- 确实造成伤害进展：重置停滞计时
 			vol.BreakObstacleInitHp = curHp
 			vol.BreakObstacleStart = nowCmd
 		elseif not isDoor and (nowCmd - startAt) >= 2.2 then
 			vol.UnreachableBreakable = vol.UnreachableBreakable or {}
 			vol.UnreachableBreakable[brkEnt] = nowCmd + 18.0
-			vol.BreakObstacleTarget = nil
-			vol.BreakObstaclePos = nil
-			vol.BreakObstacleUntil = nil
-			vol.BreakObstacleStart = nil
-			vol.BreakObstacleInitHp = nil
+			clearBreakObstacle(vol)
 			if bot.D3bot_AddEdgePenalty and mem.NodeOrNil and mem.NextNodeOrNil then
 				bot:D3bot_AddEdgePenalty(mem.NodeOrNil, mem.NextNodeOrNil, 3000)
 			end
@@ -612,7 +609,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 				local lookAng = (hitPos - shootPos):Angle()
 				bot:D3bot_AngsRotateTo(lookAng, 0.85)
 				aimAngle = mem.Angs
-				-- Hold steady in front of the breakable window instead of jumping/strafing off it
+				-- 在可破坏窗前稳住身位，避免跳跃或侧移滑离目标
 				actions.Jump = false
 				actions.Duck = (hitPos.z < botPos.z + 28)
 				actions.MoveLeft = false
@@ -627,7 +624,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 					actions.Reload = true
 					mem.WasPressingBreakAttack = false
 				else
-					-- Pulse trigger for semi-auto pistols (e.g. Battleaxe/Peashooter) so they don't stall after 1 shot
+					-- 半自动手枪（如 Battleaxe/Peashooter）采用点按触发，防止单发后停滞
 					local isAuto = (not IsValid(activeWep))
 						or (activeWep.Primary and activeWep.Primary.Automatic)
 						or (activeWep.IsMelee == true)
@@ -641,7 +638,7 @@ function HANDLER.UpdateBotCmdFunction(bot, cmd)
 		mem.WasPressingBreakAttack = false
 	end
 
-	-- Phase 2: Non-suicidal human stuck recovery (sidestep + jump only when NOT phasing or breaking a window)
+	-- 二期：人类非自杀式脱困（未处于穿障或打窗时执行侧移与跳跃）
 	if tacticsOn and not isStationaryAction and not breakingObstacle and (minorStuck or majorStuck) then
 		if (vol.NextHumanStuckStep or 0) <= nowCmd then
 			vol.NextHumanStuckStep = nowCmd + 0.65
@@ -673,8 +670,7 @@ end
 ---Select best combat weapon for current distance (nil-safe across all ZS bases + ammoexpand).
 local function updateBestWeapon(bot, mem)
 	local vol = mem and mem.Volatile
-	-- Keep active utility tool equipped ONLY when self-healing or close to the heal/repair target
-	-- (never run 800u across the map holding a hammer/medkit instead of a gun!).
+	-- 仅在自奶或靠近治疗/维修目标时持有功能工具，避免手持锤子/医疗包横穿地图。
 	if D3bot.UseSurvivorBrain ~= false and vol then
 		local botPos = bot:GetPos()
 		if vol.SelfHeal or (IsValid(vol.HealTarget) and botPos:DistToSqr(vol.HealTarget:GetPos()) <= 180 * 180) then
@@ -741,9 +737,9 @@ local function updateBestWeapon(bot, mem)
 		end
 	end
 
-	-- Distance-aware weapon switching:
-	--   1. If primary gun clip is empty under close pressure (<=260u), switch to a loaded secondary gun immediately!
-	--   2. Only fall back to melee at point-blank (<=115u) when no loaded gun is ready, or when completely out of ammo.
+	-- 按距离切换武器：
+	--   1. 近距受压（<=260u）且主武器弹匣打空时立即切到有弹副武器；
+	--   2. 仅在贴脸（<=115u）且无可用枪械或完全断弹时退回近战。
 	if enemyDist <= 260 and bestRangedClipEmpty and bestLoadedClass then
 		bot:SelectWeapon(bestLoadedClass)
 		mem.MaxShootingDistance = bestLoadedMaxDist
@@ -853,7 +849,7 @@ function HANDLER.ThinkFunction(bot)
 			mem.AttackTgtOrNil = closeEnemies[math.random(#closeEnemies)]
 		end
 
-		-- Immediate combat weapon draw when point-blank danger arrives while holding a tool/medkit
+		-- 手持工具/医疗包遇到贴脸威胁时立即切回战斗武器
 		if #dangerousEnemies > 0 then
 			local activeWep = bot:GetActiveWeapon()
 			if IsValid(activeWep) and not isUsableCombatWeapon(activeWep) then
@@ -967,9 +963,7 @@ function HANDLER.ThinkFunction(bot)
 		end
 	end
 
-	-- 2. Path recomputation using unified D3bot.NavGraph & native Recast 3D
-	-- When Recast 3D is active, pass nil pathCostFunction for standard navigation so human bots
-	-- use native C++ Recast/Detour 3D (obstacle-accurate, ~0.01ms) instead of unconditionally
+	-- 2. 使用统一 D3bot.NavGraph 与原生 Recast 3D 重算路径；启用 Recast 3D 时常规寻路传 nil pathCostFunction 以走原生 C++ Detour。
 	-- falling back to coarse D3botNav("绕后/热区避险"). Escape/kiting paths still use FindEscapePath.
 	local recastActive = nav and nav.IsRecastReady and nav.IsRecastReady()
 	local pathCostFn = (not recastActive) and survivorPathCostFunction or nil
@@ -1222,13 +1216,18 @@ local function isNeutralBreakableObstacle(ent)
 	return false
 end
 
+---判定实体是否为未拉黑的中立可破坏障碍。
+---@param ent Entity|nil
+---@param unreach table|nil
+---@param now number
+---@return boolean
 local function isAllowedBreakable(ent, unreach, now)
 	if not isNeutralBreakableObstacle(ent) then return false end
 	if unreach and (unreach[ent] or 0) > now then return false end
 	return true
 end
 
----Find an unnailed breakable map window/glass/slat blocking the bot's path (zero per-call allocs).
+---查找阻挡机器人路径的未上钉可破坏窗户/玻璃/木板（热路径零分配）。
 ---@param bot Player
 ---@param moveDir Vector|nil
 ---@return Entity|nil ent

@@ -496,7 +496,7 @@ function WC.IsDeployable(ent)
 	return WC._DeployableSet[ent] == true
 end
 
----Get cached escape exit door entities (`prop_obj_exit`, zero hot-path ents.FindByClass).
+---获取缓存的逃脱门实体（`prop_obj_exit`，避免热点路径调用 `ents.FindByClass`）。
 ---@return table
 function WC.GetEscapeDoors()
 	if WC._Dirty.escapes then

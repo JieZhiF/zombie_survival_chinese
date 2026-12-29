@@ -11,9 +11,9 @@
     常改：
         门交互与破门    D3bot.Basics.TryInteractDoor    门交互区，L471
         分层卡死脱困    D3bot.Basics.UpdateStuckRecovery 脱困区，L831
-        通用步行原语    D3bot.Basics.Walk               移动核心区，L1581
-        瞄准与射击      D3bot.Basics.AimAndShoot        战斗射击区，L2154
-        边走边打拉扯    D3bot.Basics.WalkAimShoot       战斗射击区，L2273
+        通用步行原语    D3bot.Basics.Walk               移动核心区，L1579
+        瞄准与射击      D3bot.Basics.AimAndShoot        战斗射击区，L2149
+        边走边打拉扯    D3bot.Basics.WalkAimShoot       战斗射击区，L2267
     区域：
         1 导航节点读取与按键转换  2 门实体识别与破门 ROI  3 障碍/卡死脱困
         4 共享移动核心           5 扑击原语             6 骨骼瞄准/枪线避让/边走边打
@@ -985,8 +985,7 @@ local function forwardTraceShouldPenalize(bot, nodeOrNil, nextNodeOrNil)
 	if not tr or not tr.Hit then return false end
 	if tr.HitWorld then return true end
 	if IsValid(tr.Entity) and tr.Entity:IsPlayer() then return false end
-	-- Humans cannot smash friendly nailed barricades/cabinets sealing a window: penalize any
-	-- blocked non-door edge after sustained sidestep failure so humans reroute to open doorways!
+	-- 人类无法破坏已上钉的友方路障/柜子：持续侧移失败后惩罚非门受阻边，引导改走敞开门洞
 	local isHuman = bot.Team and TEAM_UNDEAD and (bot:Team() ~= TEAM_UNDEAD)
 	if isHuman then
 		if isDoorEntity(tr.Entity) and not isNailedDoorEntity(tr.Entity) and not isLockedDoorEntity(tr.Entity) then
@@ -1082,14 +1081,13 @@ function D3bot.Basics.ApplyObstacleAvoidance(bot, mem, actions, facesHindrance, 
 		if mem.SidestepCount > 3 then
 			local isHuman = bot.Team and TEAM_UNDEAD and (bot:Team() ~= TEAM_UNDEAD)
 			if mem.PathSource == "Recast" then
-				-- Temporarily bypass Recast if a bot repeatedly fails to squeeze past a tight doorway/obstacle.
-				-- For humans actively ghosting through a barricade, stay on Recast (don't drop onto D3botNav window links!).
+				-- 若 Bot 多次无法穿过狭小门洞/障碍则临时绕过 Recast；正在虚化穿障的人类保持 Recast（避免落回 D3botNav 窗链）。
 				local ghosting = isHuman and bot.GetBarricadeGhosting and bot:GetBarricadeGhosting()
 				if not ghosting then
 					mem.RecastBypassUntil = now + (isHuman and 2.0 or 3.5)
 				end
 			elseif nodeOrNil and nextNodeOrNil and forwardTraceShouldPenalize(bot, nodeOrNil, nextNodeOrNil) then
-				-- Per-bot soft path cost penalty so open doorways override a blocked/sealed window shortcut
+				-- 按 Bot 维度的软寻路惩罚，让敞开门洞优先于被封死的窗户捷径
 				if bot.D3bot_AddEdgePenalty then
 					bot:D3bot_AddEdgePenalty(nodeOrNil, nextNodeOrNil, isHuman and 2500 or 1500)
 				end
@@ -1980,11 +1978,10 @@ function D3bot.Basics.ComputeLeadPosition(origin, targetPos, targetVel, maxLeadS
 	return Vector(targetPos.x + vx * leadTime, targetPos.y + vy * leadTime, targetPos.z + vz * leadTime)
 end
 
----Compute an effective, archetype-aware aim point on `target` (zero per-frame Vector allocation).
---- - Non-players (e.g. prop_creepernest): WorldSpaceCenter()
---- - Low-profile zombies (headcrabs, torsos, crawlers; height < 48u): WorldSpaceCenter()
---- - Upright zombies: bone-guided head/upper-chest aim (precision rifles/snipers favor head bone,
----   other guns favor upper-chest/low-head) so bots land reliable hits & headshots without aimbot lock.
+---计算目标身上的体型感知瞄准点（每帧零 Vector 分配）。
+--- - 非玩家（如 prop_creepernest）：取 `WorldSpaceCenter()`
+--- - 低矮僵尸（头蟹、半身、爬行者，高度 < 48u）：取 `WorldSpaceCenter()`
+--- - 直立僵尸：骨骼引导头部/上胸（精准步枪/狙击枪偏头部，其他枪械偏上胸/下颌）。
 ---@param bot Player
 ---@param target Entity
 ---@param weapon Entity|nil
@@ -2018,7 +2015,7 @@ function D3bot.Basics.ComputeAimTargetPos(bot, target, weapon, mem)
 		end
 	end
 
-	-- Headcrabs, torsos, crawlers: aim center mass so bullets never sail over them
+	-- 头蟹、半身、爬行者：瞄准中心质心避免子弹打飞
 	if height < 48 then
 		return target.WorldSpaceCenter and target:WorldSpaceCenter() or LerpVector(0.55, tPos, tEye)
 	end
@@ -2038,7 +2035,7 @@ function D3bot.Basics.ComputeAimTargetPos(bot, target, weapon, mem)
 		if boneId and boneId >= 0 then
 			local bPos = target:GetBonePosition(boneId)
 			if bPos and (bPos.x ~= 0 or bPos.y ~= 0 or bPos.z ~= 0) then
-				-- Slight downward bias on head bone to hit neck/chin/head hitbox reliably
+				-- 略微下压头部骨骼，稳定命中颈/下巴/头判定框
 				AIM_BONE_VEC.x = bPos.x
 				AIM_BONE_VEC.y = bPos.y
 				AIM_BONE_VEC.z = preferHead and (bPos.z - 2) or (bPos.z + 4)
@@ -2057,9 +2054,8 @@ function D3bot.Basics.ComputeAimTargetPos(bot, target, weapon, mem)
 	return LerpVector(aimFactor, tPos, tEye)
 end
 
----Detect whether a close living teammate (< 180u) stands inside the bot's firing corridor
----(pure 2D/3D point-to-segment distance, zero extra util.TraceLine or Vector allocation).
----Returns `blocked`, and a perpendicular unit sidestep `(strafeX, strafeY)` away from the ally.
+---检测射界走廊内是否有近距存活队友（< 180u），使用纯点到线段距离，零额外 TraceLine 与 Vector 分配。
+---返回 `blocked` 以及远离队友的单位垂直侧移方向 `(strafeX, strafeY)`。
 ---@param bot Player
 ---@param origin Vector
 ---@param targetPos Vector
@@ -2105,7 +2101,7 @@ function D3bot.Basics.CheckFriendlyFireLine(bot, origin, targetPos, humans)
 				local py = ay - dirY * proj
 				local pz = az - dirZ * proj
 				if (px * px + py * py) <= 24 * 24 and mathAbs(pz) <= 34 then
-					-- Sidestep away from the blocking ally
+					-- 远离挡枪线的队友侧移
 					local sideDot = px * lx + py * ly
 					if sideDot >= 0 then
 						return true, -lx, -ly
@@ -2120,7 +2116,7 @@ function D3bot.Basics.CheckFriendlyFireLine(bot, origin, targetPos, humans)
 	return false, 0, 0
 end
 
----Project a world-space LOF avoidance vector onto local forward/side move axes.
+---将世界空间射界避让向量投影到局部前后/左右移动轴。
 ---@param yawDeg number
 ---@param sx number
 ---@param sy number
@@ -2135,8 +2131,7 @@ local function computeLofStrafeProjection(yawDeg, sx, sy, speed)
 end
 
 ---Basic aim and shoot handler for survivor bots (uses cached player filter).
----Enhanced with archetype/bone aim, velocity lead, friendly line-of-fire sidestep,
----and close-range tactical reload abort.
+---增强型瞄准射击：含体型/骨骼瞄准、速度提前量、友军射界避让与近战战术打断换弹。
 ---@param bot Player
 ---@param target Entity
 ---@param maxDistance number|nil
@@ -2253,9 +2248,8 @@ function D3bot.Basics.AimAndShoot(bot, target, maxDistance, opts)
 end
 
 ---Combined move + shoot handler so Survivor bots can retreat/kite while firing!
----When target is occluded (no LOS), lets Walk orient forward along `walkPos` instead of
----locking the bot onto a stale wall-facing angle (while keeping tactical reload active).
----When a close teammate blocks line of fire, adds gentle lateral sidestep to clear the lane.
+---目标被遮挡（无视线）时允许行走沿 `walkPos` 朝向而非死锁面墙角度（保持战术换弹）；
+---近距队友挡住枪线时附加轻度侧移让出射界。
 ---@param bot Player
 ---@param walkPos Vector|nil
 ---@param target Entity
