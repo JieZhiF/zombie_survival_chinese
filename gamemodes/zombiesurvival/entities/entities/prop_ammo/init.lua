@@ -21,7 +21,7 @@ function ENT:Initialize()
 		phys:Wake()
 
 	end
-    for i=0, #self:GetMaterials() do
+    for i=0, #self:GetMaterials() - 1 do
         self:SetSubMaterial(i, "models/effects/vol_light001") --透明材质
 		
     end
@@ -42,7 +42,7 @@ end
 
 function ENT:SetAmmo(ammo)
 	self.m_Ammo = tonumber(ammo) or self:GetAmmo()
-	self:SetNWString("AmmoAmount", ammo) -- 同步小写值
+	self:SetNWString("AmmoAmount", self.m_Ammo) -- 同步小写值
 end
 
 function ENT:GetAmmo()
@@ -132,7 +132,7 @@ function ENT:AcceptInput(name, activator, caller, arg)
 	elseif name == "setammotype" then
 		self:SetAmmoType(arg)
 	elseif string.sub(name, 1, 2) == "on" then
-		self:FireOutput(name, activator, caller, args)
+		self:FireOutput(name, activator, caller, arg)
 	end
 end
 

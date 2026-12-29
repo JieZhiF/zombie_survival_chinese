@@ -79,10 +79,17 @@ if SERVER then
             self.NextReload = CurTime() + 1 -- 防止频繁按R
 
             local owner = self:GetOwner()
-            if not IsValid(owner) then return end
+            if not IsValid(owner) or not owner:Alive() then return end
 
             self.StoredPosition = self.StoredPosition or {}
             self.StoredPosition.cooldown = self.StoredPosition.cooldown or 0
+
+            -- 武器易主时清理上一位持有者留下的坐标
+            if self.StoredPosition.owner ~= owner then
+                self.StoredPosition.pos = nil
+                self.StoredPosition.ang = nil
+                self.StoredPosition.owner = owner
+            end
 
             if self.StoredPosition.pos then
                 -- 检查冷却
@@ -104,6 +111,7 @@ if SERVER then
                 -- 记录当前位置（无冷却限制）
                 self.StoredPosition.pos = owner:GetPos()
                 self.StoredPosition.ang = owner:EyeAngles()
+                self.StoredPosition.owner = owner
                 owner:EmitSound("npc/roller/blade_out.wav")
                 owner:ChatPrint("已记录当前位置，再次按R可返回。")
             end

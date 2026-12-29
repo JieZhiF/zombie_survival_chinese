@@ -25,7 +25,7 @@ end
 -- ==== OnTakeDamage - 仅投射物伤害计入：以发射器弹药抵消伤害，弹药耗尽时通知拥有者 ====
 function ENT:OnTakeDamage(dmginfo)
 	local inflictor = dmginfo:GetInflictor():IsValid() and dmginfo:GetInflictor() or dmginfo:GetAttacker()
-	if dmginfo:GetDamage() <= 0 or not inflictor:IsProjectile() then return end
+	if dmginfo:GetDamage() <= 0 or not inflictor:IsValid() or not inflictor:IsProjectile() then return end
 
 	local attacker = dmginfo:GetAttacker()
 	-- 人类阵营投射物不消耗弹药（友军攻击免疫）

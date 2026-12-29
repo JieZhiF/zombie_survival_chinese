@@ -1,6 +1,8 @@
 #include "lua_capi.h"
 #include "nav_engine.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -62,6 +64,25 @@ int l_LoadMapAsync(lua_State* L) {
         cfg.agentMaxSlope = readOptFloatField(L, 4, "agentMaxSlope", cfg.agentMaxSlope);
         cfg.maxObstacles = readOptIntField(L, 4, "maxObstacles", cfg.maxObstacles);
         cfg.maxLayersPerTile = readOptIntField(L, 4, "maxLayersPerTile", cfg.maxLayersPerTile);
+
+        if (!std::isfinite(cfg.cellSize) || cfg.cellSize <= 0.0f ||
+            !std::isfinite(cfg.cellHeight) || cfg.cellHeight <= 0.0f ||
+            !std::isfinite(cfg.agentHeight) || cfg.agentHeight <= 0.0f ||
+            !std::isfinite(cfg.agentRadius) || cfg.agentRadius < 0.0f ||
+            !std::isfinite(cfg.agentMaxClimb) || cfg.agentMaxClimb < 0.0f ||
+            !std::isfinite(cfg.agentMaxSlope) || cfg.agentMaxSlope <= 0.0f ||
+            cfg.tileSize < 16 || cfg.maxObstacles < 16 || cfg.maxLayersPerTile < 2) {
+            lua_pushboolean(L, 0);
+            lua_pushstring(L, "invalid BuildConfig parameter");
+            return 2;
+        }
+        const int walkableRadius = static_cast<int>(std::ceil(cfg.agentRadius / std::clamp(cfg.cellSize, 1.0f, 64.0f)));
+        const int borderSize = walkableRadius + 3;
+        if (cfg.tileSize + borderSize * 2 > 255) {
+            lua_pushboolean(L, 0);
+            lua_pushstring(L, "tileSize + 2*borderSize must be <= 255");
+            return 2;
+        }
     }
 
     bool ok = getEngine().loadMapAsync(mapName, bspPath, cachePath ? cachePath : "", cfg);

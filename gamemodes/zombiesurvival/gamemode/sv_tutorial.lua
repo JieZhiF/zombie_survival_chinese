@@ -91,6 +91,9 @@ end)
 hook.Add("PlayerSay", "zs_tutorial_test", function(pl,text,team)
 	if not pl:IsValid() then return end
 	if text == "!tutorial" then
+		local now = CurTime()
+		if (pl._NextTutorialCmd or 0) > now then return end
+		pl._NextTutorialCmd = now + 1
 		pl:SendLua("MakepTutorial()")
 	end
 end)

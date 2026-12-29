@@ -29,7 +29,15 @@ function ENT:Initialize()
 
 	-- 记录正在观看监控画面的玩家
 	self.Viewers = {}
+	self.NextUse = {}
 	hook.Add("SetupPlayerVisibility", self, self.SetupPlayerVisibility)
+	hook.Add("PlayerDisconnected", self, self.PlayerDisconnected)
+end
+
+-- ==== PlayerDisconnected - 清理断线玩家的观看记录与使用冷却 ====
+function ENT:PlayerDisconnected(pl)
+	if self.Viewers then self.Viewers[pl] = nil end
+	if self.NextUse then self.NextUse[pl] = nil end
 end
 
 local TV_PVS_MAX_DIST_SQR = 768 * 768
@@ -88,6 +96,9 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器与弹药并记录打包物品 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon(self.SWEP)
 	pl:GiveAmmo(1, "tv")
 
@@ -146,7 +157,11 @@ end
 -- ==== Use - 使用：认领电视或切换监控画面 ====
 function ENT:Use(activator, caller)
 	-- 仅限存活的人类玩家使用
-	if activator:Team() ~= TEAM_HUMAN or not activator:Alive() then return end
+	if not activator:IsPlayer() or activator:Team() ~= TEAM_HUMAN or not activator:Alive() then return end
+
+	local now = CurTime()
+	if self.NextUse and now < (self.NextUse[activator] or 0) then return end
+	if self.NextUse then self.NextUse[activator] = now + 0.35 end
 
 	local owner = self:GetObjectOwner()
 	-- 尚无拥有者：当前玩家认领

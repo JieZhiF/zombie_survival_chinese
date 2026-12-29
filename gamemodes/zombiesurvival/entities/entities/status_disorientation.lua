@@ -51,7 +51,8 @@ function ENT:CreateMove(cmd)
 	if MySelf ~= self:GetOwner() then return end
 
 	local curtime = CurTime()
-	local frametime = FrameTime()
+	local frametime = math.min(FrameTime(), 0.1)
+	if frametime <= 0 then return end
 	local power = self:GetPower()
 
 	-- 俯仰角正弦摆动 40°/秒，偏航角余弦摆动 50°/秒（相位由种子错开）

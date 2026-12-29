@@ -65,16 +65,26 @@ local function Cmd_ToggleThirdPerson( pl, cmd, args )
 end
 concommand.Add("swepck_togglethirdperson", Cmd_ToggleThirdPerson)
 
+-- 数值有限性校验（防 nil / NaN / ±Inf）
+local function IsFiniteNumber(n)
+	return isnumber(n) and n == n and n ~= math.huge and n ~= -math.huge
+end
+
 -- ==== Cmd_PlayAnimation - 控制台命令：播放指定序列动画 ====
 local function Cmd_PlayAnimation( pl, cmd, args )
 
+	if not IsValid(pl) then return end
 	local wep = GetSCKSWEP( pl )
 	if (IsValid(wep)) then
 		local anim = tonumber(args[1] or 0)
 		local playback = tonumber(args[2] or 1)
+		if not IsFiniteNumber(anim) or not IsFiniteNumber(playback) then return end
+		anim = math.floor(anim)
+		playback = math.Clamp(playback, -10, 10)
 		--wep:ResetSequenceInfo()
 
 		local vm = pl:GetViewModel()
+		if not IsValid(vm) then return end
 
 		vm:ResetSequenceInfo()
 		vm:SetCycle(0)
@@ -114,9 +124,12 @@ concommand.Add("swepck_toggleironsights", Cmd_ToggleSights)
 -- ==== Cmd_ViewModelFOV - 控制台命令：设置第一人称视野 ====
 local function Cmd_ViewModelFOV( pl, cmd, args )
 
+	if not IsValid(pl) then return end
 	local wep = GetSCKSWEP( pl )
 	if (IsValid(wep)) then
-		wep.ViewModelFOV = tonumber(args[1] or wep.ViewModelFOV)
+		local fov = tonumber(args[1] or wep.ViewModelFOV)
+		if not IsFiniteNumber(fov) then return end
+		wep.ViewModelFOV = math.Clamp(fov, 1, 179)
 	end
 
 end
@@ -132,11 +145,14 @@ local function Cmd_ViewModel( pl, cmd, args )
 	if not file.Exists(newmod, "GAME") then return end
 
 	--util.PrecacheModel(newmod)
+	local vm = pl:GetViewModel()
+	if not IsValid(vm) then return end
+	local quotedMod = string.format("%q", newmod)
 	wep.ViewModel = newmod
-	pl:GetViewModel():SetWeaponModel(Model(newmod), wep)
-	pl:SendLua([[LocalPlayer():GetActiveWeapon().ViewModel = "]]..newmod..[["]])
+	vm:SetWeaponModel(Model(newmod), wep)
+	pl:SendLua("local w = LocalPlayer():GetActiveWeapon() if IsValid(w) then w.ViewModel = " .. quotedMod .. " end")
 	--pl:SendLua([[LocalPlayer():GetViewModel():SetModel("]]..newmod..[[")]])
-	pl:SendLua([[LocalPlayer():GetViewModel():SetWeaponModel(Model("]]..newmod..[["), Entity(]]..wep:EntIndex()..[[))]])
+	pl:SendLua("local vm = LocalPlayer():GetViewModel() if IsValid(vm) then vm:SetWeaponModel(Model(" .. quotedMod .. "), Entity(" .. wep:EntIndex() .. ")) end")
 
 	local quickswitch = nil
 	for k, v in pairs( pl:GetWeapons() ) do
@@ -168,10 +184,10 @@ local function Cmd_WorldModel( pl, cmd, args )
 	if not file.Exists(newmod, "GAME") then return end
 
 	util.PrecacheModel(newmod)
+	local quotedMod = string.format("%q", newmod)
 	wep.CurWorldModel = newmod
 	wep:SetModel(newmod)
-	pl:SendLua([[LocalPlayer():GetActiveWeapon().CurWorldModel = "]]..newmod..[["]])
-	pl:SendLua([[LocalPlayer():GetActiveWeapon():CreateWeaponWorldModel()]])
+	pl:SendLua("local w = LocalPlayer():GetActiveWeapon() if IsValid(w) then w.CurWorldModel = " .. quotedMod .. " w:CreateWeaponWorldModel() end")
 	--print("Changed worldmodel to \""..wep.CurWorldModel.."\"")
 
 end
@@ -196,9 +212,12 @@ concommand.Add("swepck_playermodel", Cmd_PlayerModel)
 -- ==== Cmd_PlayerModelScale - 控制台命令：缩放玩家模型 ====
 local function Cmd_PlayerModelScale( pl, cmd, args )
 
+	if not IsValid(pl) then return end
 	local wep = GetSCKSWEP( pl )
 	if (not IsValid(wep)) then return end
 	local sc = tonumber(args[1] or 1)
+	if not IsFiniteNumber(sc) then return end
+	sc = math.Clamp(sc, 0.1, 5)
 
 	pl:SetModelScale( sc, 0.0001 )
 

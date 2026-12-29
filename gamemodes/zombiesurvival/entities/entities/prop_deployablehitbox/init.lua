@@ -32,7 +32,10 @@ end
 
 -- ==== OnPackedUp - 打包完成：把收起的回调转发给父实体 ====
 function ENT:OnPackedUp(pl)
-	self:GetParent():OnPackedUp(pl)
+	local parent = self:GetParent()
+	if not IsValid(parent) or not parent.OnPackedUp then return true end
+
+	return parent:OnPackedUp(pl)
 end
 
 -- ==== OnTakeDamage - 受击处理：非人类来源的伤害转交给父实体扣除生命 ====

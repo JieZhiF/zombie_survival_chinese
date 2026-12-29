@@ -185,6 +185,14 @@ function ENT:OnRemove()
 end
 
 concommand.Add("_zs_rotateang", function(sender, command, arguments)
+	if not IsValid(sender) or not sender:IsPlayer() or not sender:Alive() or sender:Team() ~= TEAM_HUMAN or not IsValid(sender.status_human_holding) then
+		return
+	end
+
+	local now = CurTime()
+	if now < (sender.NextRotateAngCmd or 0) then return end
+	sender.NextRotateAngCmd = now + 0.02
+
 	local x = tonumbersafe(arguments[1])
 	local y = tonumbersafe(arguments[2])
 

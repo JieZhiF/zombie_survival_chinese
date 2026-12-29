@@ -21,6 +21,10 @@ end
 -- 到点后执行传送并移除状态；来源符石被破坏或距离过远时中断传送
 function ENT:Think()
 	local owner = self:GetOwner()
+	if not IsValid(owner) then
+		self:Remove()
+		return
+	end
 	local froms = self:GetFromSigil()
 
 	-- 传送计时结束：若目标符石有效则执行符石传送，随后移除状态
@@ -30,11 +34,13 @@ function ENT:Think()
 		end
 
 		self:Remove()
+		return
 	end
 
 	-- 来源符石已腐化，或主人距来源符石超过 128 单位（16384 = 128^2）时取消传送
 	if froms and froms:IsValid() and not froms:IsWeapon() and (froms:GetSigilCorrupted() or owner:GetPos():DistToSqr(froms:GetPos()) > 16384) then
 		self:Remove()
+		return
 	end
 
 	self:NextThink(CurTime())

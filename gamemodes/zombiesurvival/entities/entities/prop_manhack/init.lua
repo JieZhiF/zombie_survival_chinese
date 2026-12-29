@@ -110,7 +110,11 @@ function ENT:SetupPlayerSkills()
 	newmaxhealth = math.ceil(newmaxhealth)
 
 	self:SetMaxObjectHealth(newmaxhealth)
-	self:SetObjectHealth(self:GetObjectHealth() / currentmaxhealth * newmaxhealth)
+	if currentmaxhealth > 0 then
+		self:SetObjectHealth(self:GetObjectHealth() / currentmaxhealth * newmaxhealth)
+	else
+		self:SetObjectHealth(newmaxhealth)
+	end
 
 	self.HitDamage = hitdamage
 	self.MaxSpeed = maxspeed
@@ -184,6 +188,9 @@ function ENT:PhysicsCollide(data, phys)
 end
 
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon(self.WeaponClass)
 	pl:GiveAmmo(1, self.AmmoType)
 

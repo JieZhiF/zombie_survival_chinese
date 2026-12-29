@@ -120,7 +120,7 @@ cd /home/viola && ./gmodserver start
 # 停：**不要用 `./gmodserver stop`** —— lgsm/modules/command_stop.sh 缺失，
 # 每次 stop 都会去 GitHub（不可达）/ Bitbucket（404）拉取并失败。
 # 用 RCON quit，立刻释放端口、tmux session 自行消失：
-python3 tools/gmod-test/rcon.py --port 27088 --password adminyaWuhXLT "quit"
+python3 tools/gmod-test/rcon.py --port 27088 --password <RCON_PASSWORD> "quit"
 
 # 隔离测试服（27099+）
 tools/gmod-test/start-test-server.sh            # 起

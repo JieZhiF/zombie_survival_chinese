@@ -25,7 +25,7 @@ local function arc9_progressive(cmd, wep)
 	if not wep.LastEyeAngles then wep.LastEyeAngles = cmd:GetViewAngles() end
 
 	local ang = cmd:GetViewAngles()
-	local timestep = wep.RecoilTimeStep or 0.06
+	local timestep = math.max(wep.RecoilTimeStep or 0.06, 0.001)
 	local risespeed = wep.RecoilRiseSpeed or 25
 
 	-- [阶段1] 手动压枪检测：玩家主动拉动的视角增量从总抬升中扣除
@@ -67,9 +67,18 @@ local function arc9_progressive(cmd, wep)
 	-- [阶段3] 渐进注入：累积量为正=向上爬升（Source俯仰正=朝下故取负）；水平右偏为正
 	local step_p = -(wep.RecoilInjectUp) * risespeed * cft / timestep
 	local step_y = (wep.RecoilInjectSide) * risespeed * cft / timestep
+	local changed = false
 
-	if math.abs(step_p) > 1e-5 then ang.p = ang.p + step_p end
-	if math.abs(step_y) > 1e-5 then ang.y = ang.y + step_y end
+	if math.abs(step_p) > 1e-5 then
+		local new_p = math.Clamp(ang.p + step_p, -89, 89)
+		step_p = new_p - ang.p
+		ang.p = new_p
+		changed = true
+	end
+	if math.abs(step_y) > 1e-5 then
+		ang.y = math.NormalizeAngle(ang.y + step_y)
+		changed = true
+	end
 
 	wep.RecoilRiseAngle.p = wep.RecoilRiseAngle.p + step_p
 	wep.RecoilRiseAngle.y = wep.RecoilRiseAngle.y + step_y
@@ -79,8 +88,16 @@ local function arc9_progressive(cmd, wep)
 		local rec_p = wep.RecoilRiseAngle.p * (wep.RecoilAutoControl or 1) * cft * 2
 		local rec_y = wep.RecoilRiseAngle.y * (wep.RecoilAutoControl or 1) * cft * 2
 
-		if math.abs(rec_p) > 1e-5 then ang.p = ang.p - rec_p end
-		if math.abs(rec_y) > 1e-5 then ang.y = ang.y - rec_y end
+		if math.abs(rec_p) > 1e-5 then
+			local new_p = math.Clamp(ang.p - rec_p, -89, 89)
+			rec_p = ang.p - new_p
+			ang.p = new_p
+			changed = true
+		end
+		if math.abs(rec_y) > 1e-5 then
+			ang.y = math.NormalizeAngle(ang.y - rec_y)
+			changed = true
+		end
 
 		wep.RecoilRiseAngle.p = wep.RecoilRiseAngle.p - rec_p
 		wep.RecoilRiseAngle.y = wep.RecoilRiseAngle.y - rec_y
@@ -88,14 +105,32 @@ local function arc9_progressive(cmd, wep)
 
 	wep.RecoilRiseAngle:Normalize()
 
-	cmd:SetViewAngles(ang)
-	wep.LastEyeAngles = ang
+	if changed then
+		cmd:SetViewAngles(ang)
+	end
+	wep.LastEyeAngles = Angle(ang.p, ang.y, ang.r)
 end
+
+local lastRecoilWep = nil
 
 hook.Add("CreateMove", "ZS_RecoilHandler", function(cmd)
 	local ply = LocalPlayer()
+	if not IsValid(ply) then
+		lastRecoilWep = nil
+		return
+	end
 	local wep = ply:GetActiveWeapon()
+	if wep ~= lastRecoilWep then
+		if IsValid(lastRecoilWep) then
+			lastRecoilWep.LastEyeAngles = nil
+		end
+		lastRecoilWep = IsValid(wep) and wep or nil
+	end
 	if not IsValid(wep) or not wep.Recoil_Enabled then return end
+	if not ply:Alive() then
+		wep.LastEyeAngles = nil
+		return
+	end
 	if not (CLIENT or game.SinglePlayer()) then return end
 
 	arc9_progressive(cmd, wep)

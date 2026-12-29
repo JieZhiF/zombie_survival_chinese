@@ -24,20 +24,25 @@ function EFFECT:Init(data)
 	self.Normal = normal
 	self.Magnitude = mag
 	local emitter = ParticleEmitter(pos)
-	emitter:SetNearClip(32, 48)
-	-- 两枚紫白色光点向随机方向高速飞出后坠落
-	for i=1, 2 do
-		local particle = emitter:Add("sprites/glow04_noz", pos)
-		particle:SetDieTime(1)
-		particle:SetColor(255, 208, 255)
-		particle:SetStartAlpha(255)
-		particle:SetEndAlpha(0)
-		particle:SetStartSize(4)
-		particle:SetEndSize(0)
-		particle:SetVelocity(VectorRand():GetNormal() * 350)
-		particle:SetGravity(Vector(0,0,-600))
-		particle:SetCollide(true)
-		particle:SetBounce(0.5)
+	if emitter and emitter:IsValid() then
+		emitter:SetNearClip(32, 48)
+		-- 两枚紫白色光点向随机方向高速飞出后坠落
+		for i=1, 2 do
+			local particle = emitter:Add("sprites/glow04_noz", pos)
+			if particle then
+				particle:SetDieTime(1)
+				particle:SetColor(255, 208, 255)
+				particle:SetStartAlpha(255)
+				particle:SetEndAlpha(0)
+				particle:SetStartSize(4)
+				particle:SetEndSize(0)
+				particle:SetVelocity(VectorRand():GetNormal() * 350)
+				particle:SetGravity(Vector(0,0,-600))
+				particle:SetCollide(true)
+				particle:SetBounce(0.5)
+			end
+		end
+		emitter:Finish()
 	end
 end
 
@@ -62,7 +67,7 @@ function EFFECT:Render()
 	-- 透明度随推进渐隐，红色渐暗至全黑
 	colGlow.a = rdelta * 255
 	colGlow.r = delta * 255
-	colGlow.b = colGlow.r - 255
+	colGlow.b = 255 - colGlow.r
 
 	-- 绘制主光晕（固定尺寸，仅变色渐隐）
 	render.SetMaterial(matGlow)

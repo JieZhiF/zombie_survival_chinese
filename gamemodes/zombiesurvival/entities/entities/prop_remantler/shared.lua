@@ -20,7 +20,7 @@ ENT.AlwaysGhostable = true
 function ENT:SetObjectHealth(health)
 	self:SetDTFloat(0, health)
 	-- 生命归零且尚未标记销毁时，复制模型生成物理破碎体播放破碎动画
-	if health <= 0 and not self.Destroyed then
+	if SERVER and health <= 0 and not self.Destroyed then
 		self.Destroyed = true
 
 		-- 复制模型/材质/位置/皮肤/颜色生成 prop_physics，先破碎后移除

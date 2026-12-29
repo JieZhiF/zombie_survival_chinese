@@ -93,26 +93,30 @@ function EFFECT:Init(data)
     local force = data:GetScale()
 
     local emitter = ParticleEmitter(pos)
-    for i=1, data:GetMagnitude() do
-        -- 在喷射方向附近随机偏移，形成锥形喷溅的血雾
-        local heading = (VectorRand():GetNormalized() * 3 + dir) / 4
-        local particle = emitter:Add("decals/blood"..math.random(8), pos + heading)
-        particle:SetVelocity(force * math.Rand(0.8, 1) * heading)
-        particle:SetDieTime(math.Rand(3, 6))
-        particle:SetStartAlpha(200)
-        particle:SetEndAlpha(200)
-        particle:SetStartSize(math.Rand(3, 5))
-        particle:SetEndSize(3)
-        particle:SetRoll(math.Rand(0, 360))
-        particle:SetRollDelta(math.Rand(-20, 20))
-        particle:SetAirResistance(5)
-        particle:SetGravity(Vector(0, 0, -600))
-        particle:SetCollide(true)
-        particle:SetLighting(true)
-        particle:SetColor(255, 0, 0)
-        particle:SetCollideCallback(CollideCallback)
+    if emitter and emitter:IsValid() then
+        for i=1, data:GetMagnitude() do
+            -- 在喷射方向附近随机偏移，形成锥形喷溅的血雾
+            local heading = (VectorRand():GetNormalized() * 3 + dir) / 4
+            local particle = emitter:Add("decals/blood"..math.random(8), pos + heading)
+            if particle then
+                particle:SetVelocity(force * math.Rand(0.8, 1) * heading)
+                particle:SetDieTime(math.Rand(3, 6))
+                particle:SetStartAlpha(200)
+                particle:SetEndAlpha(200)
+                particle:SetStartSize(math.Rand(3, 5))
+                particle:SetEndSize(3)
+                particle:SetRoll(math.Rand(0, 360))
+                particle:SetRollDelta(math.Rand(-20, 20))
+                particle:SetAirResistance(5)
+                particle:SetGravity(Vector(0, 0, -600))
+                particle:SetCollide(true)
+                particle:SetLighting(true)
+                particle:SetColor(255, 0, 0)
+                particle:SetCollideCallback(CollideCallback)
+            end
+        end
+        emitter:Finish()
     end
-    emitter:Finish()
 end
 
 -- ==== Think - 特效思考：单帧粒子效果，无需持续更新 ====

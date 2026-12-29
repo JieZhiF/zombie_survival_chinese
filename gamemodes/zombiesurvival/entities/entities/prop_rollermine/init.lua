@@ -79,7 +79,11 @@ function ENT:SetupPlayerSkills()
 
 	-- 按比例迁移当前血量到新的上限
 	self:SetMaxObjectHealth(newmaxhealth)
-	self:SetObjectHealth(self:GetObjectHealth() / currentmaxhealth * newmaxhealth)
+	if currentmaxhealth > 0 then
+		self:SetObjectHealth(self:GetObjectHealth() / currentmaxhealth * newmaxhealth)
+	else
+		self:SetObjectHealth(newmaxhealth)
+	end
 
 	self.HitDamage = hitdamage
 	self.MaxSpeed = maxspeed
@@ -161,6 +165,9 @@ end
 
 -- ==== OnPackedUp - 收拢打包：归还武器弹药，以剩余血量存入背包 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon(self.WeaponClass)
 	pl:GiveAmmo(1, self.AmmoType)
 

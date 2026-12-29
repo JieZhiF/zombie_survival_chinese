@@ -16,9 +16,10 @@
 #   tools/deploy-docs.sh --help
 #
 # [环境变量]
-#   DOCS_SSH         ssh 目标，默认 gmodserver@49.234.120.120
+#   DOCS_SSH         ssh 目标（部署时必填，例如 user@host）
 #   DOCS_SSH_KEY     私钥路径，默认 ~/.ssh/id_rsa（文件不存在则交给 ssh 自己挑）
-#   DOCS_CONTAINER   1Panel 的 OpenResty 容器名，默认 1Panel-openresty-srG1
+#   DOCS_SSH_STRICT_HOST_KEY_CHECKING  SSH 主机密钥校验策略，默认 yes
+#   DOCS_CONTAINER   1Panel 的 OpenResty 容器名（部署时必填）
 #   DOCS_SITE_DIR    容器内站点根目录，默认 /www/sites/zxyycommunity/index
 #   DOCS_URL         部署后探测的地址，默认 https://zxyycommunity.dpdns.org/
 #   DOCS_PROBE_PATH  额外探测的一个子路径，默认 /ui/inventory
@@ -32,9 +33,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOCS_DIR="$REPO_ROOT/docs"
 DIST_DIR="$DOCS_DIR/.vitepress/dist"
 
-DOCS_SSH="${DOCS_SSH:-gmodserver@49.234.120.120}"
+DOCS_SSH="${DOCS_SSH:-}"
 DOCS_SSH_KEY="${DOCS_SSH_KEY:-$HOME/.ssh/id_rsa}"
-DOCS_CONTAINER="${DOCS_CONTAINER:-1Panel-openresty-srG1}"
+DOCS_SSH_STRICT_HOST_KEY_CHECKING="${DOCS_SSH_STRICT_HOST_KEY_CHECKING:-yes}"
+DOCS_CONTAINER="${DOCS_CONTAINER:-}"
 DOCS_SITE_DIR="${DOCS_SITE_DIR:-/www/sites/zxyycommunity/index}"
 DOCS_URL="${DOCS_URL:-https://zxyycommunity.dpdns.org/}"
 DOCS_PROBE_PATH="${DOCS_PROBE_PATH:-/ui/inventory}"
@@ -70,6 +72,12 @@ command -v tar >/dev/null || die "找不到 tar"
 if [[ "$DRY_RUN" -eq 0 ]]; then
     command -v ssh >/dev/null || die "找不到 ssh"
     command -v scp >/dev/null || die "找不到 scp"
+    [[ -n "$DOCS_SSH" ]] || die "未设置 DOCS_SSH（请显式提供 user@host）"
+    [[ -n "$DOCS_CONTAINER" ]] || die "未设置 DOCS_CONTAINER（请显式提供容器名）"
+    [[ "$DOCS_CONTAINER" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "DOCS_CONTAINER 含非法字符：$DOCS_CONTAINER"
+    [[ "$DOCS_SITE_DIR" =~ ^/www/sites/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || die "DOCS_SITE_DIR 必须位于 /www/sites/ 下且不含特殊字符或 ..：$DOCS_SITE_DIR"
+    [[ "$DOCS_SITE_DIR" != *".."* ]] || die "DOCS_SITE_DIR 不允许包含 ..：$DOCS_SITE_DIR"
+    [[ "$REMOTE_TARBALL" =~ ^/tmp/[A-Za-z0-9._-]+$ ]] || die "REMOTE_TARBALL 非法：$REMOTE_TARBALL"
 fi
 
 TARBALL="$(mktemp -t zs-docs-dist.XXXXXX.tar.gz)"
@@ -103,7 +111,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 fi
 
 # ------------------------------------------------------------------ 上传 ---
-SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new)
+SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o "StrictHostKeyChecking=$DOCS_SSH_STRICT_HOST_KEY_CHECKING")
 SSH_BIN=(ssh "${SSH_OPTS[@]}")
 SCP_BIN=(scp "${SSH_OPTS[@]}")
 if [[ -f "$DOCS_SSH_KEY" ]]; then
@@ -118,11 +126,29 @@ log "上传到 $DOCS_SSH:$REMOTE_TARBALL"
 # 保留 .well-known（ACME 验证）与 .user.ini/.htaccess，其余旧文件清掉再解包，
 # 否则 VitePress 每次 hash 变更都会把旧 assets 留在目录里。
 log "写入 $DOCS_CONTAINER:$DOCS_SITE_DIR"
-"${SSH_BIN[@]}" "$DOCS_SSH" "set -e
-docker cp $REMOTE_TARBALL $DOCS_CONTAINER:$REMOTE_TARBALL
-docker exec $DOCS_CONTAINER sh -c 'cd $DOCS_SITE_DIR && find . -mindepth 1 -maxdepth 1 ! -name \".well-known\" ! -name \".user.ini\" ! -name \".htaccess\" -exec rm -rf {} + && tar -xzf $REMOTE_TARBALL && chmod -R a+rX .'
-docker exec $DOCS_CONTAINER rm -f $REMOTE_TARBALL
-rm -f $REMOTE_TARBALL" || die "远端解包失败"
+printf -v q_tarball '%q' "$REMOTE_TARBALL"
+printf -v q_container '%q' "$DOCS_CONTAINER"
+printf -v q_site_dir '%q' "$DOCS_SITE_DIR"
+remote_cmd="set -eu
+tarball=${q_tarball}
+container=${q_container}
+site_dir=${q_site_dir}
+docker cp -- \"\$tarball\" \"\${container}:\${tarball}\"
+docker exec \"\$container\" sh -eu -c '
+  site_dir=\"\$1\"
+  tarball=\"\$2\"
+  case \"\$site_dir\" in
+    /www/sites/*) ;;
+    *) echo \"refusing unsafe site_dir: \$site_dir\" >&2; exit 1 ;;
+  esac
+  cd \"\$site_dir\"
+  find . -mindepth 1 -maxdepth 1 ! -name \".well-known\" ! -name \".user.ini\" ! -name \".htaccess\" -exec rm -rf {} +
+  tar -xzf \"\$tarball\"
+  chmod -R a+rX .
+  rm -f \"\$tarball\"
+' _ \"\$site_dir\" \"\$tarball\"
+rm -f -- \"\$tarball\""
+"${SSH_BIN[@]}" "$DOCS_SSH" "$remote_cmd" || die "远端解包失败"
 
 # ------------------------------------------------------------------ 探测 ---
 log "探测 $DOCS_URL"

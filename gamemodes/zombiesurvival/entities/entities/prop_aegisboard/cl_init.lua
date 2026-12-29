@@ -19,7 +19,7 @@ materialp["$SilhouetteColor"] = "[2.1 3.5 5.0]"
 materialp["$BlurAmount"] = 0.001
 materialp["$SilhouetteThickness"] = 0.5
 materialp["$normalmap"] = "effects/combineshield/comshieldwall"
-local matRefract = CreateMaterial("forcefieldxd","Aftershock_dx9", materialp)
+local matRefract = CreateMaterial("forcefieldxd_aegis","Aftershock_dx9", materialp)
 local matGlow = Material("models/shiny")
 function ENT:Draw()
 		
@@ -27,7 +27,7 @@ function ENT:Draw()
 	render.ModelMaterialOverride(matGlow)
 
 	local red = 1 - math.Clamp((CurTime() - self:GetLastDamaged()) * 3, 0, 1)
-	local redadj = math.min(1, red + (lowammo and 1 or 0))
+	local redadj = math.min(1, red)
 
 	render.SetColorModulation(redadj, 0.6 - redadj, 1 - redadj)
 	render.SetBlend(0.007 + redadj * 0.05 + math.max(0, math.cos(CurTime())) ^ 4 * 0.007)

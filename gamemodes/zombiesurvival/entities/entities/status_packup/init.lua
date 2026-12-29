@@ -22,12 +22,28 @@ function ENT:PlayerSet(pPlayer, bExists)
 	end
 end
 
+-- ==== ResolvePackTarget - 将可部署物命中箱归一化为父实体，避免绕过并发收包计数 ====
+local function ResolvePackTarget(ent)
+	if not IsValid(ent) then return NULL end
+	local cls = ent:GetClass()
+	if cls == "prop_deployablehitbox" or scripted_ents.IsBasedOn(cls, "prop_deployablehitbox") then
+		local parent = ent:GetParent()
+		if IsValid(parent) then return parent end
+	end
+	return ent
+end
+
 -- ==== Think - 每帧收包流程 ====
 function ENT:Think()
 	-- 已进入移除流程则不再处理
 	if self.Removing then return end
 
 	local packer = self:GetOwner()
+	if not (packer:IsValid() and packer:Alive() and packer:Team() == TEAM_HUMAN) then
+		self.Removing = true
+		self:Remove()
+		return
+	end
 	local owner = packer
 	local pack = self:GetPackUpEntity()
 
@@ -38,7 +54,7 @@ function ENT:Think()
 		local point = pack:NearestPoint(eyepos)
 		local dist = point:DistToSqr(eyepos)
 		-- 判定玩家是否仍满足收包条件：近战命中物件，或视线对准且距离够近、中间无遮挡
-		if owner:CompensatedMeleeTrace(64, 4, nil, nil, nil, true).Entity == pack or ((dist <= 64 or (point - eyepos):GetNormalized():Dot(aimvec) >= 0.75) and dist <= 4096 and WorldVisible(aimvec, point)) then
+		if owner:CompensatedMeleeTrace(64, 4, nil, nil, nil, true).Entity == pack or ((dist <= 64 or (point - eyepos):GetNormalized():Dot(aimvec) >= 0.75) and dist <= 4096 and WorldVisible(eyepos, point)) then
 			-- 非物件所有者收包时，检查其是否为人类且非管理员（管理员可代收）
 			if not self:GetNotOwner() and pack.GetObjectOwner then
 				local packowner = pack:GetObjectOwner()
@@ -49,11 +65,12 @@ function ENT:Think()
 
 			-- 收包时间已到
 			if CurTime() >= self:GetEndTime() then
-				-- 非所有者收包：需检查该物件的并发收包数量上限
+				-- 非所有者收包：需检查该物件的并发收包数量上限（命中箱统一归一化为父实体）
 				if self:GetNotOwner() then
+					local targetpack = ResolvePackTarget(pack)
 					local count = 0
 					for _, ent in pairs(ents.FindByClass("status_packup")) do
-						if ent:GetPackUpEntity() == pack then
+						if ResolvePackTarget(ent:GetPackUpEntity()) == targetpack then
 							count = count + 1
 						end
 					end

@@ -15,6 +15,10 @@ local function sanitize_filename(text)
 	for _, symb in ipairs(badsymbols) do
 		text = string.Replace(text, symb, "_")
 	end
+	-- 防止相对路径段（..）越出 swep_construction_kit/ 目录
+	while string.find(text, "..", 1, true) do
+		text = string.Replace(text, "..", "_")
+	end
 
 	return text
 end

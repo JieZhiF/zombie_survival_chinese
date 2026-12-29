@@ -633,9 +633,11 @@ end
 function GM:GetBestAvailableZombieClass(baseclass_id)
 	if self:ShouldUseBetterVersionSystem() then
 		local baseclass
+		local visited = {}
 
-		-- 循环查找最高级的已解锁版本
-		while true do
+		-- 循环查找最高级的已解锁版本（visited 防配置成环）
+		while baseclass_id ~= nil and not visited[baseclass_id] do
+			visited[baseclass_id] = true
 			baseclass = self.ZombieClasses[baseclass_id]
 			-- 如果当前职业有 BetterVersion 且已解锁，则升级
 			if baseclass and baseclass.BetterVersion and self:IsClassUnlocked(baseclass.BetterVersion) then
@@ -646,7 +648,8 @@ function GM:GetBestAvailableZombieClass(baseclass_id)
 		end
 	end
 
-	return self.ZombieClasses[baseclass_id].Index
+	local cls = self.ZombieClasses[baseclass_id]
+	return cls and cls.Index or nil
 end
 
 -- ============================================================================

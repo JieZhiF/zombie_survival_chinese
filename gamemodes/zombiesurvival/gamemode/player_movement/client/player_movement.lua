@@ -55,7 +55,7 @@ function GM:_CreateMove(cmd)
 		elseif PressingDuck(cmd) then
 			TimeDuckHeld = 0.9
 		elseif TimeDuckHeld > 0 then
-			TimeDuckHeld = TimeDuckHeld - FrameTime()
+			TimeDuckHeld = TimeDuckHeld - math.min(FrameTime(), 0.1)
 			PressDuck(cmd, true)
 		end
 	end
@@ -66,35 +66,40 @@ function GM:_CreateMove(cmd)
 			local lockon = self.HumanMenuLockOn
 			if lockon then
 				if self:ValidMenuLockOnTarget(MySelf, lockon) and self.HumanMenuPanel and self.HumanMenuPanel:IsValid() and self.HumanMenuPanel:IsVisible() and MySelf:KeyDown(self.MenuKey) then
+					local ft = math.min(FrameTime(), 0.1)
 					local oldang = cmd:GetViewAngles()
 					local newang = (lockon:EyePos() - EyePos()):Angle()
-					--oldang.pitch = math.ApproachAngle(oldang.pitch, newang.pitch, FrameTime() * math.max(45, math.abs(math.AngleDifference(oldang.pitch, newang.pitch)) ^ 1.3))
-					oldang.yaw = math.ApproachAngle(oldang.yaw, newang.yaw, FrameTime() * math.max(45, math.abs(math.AngleDifference(oldang.yaw, newang.yaw)) ^ 1.5))
+					--oldang.pitch = math.ApproachAngle(oldang.pitch, newang.pitch, ft * math.max(45, math.abs(math.AngleDifference(oldang.pitch, newang.pitch)) ^ 1.3))
+					oldang.yaw = math.ApproachAngle(oldang.yaw, newang.yaw, ft * math.max(45, math.abs(math.AngleDifference(oldang.yaw, newang.yaw)) ^ 1.5))
 					cmd:SetViewAngles(oldang)
 				else
 					self.HumanMenuLockOn = nil
 				end
 			else
-				local maxhealth = MySelf:GetMaxHealth()
-				local threshold = MySelf.HasPalsy and maxhealth - 1 or maxhealth * 0.25
-				local health = MySelf:Health()
-				local frightened = MySelf:GetStatus("frightened")
-				local gunsway = MySelf.GunSway
+				local useOTS = self:UseOverTheShoulder() and not (MySelf.Revive and MySelf.Revive:IsValid()) and not (MySelf.KnockedDown and MySelf.KnockedDown:IsValid())
+				if not useOTS then
+					local maxhealth = MySelf:GetMaxHealth()
+					local threshold = MySelf.HasPalsy and maxhealth - 1 or maxhealth * 0.25
+					local health = MySelf:Health()
+					local frightened = MySelf:GetStatus("frightened")
+					local gunsway = MySelf.GunSway
 
-				if (health <= threshold or frightened or gunsway) and not GAMEMODE.ZombieEscape then
-					local ft = FrameTime()
+					if (health <= threshold or frightened or gunsway) and not GAMEMODE.ZombieEscape then
+						local ft = math.min(FrameTime(), 0.1)
+						if ft > 0 then
+							staggerdir = (staggerdir + ft * 8 * VectorRand()):GetNormalized()
 
-					staggerdir = (staggerdir + ft * 8 * VectorRand()):GetNormalized()
+							local ang = cmd:GetViewAngles()
+							local rate = MySelf:GetRateOfPalsy(ft, frightened, health, threshold, gunsway)
 
-					local ang = cmd:GetViewAngles()
-					local rate = MySelf:GetRateOfPalsy(ft, frightened, health, threshold, gunsway)
-
-					ang.pitch = math.NormalizeAngle(ang.pitch + staggerdir.z * rate)
-					ang.yaw = math.NormalizeAngle(ang.yaw + staggerdir.x * rate)
-					cmd:SetViewAngles(ang)
+							ang.pitch = math.Clamp(ang.pitch + staggerdir.z * rate, -89, 89)
+							ang.yaw = math.NormalizeAngle(ang.yaw + staggerdir.x * rate)
+							cmd:SetViewAngles(ang)
+						end
+					end
 				end
 
-				if self:UseOverTheShoulder() and not (MySelf.Revive and MySelf.Revive:IsValid()) and not (MySelf.KnockedDown and MySelf.KnockedDown:IsValid()) then
+				if useOTS then
 					self:CreateMoveOTS(cmd)
 				end
 			end

@@ -43,6 +43,7 @@ function SWEP:Think()
 		if self.BattlecryInterval < CurTime() then
 			self.BattlecryInterval = CurTime() + 0.25
 			local owner = self:GetOwner()
+			if not IsValid(owner) then return end
 			local center = owner:GetPos() + Vector(0, 0, 32)
 			if SERVER then
 				for _, ent in pairs(ents.FindInSphere(center, 80)) do
@@ -76,15 +77,25 @@ function SWEP:SecondaryAttack()
             if ent:IsValidLivingHuman() and WorldVisible(ent:WorldSpaceCenter(), center) then
                 ent:GiveStatus("frightened", 4)  -- 仍然保留原本的 "frightened" 效果（持续 10 秒）
 
-                -- 施加 1.5 秒的额外控制效果
+                -- 施加 1.5 秒的额外控制效果（记录过期时间与原移动类型，防重叠战吼提前解锁）
+                if ent.m_HowlerOrigMoveType == nil then
+                    ent.m_HowlerOrigMoveType = ent:GetMoveType()
+                end
+                local expireTime = CurTime() + 1.5
+                ent.m_HowlerControlEnd = expireTime
                 ent:SetMoveType(MOVETYPE_NONE)  -- 禁止移动
                 ent:SetNWBool("NoAttack", true)  -- 禁止攻击
                 ent:SetNWBool("NoWeaponSwitch", true)  -- 禁止切换武器
 
-                -- 1.5 秒后恢复正常
+                -- 到期后仅当没有新战吼刷新且玩家仍存活时恢复原状
                 timer.Simple(1.5, function() --对人类造成的负面效果持续时间
-                    if IsValid(ent) then
-                        ent:SetMoveType(MOVETYPE_WALK)  -- 恢复移动
+                    if IsValid(ent) and ent.m_HowlerControlEnd and CurTime() >= ent.m_HowlerControlEnd then
+                        ent.m_HowlerControlEnd = nil
+                        local origMT = ent.m_HowlerOrigMoveType or MOVETYPE_WALK
+                        ent.m_HowlerOrigMoveType = nil
+                        if ent:Alive() and ent:GetMoveType() == MOVETYPE_NONE then
+                            ent:SetMoveType(origMT)  -- 恢复原移动类型
+                        end
                         ent:SetNWBool("NoAttack", false)  -- 允许攻击
                         ent:SetNWBool("NoWeaponSwitch", false)  -- 允许切换武器
                     end
@@ -112,6 +123,8 @@ if SERVER then
     end)
 
     hook.Add("PlayerDeath", "SWEP_ClearControlFlags", function(ply)
+        ply.m_HowlerControlEnd = nil
+        ply.m_HowlerOrigMoveType = nil
         ply:SetNWBool("NoAttack", false)
         ply:SetNWBool("NoWeaponSwitch", false)
         ply:Freeze(false)

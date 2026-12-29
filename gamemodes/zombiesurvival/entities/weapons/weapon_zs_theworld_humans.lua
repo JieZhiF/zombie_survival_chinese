@@ -44,7 +44,10 @@ function SWEP:PrimaryAttack()
             if IsValid(ply) and ply ~= owner and ply:Team() ~= TEAM_SURVIVORS then
                 ply.FrozenByTheWorldHumans = true
                 ply.TheWorldHumansDamageBuffer = {}
-                ply:Freeze(true)
+                if not ply:IsFlagSet(FL_FROZEN) then
+                    ply.TheWorldHumansAppliedFreeze = true
+                    ply:Freeze(true)
+                end
                 frozenTargets[#frozenTargets + 1] = ply
 
                 if not ply:IsBot() then
@@ -88,7 +91,9 @@ function SWEP:PrimaryAttack()
                 if IsValid(ply) then
                     if ply.FrozenByTheWorldHumans then
                         ply.FrozenByTheWorldHumans = nil
-                        if not ply.FrozenByTheWorldT then
+                        local appliedFreeze = ply.TheWorldHumansAppliedFreeze
+                        ply.TheWorldHumansAppliedFreeze = nil
+                        if appliedFreeze and not ply.FrozenByTheWorldT then
                             ply:Freeze(false)
                         end
 
@@ -151,7 +156,7 @@ if CLIENT then
         ["$pp_colour_mulb"] = 0
     }
 
-    hook.Add("RenderScreenspaceEffects", "TheWorldGrayEffect", function()
+    hook.Add("RenderScreenspaceEffects", "TheWorldHumansGrayEffect", function()
         if CurTime() < grayEndTime then
             DrawColorModify(tTheWorldGrayMod)
         end

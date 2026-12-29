@@ -30,7 +30,7 @@ end
 -- 人类玩家在波次中按 E 使用：向持有者请求补给
 function ENT:Use(activator, caller)
 	-- 仅存活的人类且处于波次中才允许使用
-	if activator:Team() ~= TEAM_HUMAN or not activator:Alive() or GAMEMODE:GetWave() <= 0 then return end
+	if not activator:IsPlayer() or activator:Team() ~= TEAM_HUMAN or not activator:Alive() or GAMEMODE:GetWave() <= 0 then return end
 
 	-- 以持有者为补给来源，为使用者执行补给
 	local owner = self:GetOwner()

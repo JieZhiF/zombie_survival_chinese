@@ -80,7 +80,7 @@ if SERVER then
             return 
         end
 
-        if math.random(0,1) < 0.15 then
+        if math.random() < 0.15 then
             dmginfo:SetDamage(0)
             target:EmitSound("npc/roller/mine/rmine_blip3.wav", 70, 120)
 

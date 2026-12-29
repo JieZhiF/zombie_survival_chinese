@@ -2814,6 +2814,87 @@ local function SanitizeImportedElement(src, is_world)
 	return out
 end
 
+-- ==== IsSafeImportBlock - 校验提取出的表字面量不含循环、函数定义或任意调用 ====
+local import_allowed_ctors = {
+	Vector = true,
+	Angle = true,
+	Color = true,
+}
+
+local import_forbidden_keywords = {
+	["function"] = true,
+	["while"] = true,
+	["repeat"] = true,
+	["for"] = true,
+	["until"] = true,
+	["goto"] = true,
+	["do"] = true,
+	["end"] = true,
+	["if"] = true,
+	["then"] = true,
+	["else"] = true,
+	["elseif"] = true,
+	["local"] = true,
+	["return"] = true,
+	["_G"] = true,
+}
+
+local function IsSafeImportBlock(block)
+	local out = {}
+	local len = #block
+	local i = 1
+
+	while i <= len do
+		local c = string.sub(block, i, i)
+		if c == "\"" or c == "'" then
+			out[#out + 1] = " "
+			i = SkipQuotedString(block, i)
+		elseif c == "[" then
+			local equals = string.match(block, "^%[(=*)%[", i)
+			if equals then
+				local token_len = #equals + 2
+				local close_pos = string.find(block, "]" .. equals .. "]", i + token_len, true)
+				if not close_pos then return false, "Unclosed long string" end
+				out[#out + 1] = " "
+				i = close_pos + token_len
+			else
+				out[#out + 1] = c
+				i = i + 1
+			end
+		else
+			out[#out + 1] = c
+			i = i + 1
+		end
+	end
+
+	local code = table.concat(out)
+
+	if string.find(code, "[:;]") then
+		return false, "Forbidden token (method call or statement separator)"
+	end
+
+	for word in string.gmatch(code, "[%a_][%w_]*") do
+		if import_forbidden_keywords[word] then
+			return false, "Forbidden keyword: " .. word
+		end
+	end
+
+	local pos = 1
+	while true do
+		local paren = string.find(code, "(", pos, true)
+		if not paren then break end
+		local prefix = string.sub(code, 1, paren - 1)
+		local ident = string.match(prefix, "([%a_][%w_]*)%s*$")
+		local dot_prefix = string.match(prefix, "([%w_]+%s*%.%s*[%a_][%w_]*)%s*$")
+		if not ident or not import_allowed_ctors[ident] or dot_prefix then
+			return false, "Forbidden function call"
+		end
+		pos = paren + 1
+	end
+
+	return true
+end
+
 -- ==== ParsePastedElementCode - 从粘贴文本解析并净化 V/W 元素表 ====
 -- 失败返回 nil + 错误信息；成功返回 { v = {[名字]=元素数据}, w = {[名字]=元素数据} }
 local function ParsePastedElementCode(text)
@@ -2827,6 +2908,16 @@ local function ParsePastedElementCode(text)
 
 	if not v_block and not w_block then
 		return nil, "No SWEP.VElements or SWEP.WElements block found!"
+	end
+
+	if v_block then
+		local ok_safe, safe_err = IsSafeImportBlock(v_block)
+		if not ok_safe then return nil, "Blocked unsafe VElements: " .. safe_err end
+	end
+
+	if w_block then
+		local ok_safe, safe_err = IsSafeImportBlock(w_block)
+		if not ok_safe then return nil, "Blocked unsafe WElements: " .. safe_err end
 	end
 
 	-- 只把提取出的表代码包进隔离片段执行，避免粘贴文件中的其他语句产生副作用
@@ -2843,11 +2934,18 @@ local function ParsePastedElementCode(text)
 
 	chunks[#chunks + 1] = "return __SCK_IMPORT"
 
-	local ok_compile, func, compile_err = pcall(CompileString, table.concat(chunks, "\n"), "SCKPasteImport")
+	local ok_compile, func, compile_err = pcall(CompileString, table.concat(chunks, "\n"), "SCKPasteImport", false)
 
 	if not ok_compile or not isfunction(func) then
 		return nil, "Code syntax error: " .. tostring(compile_err or func)
 	end
+
+	-- 沙盒化导入执行环境：仅暴露纯数据构造器，禁止访问全局表与任意 API
+	setfenv(func, {
+		Vector = Vector,
+		Angle = Angle,
+		Color = Color,
+	})
 
 	local ok_run, result = pcall(func)
 

@@ -111,6 +111,9 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还补给箱武器与一格弹药 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon("weapon_zs_resupplybox")
 	pl:GiveAmmo(1, "helicoptergun")
 

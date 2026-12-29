@@ -93,36 +93,42 @@ function ENT:Think()
 			-- 电击口顶部的蓝色火花
 			local pos = self:LocalToWorld(Vector(0, 0, 23))
 			local emitter = ParticleEmitter(pos)
-			emitter:SetNearClip(24, 32)
+			if emitter and emitter:IsValid() then
+				emitter:SetNearClip(24, 32)
 
-			for i=1, 2 do
-				local particle = emitter:Add("effects/blueflare1", pos)
-				particle:SetDieTime(0.3)
-				particle:SetColor(190,210,255)
-				particle:SetStartAlpha(200)
-				particle:SetEndAlpha(0)
-				particle:SetStartSize(1)
-				particle:SetEndSize(0)
-				particle:SetVelocity(VectorRand():GetNormal() * 20)
+				for i=1, 2 do
+					local particle = emitter:Add("effects/blueflare1", pos)
+					if particle then
+						particle:SetDieTime(0.3)
+						particle:SetColor(190,210,255)
+						particle:SetStartAlpha(200)
+						particle:SetEndAlpha(0)
+						particle:SetStartSize(1)
+						particle:SetEndSize(0)
+						particle:SetVelocity(VectorRand():GetNormal() * 20)
+					end
+				end
+
+				-- 充电杆位置：随电击冷却进度上升（即将发射时升到最高）
+				local charge = math.Clamp(29 - ((self:GetNextZap() - CurTime())/3)*40, -20, 22)
+				local chargepos = self:LocalToWorld(Vector(0, 0, charge))
+
+				for i=1, 6 do
+					local particle = emitter:Add("effects/blueflare1", chargepos)
+					if particle then
+						particle:SetDieTime(0.4)
+						particle:SetColor(150,230,215)
+						particle:SetStartAlpha(200)
+						particle:SetEndAlpha(0)
+						particle:SetStartSize(2)
+						particle:SetEndSize(0)
+						particle:SetVelocity(VectorRand():GetNormal() * 20)
+					end
+				end
+
+				-- 结束粒子发射并立即触发一次垃圾回收以降低粒子开销
+				emitter:Finish() emitter = nil collectgarbage("step", 64)
 			end
-
-			-- 充电杆位置：随电击冷却进度上升（即将发射时升到最高）
-			local charge = math.Clamp(29 - ((self:GetNextZap() - CurTime())/3)*40, -20, 22)
-			local chargepos = self:LocalToWorld(Vector(0, 0, charge))
-
-			for i=1, 6 do
-				local particle = emitter:Add("effects/blueflare1", chargepos)
-				particle:SetDieTime(0.4)
-				particle:SetColor(150,230,215)
-				particle:SetStartAlpha(200)
-				particle:SetEndAlpha(0)
-				particle:SetStartSize(2)
-				particle:SetEndSize(0)
-				particle:SetVelocity(VectorRand():GetNormal() * 20)
-			end
-
-			-- 结束粒子发射并立即触发一次垃圾回收以降低粒子开销
-			emitter:Finish() emitter = nil collectgarbage("step", 64)
 		end
 	else
 		-- 无弹药时停止充能音

@@ -83,7 +83,11 @@ function ENT:SetupPlayerSkills()
 
 	-- 按比例同步当前耐久到新的上限（不掉百分比）
 	self:SetMaxObjectHealth(newmaxhealth)
-	self:SetObjectHealth(self:GetObjectHealth() / currentmaxhealth * newmaxhealth)
+	if currentmaxhealth > 0 then
+		self:SetObjectHealth(self:GetObjectHealth() / currentmaxhealth * newmaxhealth)
+	else
+		self:SetObjectHealth(newmaxhealth)
+	end
 
 	self.MaxSpeed = maxspeed
 	self.Acceleration = acceleration
@@ -192,6 +196,9 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器/弹药并移除无人机 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon(self.SWEP)
 	pl:GiveAmmo(1, self.DeployableAmmo)
 

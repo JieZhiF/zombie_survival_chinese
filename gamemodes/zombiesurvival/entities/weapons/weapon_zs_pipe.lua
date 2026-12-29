@@ -74,7 +74,7 @@ function SWEP:OnMeleeHit(hitent, hitflesh, tr)
 		local eyeangles = hitent:EyeAngles()
 		eyeangles:RotateAroundAxis(eyeangles:Up(), ang.yaw)
 		eyeangles:RotateAroundAxis(eyeangles:Right(), ang.pitch)
-		eyeangles.pitch = math.Clamp(ang.pitch, -89, 89)
+		eyeangles.pitch = math.Clamp(eyeangles.pitch, -89, 89)
 		eyeangles.roll = 0
 		hitent:SetEyeAngles(eyeangles)
 	end

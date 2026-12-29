@@ -12,6 +12,105 @@ SRL_VER = 3
 -- 沙盒环境：反序列化时仅允许使用 Vector 和 Angle 两种特殊类型，防止执行恶意代码
 local sandbox_env = {Vector = Vector, Angle = Angle}
 
+-- 反序列化白名单词法校验：仅允许 SRL={...} 数据字面量及 Vector/Angle 构造，
+-- 杜绝语句分隔符、注释、长括号、函数定义、循环及字符串元表方法调用
+local SRL_MAX_LEN = 8 * 1024 * 1024
+local SRL_MAX_DEPTH = 64
+local SRL_ALLOWED_IDENTS = {Vector = true, Angle = true, ["true"] = true, ["false"] = true}
+
+local function IsValidSRLSyntax(sIn)
+	local len = #sIn
+	if len > SRL_MAX_LEN then return false end
+
+	local i = 5 -- sIn 已确保以 "SRL={" 开头
+	local depth = 0
+	local lastIdent = nil
+
+	while i <= len do
+		local b = string.byte(sIn, i)
+		if b == 32 or b == 9 or b == 10 or b == 13 then
+			i = i + 1
+		elseif b == 34 then
+			lastIdent = nil
+			i = i + 1
+			local closed = false
+			while i <= len do
+				local c = string.byte(sIn, i)
+				if c == 92 then
+					i = i + 2
+				elseif c == 34 then
+					closed = true
+					i = i + 1
+					break
+				else
+					i = i + 1
+				end
+			end
+			if not closed then return false end
+		elseif b == 123 then
+			lastIdent = nil
+			depth = depth + 1
+			if depth > SRL_MAX_DEPTH then return false end
+			i = i + 1
+		elseif b == 125 then
+			lastIdent = nil
+			depth = depth - 1
+			if depth < 0 then return false end
+			i = i + 1
+			if depth == 0 then
+				while i <= len do
+					local ws = string.byte(sIn, i)
+					if ws ~= 32 and ws ~= 9 and ws ~= 10 and ws ~= 13 then return false end
+					i = i + 1
+				end
+				return true
+			end
+		elseif b == 91 then
+			lastIdent = nil
+			local nextb = string.byte(sIn, i + 1)
+			if nextb == 91 or nextb == 61 then return false end
+			i = i + 1
+		elseif b == 40 then
+			if lastIdent ~= "Vector" and lastIdent ~= "Angle" then return false end
+			lastIdent = nil
+			i = i + 1
+		elseif b == 93 or b == 41 or b == 44 or b == 61 or b == 43 then
+			lastIdent = nil
+			i = i + 1
+		elseif b == 45 then
+			lastIdent = nil
+			if string.byte(sIn, i + 1) == 45 then return false end
+			i = i + 1
+		elseif (b >= 48 and b <= 57) or b == 46 then
+			lastIdent = nil
+			if b == 46 and string.byte(sIn, i + 1) == 46 then return false end
+			local s, e = string.find(sIn, "^%d*%.?%d+[eE][+-]?%d+", i)
+			if not s then
+				s, e = string.find(sIn, "^%d+%.%d*", i)
+			end
+			if not s then
+				s, e = string.find(sIn, "^%.%d+", i)
+			end
+			if not s then
+				s, e = string.find(sIn, "^%d+", i)
+			end
+			if not s then return false end
+			i = e + 1
+		elseif (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 then
+			local _, e = string.find(sIn, "^[A-Za-z_][A-Za-z0-9_]*", i)
+			if not e then return false end
+			local word = string.sub(sIn, i, e)
+			if not SRL_ALLOWED_IDENTS[word] then return false end
+			lastIdent = word
+			i = e + 1
+		else
+			return false
+		end
+	end
+
+	return false
+end
+
 -- ==== Deserialize - 将序列化字符串反序列化回 Lua table ====
 -- @param sIn 输入的序列化字符串（"SRL={...}" 格式，缺少前缀时会自动补上）
 -- @return 反序列化得到的 table，解析失败时返回空表
@@ -19,14 +118,20 @@ function Deserialize(sIn)
 	-- 保存反序列化结果的表，默认空表
 	local out = {}
 
-	-- 输入为空串或结尾不是 "}" 时视为格式非法，直接返回空表
-	if #sIn == 0 or string.sub(sIn, -1) ~= "}" then return out end
+	-- 类型与非空校验，避免 file.Read 返回 nil 时报错
+	if type(sIn) ~= "string" or #sIn == 0 or string.sub(sIn, -1) ~= "}" then return out end
 
 	-- 缺少 "SRL=" 前缀时自动补上，兼容不带前缀的输入
 	if string.sub(sIn, 1, 4) ~= "SRL=" then sIn = "SRL="..sIn end
 
 	-- 前缀后的首个字符必须是 "{"，否则格式错误返回空表
 	if string.sub(sIn, 5, 5) ~= "{" then return out end
+
+	-- 严格词法校验，防止绕过前缀/后缀执行任意循环、异常或元表方法调用
+	if not IsValidSRLSyntax(sIn) then
+		print("Deserialization error: rejected invalid SRL payload")
+		return out
+	end
 
 	-- 拼接 " return SRL" 构成合法的 Lua 返回语句，交给 CompileString 编译成函数
 	sIn = sIn.." return SRL"
@@ -36,9 +141,14 @@ function Deserialize(sIn)
 		-- 编译失败：错误信息以字符串形式返回，直接打印
 		print("Deserialization error: "..func)
 	else
-		-- 将函数放入仅含 Vector/Angle 的沙盒环境后执行，得到反序列化结果
+		-- 将函数放入仅含 Vector/Angle 的沙盒环境后用 pcall 安全执行
 		setfenv(func, sandbox_env)
-		out = func() or out
+		local ok, res = pcall(func)
+		if ok and type(res) == "table" then
+			out = res
+		elseif not ok then
+			print("Deserialization error: "..tostring(res))
+		end
 	end
 
 	return out

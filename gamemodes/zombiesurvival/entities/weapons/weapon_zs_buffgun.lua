@@ -99,8 +99,11 @@ local function ApplyBuff(target, status, duration, attacker)
 	if status == "burn" then
 		target:Ignite(duration)
 	elseif status == "poison" then
+		-- poison/bleed 负数语义为移除伤害，禁止传入 -1（永久）以免误清效果
+		if duration <= 0 then return end
 		target:AddPoisonDamage(duration * 5, attacker)
 	elseif status == "bleed" then
+		if duration <= 0 then return end
 		target:AddBleedDamage(duration * 5, attacker)
 	else
 		target:GiveStatus(status, duration)
@@ -117,6 +120,7 @@ if SERVER then
 		if not IsValid(wep) or wep:GetClass() ~= "weapon_zs_buffgun" or wep:GetOwner() ~= pl then return end
 		if not gamemode.Call("PlayerIsAdmin", pl) then return end
 		if not wep.BuffLookup[status] then return end
+		if (status == "poison" or status == "bleed") and duration == -1 then return end
 
 		local valid
 		for _, dur in ipairs(wep.BuffDurations) do

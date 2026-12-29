@@ -456,6 +456,14 @@ end
 -- 救援读条逐帧累积（松键/离圈/被救走/死亡中断）
 function ZSDowned.RescueThink(pl)
 	local target = pl.ZSRescuing
+	if not IsValid(target) then
+		pl.ZSRescuing = nil
+		net.Start(NET_MSG.ZSRESCUE)
+			net.WriteEntity(NULL)
+			net.WriteEntity(pl)
+		net.Broadcast()
+		return
+	end
 	-- 松开 E / 离开范围 / 目标被救走 / 自己死亡 → 中断
 	if not pl:KeyDown(IN_USE) or not pl:Alive() or not target.ZSDowned or not target.ZSDowned:IsValid()
 	or pl:GetPos():DistToSqr(target:GetPos()) > ZSDowned.RescueRange ^ 2 then

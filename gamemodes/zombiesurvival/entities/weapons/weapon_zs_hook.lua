@@ -112,6 +112,12 @@ function SWEP:OnMeleeHit(hitent, hitflesh, tr)
 		end
 
 		-- 命中后立即消耗掉本武器（一次性用品）
-		timer.Simple(0, function() self:GetOwner():StripWeapon(self:GetClass()) end)
+		timer.Simple(0, function()
+			if not IsValid(self) then return end
+			local owner = self:GetOwner()
+			if IsValid(owner) then
+				owner:StripWeapon(self:GetClass())
+			end
+		end)
 	end
 end

@@ -217,6 +217,7 @@ end
 -- 将一个库存物品从自己转移给其他玩家
 function meta:GiveInventoryItemByType(itype, plyr)
 	if GAMEMODE.ZombieEscape then return end
+	if not IsValid(plyr) or plyr == self then return end
 	if not self:HasInventoryItem(itype) then return end
 
 	-- 饰品限制：目标玩家不能已有同类型饰品

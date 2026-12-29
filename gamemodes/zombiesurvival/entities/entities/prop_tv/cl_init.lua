@@ -80,13 +80,30 @@ end
 -- 相机视图渲染参数：以屏幕尺寸为基准，关闭 HUD/监视器/第一人称模型
 local CamData = {x = 0, y = 0, w = h * 2, h = h * 2, drawhud = false, drawmonitors = false, drawviewmodel = false, aspectratio = w / h}
 
--- ==== RenderScene - 把当前监控相机的画面渲染进渲染目标贴图 ====
-function RenderScene(origin, angles, fov)
+-- 距电视超过该平方距离时跳过离屏 RenderView
+local TV_RENDER_MAX_DIST_SQR = 9000
+
+-- ==== RenderTVCameraScene - 把当前监控相机的画面渲染进渲染目标贴图 ====
+local function RenderTVCameraScene(origin, angles, fov)
 	-- 防止递归：渲染电视画面时不再触发本函数
 	if FROM_CAMERA then return end
 
 	local camera = MyCamera
-	if not camera:IsValid() then return end
+	local lp = LocalPlayer()
+	if not IsValid(camera) or not IsValid(lp) or not lp:Alive() or lp:Team() ~= TEAM_HUMAN then
+		hook.Remove("RenderScene", "TVCamera")
+		return
+	end
+
+	-- 仅在玩家靠近某个有效电视屏幕时才执行额外全场景渲染
+	local nearTV = false
+	for _, tv in ipairs(ents.FindByClass("prop_tv")) do
+		if IsValid(tv) and origin:DistToSqr(tv:GetPos()) < TV_RENDER_MAX_DIST_SQR then
+			nearTV = true
+			break
+		end
+	end
+	if not nearTV then return end
 
 	FROM_CAMERA = camera
 
@@ -100,18 +117,26 @@ function RenderScene(origin, angles, fov)
 	CamData.origin = camera:GetPos() + camera:GetUp() * -16
 	CamData.angles = camangs
 
-	-- 切换到渲染目标贴图渲染相机视图，随后恢复原渲染目标
+	-- 切换到渲染目标贴图渲染相机视图，随后在任何异常下恢复原渲染目标与标记
 	local originalRT = render.GetRenderTarget()
-	render.SetRenderTarget(rt)
-	render.RenderView(CamData)
+	local ok, err = pcall(function()
+		render.SetRenderTarget(rt)
+		render.RenderView(CamData)
+	end)
 	render.SetRenderTarget(originalRT)
-
 	FROM_CAMERA = nil
+
+	if not ok then
+		ErrorNoHalt("[prop_tv] RenderView failed: " .. tostring(err) .. "\n")
+	end
 end
 
 -- 接收服务器切换监控相机的消息，并注册 RenderScene 渲染钩子
 net.Receive(NET_MSG.TVCAMERA, function(length)
 	MyCamera = net.ReadEntity()
-
-	hook.Add("RenderScene", "TVCamera", RenderScene)
+	if IsValid(MyCamera) then
+		hook.Add("RenderScene", "TVCamera", RenderTVCameraScene)
+	else
+		hook.Remove("RenderScene", "TVCamera")
+	end
 end)

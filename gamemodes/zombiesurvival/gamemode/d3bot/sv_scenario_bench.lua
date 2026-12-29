@@ -397,11 +397,23 @@ local function positionSurvivorNearBarricade(bot, anchorPos)
 	end
 end
 
+local function isBossZombie(bot)
+	local cls = bot.GetZombieClassTable and bot:GetZombieClassTable()
+	return type(cls) == "table" and cls.Boss == true
+end
+
 local function spawnBossOnBot(bot)
 	if not IsValid(bot) or not GAMEMODE then return false end
+	if (bot.IsPlayer and not bot:IsPlayer()) or not bot.Team or bot:Team() ~= TEAM_UNDEAD then
+		return false
+	end
 	if GAMEMODE.SpawnBossZombie then
 		local ok = pcall(GAMEMODE.SpawnBossZombie, GAMEMODE, bot, true)
-		if ok then return true end
+		if ok and isBossZombie(bot) then return true end
+	end
+	-- 二次确认仍为合法亡灵阵营，避免 SpawnBossZombie 期间切队竞态后进入 fallback 强转人类/旁观。
+	if bot:Team() ~= TEAM_UNDEAD then
+		return false
 	end
 	if GAMEMODE.ZombieClasses then
 		local bossIndices = {}
@@ -415,12 +427,14 @@ local function spawnBossOnBot(bot)
 			bot.DeathClass = chosen
 			if bot.SetZombieClass then bot:SetZombieClass(chosen) end
 			bot:UnSpectateAndSpawn()
-			return true
+			return isBossZombie(bot)
 		end
 	end
 	return false
 end
 
+---清除 Bot 在 `GAMEMODE.PreviouslyDied` 中的历史死亡记录，防止重刷时被误判。
+---@param bot Player
 local function clearBotPreviouslyDied(bot)
 	if GAMEMODE and GAMEMODE.PreviouslyDied then
 		if bot.UniqueID then
@@ -1206,11 +1220,11 @@ end
 -- ============================================================================
 local function resolveScenarioFile(nameOrPath)
 	local clean = tostring(nameOrPath or ""):gsub("^data/", "")
-	if clean == "" then return nil end
+	clean = clean:gsub("^" .. BENCH_DIR .. "/", "")
+	if clean == "" or clean:find("..", 1, true) or clean:find("[/\\%c]") then return nil end
 	if not clean:find("%.json$") then
 		clean = clean .. ".json"
 	end
-	if file.Exists(clean, "DATA") then return clean end
 	local inDir = BENCH_DIR .. "/" .. clean
 	if file.Exists(inDir, "DATA") then return inDir end
 	return nil

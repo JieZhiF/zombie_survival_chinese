@@ -24,8 +24,8 @@ STATTRACK_TYPE_ROUND = 3
 -- 统计类型常量：技能
 STATTRACK_TYPE_SKILL = 4
 
--- Initialize 钩子：创建数据目录，并检测当前地图是否在统计黑名单内
-hook.Add("Initialize", "ZSProfiler", function()
+-- Initialize 钩子：创建数据目录，并检测当前地图是否在统计黑名单内（独立 Hook ID，避免覆盖 sv_profiling.lua 的 ZSProfiler）
+hook.Add("Initialize", "ZSStatTracking", function()
 	-- 创建统计数据保存目录
 	file.CreateDir(stattrack.Folder)
 
@@ -67,9 +67,9 @@ for num, ttype in pairs(ttypetblnames) do
 	-- 文件存在则用 SRL 反序列化加载历史数据
 	if file.Exists(stattrack:GetTrackTypeStatFile(num), "DATA") then
 		-- 读取并反序列化（保存时数据整体存放在 "Ser" 键下）
-		stattrack[typenam] = Deserialize(file.Read(stattrack:GetTrackTypeStatFile(num), "DATA"))
-		-- 取出真正的统计数据部分
-		stattrack[typenam] = stattrack[typenam].Ser
+		local loaded = Deserialize(file.Read(stattrack:GetTrackTypeStatFile(num), "DATA"))
+		-- 取出真正的统计数据部分；存档异常或缺 Ser 字段时回退为空表
+		stattrack[typenam] = (type(loaded) == "table" and type(loaded.Ser) == "table") and loaded.Ser or {}
 	end
 end
 

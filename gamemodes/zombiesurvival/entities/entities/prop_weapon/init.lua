@@ -63,8 +63,11 @@ end
 function ENT:MakeInvItemConvert(class)
 	local ent = ents.Create("prop_invitem")
 	if ent:IsValid() then
-		-- 从武器类名提取饰品类型（去掉 weapon_zs_t_ 前缀）；失败则不转换
-		if not ent:SetInventoryItemType("trinket_"..string.sub(class, 13)) then return end
+		-- 从武器类名提取饰品类型（去掉 weapon_zs_t_ 前缀）；失败则移除未 Spawn 实体
+		if not ent:SetInventoryItemType("trinket_"..string.sub(class, 13)) then
+			ent:Remove()
+			return
+		end
 
 		ent:Spawn()
 		ent:SetPos(self:GetPos())
@@ -146,7 +149,7 @@ function ENT:GiveToActivator(activator, caller)
 				local secondary = wep:ValidSecondaryAmmo()
 
 				-- 地图预设且该武器只补弹药时，给满弹匣
-				if weptab.AmmoIfHas and self.PlacedInMap then
+				if weptab and weptab.AmmoIfHas and self.PlacedInMap then
 					self:SetClip1(1)
 					self:SetClip2(1)
 				end
@@ -156,7 +159,7 @@ function ENT:GiveToActivator(activator, caller)
 				if secondary then activator:GiveAmmo(self:GetClip2(), secondary) self:SetClip2(0) end
 
 				-- 纯弹药型武器拾取后移除自身（除非设置永不移除）
-				if weptab.AmmoIfHas then
+				if weptab and weptab.AmmoIfHas then
 					self:Input("OnPickupPassed", activator)
 					if not self.NeverRemove then self:RemoveNextFrame() end
 				end
@@ -240,7 +243,7 @@ function ENT:AcceptInput(name, activator, caller, arg)
 		self.Empty = tonumber(arg) == 1
 	-- "on" 前缀输入转发为输出
 	elseif string.sub(name, 1, 2) == "on" then
-		self:FireOutput(name, activator, caller, args)
+		self:FireOutput(name, activator, caller, arg)
 	end
 end
 

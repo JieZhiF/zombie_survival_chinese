@@ -44,7 +44,10 @@ function SWEP:PrimaryAttack()
             if IsValid(ply) and ply ~= owner then
                 ply.FrozenByTheWorldT = true
                 ply.TheWorldTDamageBuffer = {}
-                ply:Freeze(true)
+                if not ply:IsFlagSet(FL_FROZEN) then
+                    ply.TheWorldTAppliedFreeze = true
+                    ply:Freeze(true)
+                end
                 frozenTargets[#frozenTargets + 1] = ply
 
                 if not ply:IsBot() then
@@ -55,11 +58,16 @@ function SWEP:PrimaryAttack()
             end
         end
 
-        -- 拦截伤害：独立钩子名与独立缓存字段，避免与 weapon_zs_theworld_humans 冲突
+        -- 拦截伤害：独立钩子名与独立缓存字段，并保留原攻击者/伤害类型
         hook.Add("EntityTakeDamage", instanceId, function(target, dmginfo)
             if target:IsPlayer() and target.FrozenByTheWorldT then
                 target.TheWorldTDamageBuffer = target.TheWorldTDamageBuffer or {}
-                table.insert(target.TheWorldTDamageBuffer, dmginfo:GetDamage())
+                table.insert(target.TheWorldTDamageBuffer, {
+                    amount = dmginfo:GetDamage(),
+                    attacker = dmginfo:GetAttacker(),
+                    inflictor = dmginfo:GetInflictor(),
+                    dmgtype = dmginfo:GetDamageType()
+                })
                 return true -- 阻止实际伤害
             end
         end)
@@ -68,14 +76,16 @@ function SWEP:PrimaryAttack()
         timer.Simple(STOP_DURATION, function()
             hook.Remove("EntityTakeDamage", instanceId)
 
-            local safeAttacker = IsValid(owner) and owner or game.GetWorld()
-            local safeInflictor = IsValid(self) and self or safeAttacker
+            local fallbackAttacker = IsValid(owner) and owner or game.GetWorld()
+            local fallbackInflictor = IsValid(self) and self or fallbackAttacker
 
             for _, ply in ipairs(frozenTargets) do
                 if IsValid(ply) then
                     if ply.FrozenByTheWorldT then
                         ply.FrozenByTheWorldT = nil
-                        if not ply.FrozenByTheWorldHumans then
+                        local appliedFreeze = ply.TheWorldTAppliedFreeze
+                        ply.TheWorldTAppliedFreeze = nil
+                        if appliedFreeze and not ply.FrozenByTheWorldHumans then
                             ply:Freeze(false)
                         end
 
@@ -84,9 +94,10 @@ function SWEP:PrimaryAttack()
                         if buf then
                             for _, dmg in ipairs(buf) do
                                 local dmginfo = DamageInfo()
-                                dmginfo:SetDamage(dmg)
-                                dmginfo:SetAttacker(safeAttacker)
-                                dmginfo:SetInflictor(safeInflictor)
+                                dmginfo:SetDamage(dmg.amount)
+                                dmginfo:SetAttacker(IsValid(dmg.attacker) and dmg.attacker or fallbackAttacker)
+                                dmginfo:SetInflictor(IsValid(dmg.inflictor) and dmg.inflictor or fallbackInflictor)
+                                dmginfo:SetDamageType(dmg.dmgtype or DMG_GENERIC)
                                 ply:TakeDamageInfo(dmginfo)
                             end
                         end
@@ -136,7 +147,7 @@ if CLIENT then
         ["$pp_colour_mulb"] = 0
     }
 
-    hook.Add("RenderScreenspaceEffects", "TheWorldGrayEffect", function()
+    hook.Add("RenderScreenspaceEffects", "TheWorldTGrayEffect", function()
         if CurTime() < grayEndTime then
             DrawColorModify(tTheWorldTGrayMod)
         end

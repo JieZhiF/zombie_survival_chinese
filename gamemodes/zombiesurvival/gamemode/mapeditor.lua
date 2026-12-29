@@ -41,8 +41,8 @@ file.CreateDir(GM.MapEditorPrefix .. "maps")
 -- 参数: arguments[1] —— 实体类别名称（如 prop_dynamic）
 -- ============================================================
 concommand.Add("mapeditor_add", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 检查是否提供了实体类别参数
 	if not arguments[1] then return end
@@ -74,8 +74,8 @@ end)
 -- 参数: arguments[1] —— 实体类别名称
 -- ============================================================
 concommand.Add("mapeditor_addonme", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 检查是否提供了实体类别参数
 	if not arguments[1] then return end
@@ -103,8 +103,8 @@ end)
 -- 权限: 仅超级管理员可用
 -- ============================================================
 concommand.Add("mapeditor_remove", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 获取准星追踪到的实体
 	local tr = sender:GetEyeTrace()
@@ -153,8 +153,8 @@ end
 -- 通过定时器循环更新实体位置
 -- ============================================================
 concommand.Add("mapeditor_pickup", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 获取准星追踪到的实体
 	local tr = sender:GetEyeTrace()
@@ -177,8 +177,8 @@ end)
 -- 参数: arguments[1] —— 微移距离（可选，默认 1 单位）
 -- ============================================================
 concommand.Add("mapeditor_nudgeup", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -207,8 +207,8 @@ end)
 -- 参数: arguments[1] —— 微移距离（可选，默认 1 单位）
 -- ============================================================
 concommand.Add("mapeditor_nudgeforward", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -237,8 +237,8 @@ end)
 -- 参数: arguments[1] —— 微移距离（可选，默认 1 单位）
 -- ============================================================
 concommand.Add("mapeditor_nudgeright", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -267,8 +267,8 @@ end)
 -- 参数: arguments[1] —— 旋转角度（可选，默认 1 度）
 -- ============================================================
 concommand.Add("mapeditor_rotateup", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -301,8 +301,8 @@ end)
 -- 参数: arguments[1] —— 旋转角度（可选，默认 1 度）
 -- ============================================================
 concommand.Add("mapeditor_rotateforward", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -335,8 +335,8 @@ end)
 -- 参数: arguments[1] —— 旋转角度（可选，默认 1 度）
 -- ============================================================
 concommand.Add("mapeditor_rotateright", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -368,8 +368,8 @@ end)
 -- 权限: 仅超级管理员可用
 -- ============================================================
 concommand.Add("mapeditor_drop", function(sender, command, arguments)
-	-- 检查玩家是否是超级管理员
-	if not sender:IsSuperAdmin() then return end
+	-- 检查玩家是否有效且为超级管理员
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	-- 移除与该玩家关联的拾取定时器
 	timer.Remove(sender:SteamID64() .. "mapeditorpickup")
@@ -487,6 +487,102 @@ end
 
 -- 反序列化沙箱环境：仅暴露序列化所需类型，杜绝 DATA 文件注入任意代码（RCE）
 local sandbox_env = {Vector = Vector, Angle = Angle}
+local SRL_MAX_LEN = 8 * 1024 * 1024
+local SRL_MAX_DEPTH = 64
+local SRL_ALLOWED_IDENTS = {Vector = true, Angle = true, ["true"] = true, ["false"] = true}
+
+local function IsValidSRLSyntax(sIn)
+	local len = #sIn
+	if len > SRL_MAX_LEN then return false end
+
+	local i = 5 -- sIn 已确保以 "SRL={" 开头
+	local depth = 0
+	local lastIdent = nil
+
+	while i <= len do
+		local b = string.byte(sIn, i)
+		if b == 32 or b == 9 or b == 10 or b == 13 then
+			i = i + 1
+		elseif b == 34 then
+			lastIdent = nil
+			i = i + 1
+			local closed = false
+			while i <= len do
+				local c = string.byte(sIn, i)
+				if c == 92 then
+					i = i + 2
+				elseif c == 34 then
+					closed = true
+					i = i + 1
+					break
+				else
+					i = i + 1
+				end
+			end
+			if not closed then return false end
+		elseif b == 123 then
+			lastIdent = nil
+			depth = depth + 1
+			if depth > SRL_MAX_DEPTH then return false end
+			i = i + 1
+		elseif b == 125 then
+			lastIdent = nil
+			depth = depth - 1
+			if depth < 0 then return false end
+			i = i + 1
+			if depth == 0 then
+				while i <= len do
+					local ws = string.byte(sIn, i)
+					if ws ~= 32 and ws ~= 9 and ws ~= 10 and ws ~= 13 then return false end
+					i = i + 1
+				end
+				return true
+			end
+		elseif b == 91 then
+			lastIdent = nil
+			local nextb = string.byte(sIn, i + 1)
+			if nextb == 91 or nextb == 61 then return false end
+			i = i + 1
+		elseif b == 40 then
+			if lastIdent ~= "Vector" and lastIdent ~= "Angle" then return false end
+			lastIdent = nil
+			i = i + 1
+		elseif b == 93 or b == 41 or b == 44 or b == 61 or b == 43 then
+			lastIdent = nil
+			i = i + 1
+		elseif b == 45 then
+			lastIdent = nil
+			if string.byte(sIn, i + 1) == 45 then return false end
+			i = i + 1
+		elseif (b >= 48 and b <= 57) or b == 46 then
+			lastIdent = nil
+			if b == 46 and string.byte(sIn, i + 1) == 46 then return false end
+			local s, e = string.find(sIn, "^%d*%.?%d+[eE][+-]?%d+", i)
+			if not s then
+				s, e = string.find(sIn, "^%d+%.%d*", i)
+			end
+			if not s then
+				s, e = string.find(sIn, "^%.%d+", i)
+			end
+			if not s then
+				s, e = string.find(sIn, "^%d+", i)
+			end
+			if not s then return false end
+			i = e + 1
+		elseif (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 then
+			local _, e = string.find(sIn, "^[A-Za-z_][A-Za-z0-9_]*", i)
+			if not e then return false end
+			local word = string.sub(sIn, i, e)
+			if not SRL_ALLOWED_IDENTS[word] then return false end
+			lastIdent = word
+			i = e + 1
+		else
+			return false
+		end
+	end
+
+	return false
+end
 
 -- ============================================================
 -- Deserialize - 反序列化 SRL 格式数据（沙箱执行，安全）
@@ -495,13 +591,18 @@ local sandbox_env = {Vector = Vector, Angle = Angle}
 -- 返回值: 反序列化后的数据表
 -- ============================================================
 function Deserialize(sIn)
-	-- 如果输入字符串为空，返回空表
-	if #sIn == 0 or string.sub(sIn, -1) ~= "}" then return {} end
+	-- 类型与非空校验，避免 file.Read 返回 nil 时报错
+	if type(sIn) ~= "string" or #sIn == 0 or string.sub(sIn, -1) ~= "}" then return {} end
 
 	-- 如果字符串不以 "SRL=" 开头，补充前缀
 	if string.sub(sIn, 1, 4) ~= "SRL=" then sIn = "SRL=" .. sIn end
 
 	if string.sub(sIn, 5, 5) ~= "{" then return {} end
+
+	if not IsValidSRLSyntax(sIn) then
+		print("Deserialization error: rejected invalid SRL payload")
+		return {}
+	end
 
 	-- 沙箱编译执行：反序列化代码无法访问全局环境，仅能构造 Vector/Angle
 	sIn = sIn .. " return SRL"
@@ -511,7 +612,14 @@ function Deserialize(sIn)
 	end
 
 	setfenv(func, sandbox_env)
-	return func() or {}
+	local ok, res = pcall(func)
+	if ok and type(res) == "table" then
+		return res
+	end
+	if not ok then
+		print("Deserialization error: " .. tostring(res))
+	end
+	return {}
 end
 
 -- ============================================================

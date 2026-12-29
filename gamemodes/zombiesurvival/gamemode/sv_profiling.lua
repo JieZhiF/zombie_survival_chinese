@@ -139,14 +139,14 @@ end
 -- code: HTTP 状态码
 -- ============================================================
 local function FetchNodes(body, len, headers, code)
-	-- 确认请求成功且有数据
-	if code == 200 and len > 0 then
+	-- 确认请求成功、有数据且不超过合理上限（512KB）
+	if code == 200 and len > 0 and len <= 524288 and type(body) == "string" and #body <= 524288 then
 		-- 反序列化响应数据
 		local data = Deserialize(body)
 		-- 验证数据有效
-		if data then
+		if type(data) == "table" and next(data) ~= nil then
 			-- 根据数据结构决定赋值方式
-			if data.Nodes then
+			if type(data.Nodes) == "table" then
 				GAMEMODE.ProfilerNodes = data.Nodes
 			else
 				GAMEMODE.ProfilerNodes = data

@@ -97,6 +97,9 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器、弹药与已存废料 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon("weapon_zs_remantler")
 	pl:GiveAmmo(1, "remantler")
 
@@ -132,8 +135,7 @@ function ENT:Use(activator, caller)
 	end
 
 	local currentwep = activator:GetActiveWeapon()
-	local currentwepclass = currentwep:GetClass()
-	local heldtbl = weapons.Get(currentwepclass)
+	local heldtbl = currentwep:IsValid() and weapons.Get(currentwep:GetClass()) or nil
 
 	-- 拥有者提取全部废料
 	if activator == owner and self:GetScraps() > 0 then
@@ -142,7 +144,7 @@ function ENT:Use(activator, caller)
 
 		-- 通知并发放废料弹药
 		net.Start(NET_MSG.AMMOPICKUP)
-			net.WriteUInt(amount, 16)
+			net.WriteUInt(math.Clamp(amount, 0, 65535), 16)
 			net.WriteString("scrap")
 		net.Send(activator)
 
@@ -154,7 +156,7 @@ function ENT:Use(activator, caller)
 	end
 
 	-- 持有可拆解/可强化武器时播放提示音
-	if (heldtbl.AllowQualityWeapons or heldtbl.PermitDismantle) then
+	if heldtbl and (heldtbl.AllowQualityWeapons or heldtbl.PermitDismantle) then
 		activator:SendLua("surface.PlaySound(\"ambient/misc/shutter1.wav\")")
 	end
 

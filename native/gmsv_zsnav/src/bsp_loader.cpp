@@ -260,7 +260,10 @@ bool loadSourceBspGeometry(const std::string& bspPath, BspGeometry& out, std::st
     for (int fi = firstFace; fi < endFace; ++fi) {
         const DFace& f = faces[fi];
         if (f.numedges < 3 || f.firstedge < 0) continue;
-        if (f.firstedge + f.numedges > static_cast<int32_t>(surfEdges.size())) continue;
+        if (static_cast<size_t>(f.firstedge) > surfEdges.size() ||
+            static_cast<size_t>(f.numedges) > surfEdges.size() - static_cast<size_t>(f.firstedge)) {
+            continue;
+        }
 
         // Skip non-walkable utility/sky faces on static brushes
         if (f.dispinfo < 0 && f.texinfo >= 0 && static_cast<size_t>(f.texinfo) < texInfos.size()) {
@@ -271,8 +274,10 @@ bool loadSourceBspGeometry(const std::string& bspPath, BspGeometry& out, std::st
 
         faceVerts.clear();
         for (int e = 0; e < f.numedges; ++e) {
-            const int32_t se = surfEdges[f.firstedge + e];
-            const size_t eIdx = static_cast<size_t>(se >= 0 ? se : -se);
+            const int32_t se = surfEdges[static_cast<size_t>(f.firstedge) + static_cast<size_t>(e)];
+            const size_t eIdx = (se >= 0)
+                ? static_cast<size_t>(se)
+                : static_cast<size_t>(-static_cast<int64_t>(se));
             if (eIdx >= edges.size()) {
                 faceVerts.clear();
                 break;
@@ -289,15 +294,22 @@ bool loadSourceBspGeometry(const std::string& bspPath, BspGeometry& out, std::st
             if (di.power < 2 || di.power > 4) continue;
             const int dim = (1 << di.power) + 1;
             const int gridCount = dim * dim;
-            if (di.dispVertStart < 0 || di.dispVertStart + gridCount > static_cast<int>(dispVerts.size())) {
+            if (di.dispVertStart < 0 ||
+                static_cast<size_t>(di.dispVertStart) > dispVerts.size() ||
+                static_cast<size_t>(gridCount) > dispVerts.size() - static_cast<size_t>(di.dispVertStart)) {
                 continue;
             }
 
             Vec3f corners[4];
+            bool badCorner = false;
             for (int c = 0; c < 4; ++c) {
-                if (faceVerts[c] >= bspVerts.size()) continue;
+                if (faceVerts[c] >= bspVerts.size()) {
+                    badCorner = true;
+                    break;
+                }
                 corners[c] = bspVerts[faceVerts[c]];
             }
+            if (badCorner) continue;
             // Rotate quad corners so corners[0] matches di.startPosition
             int bestCorner = 0;
             float bestD2 = distSqr3(corners[0], di.startPosition);

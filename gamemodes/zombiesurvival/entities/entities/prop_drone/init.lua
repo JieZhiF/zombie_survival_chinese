@@ -85,7 +85,11 @@ function ENT:SetupPlayerSkills()
 
 	-- 按新旧最大血量比例缩放当前血量（技能升级不掉血）
 	self:SetMaxObjectHealth(newmaxhealth)
-	self:SetObjectHealth(self:GetObjectHealth() / currentmaxhealth * newmaxhealth)
+	if currentmaxhealth > 0 then
+		self:SetObjectHealth(self:GetObjectHealth() / currentmaxhealth * newmaxhealth)
+	else
+		self:SetObjectHealth(newmaxhealth)
+	end
 
 	self.MaxSpeed = maxspeed
 	self.Acceleration = acceleration
@@ -143,14 +147,16 @@ end
 
 -- ==== Use - 使用：把当前弹药存入无人机 ====
 function ENT:Use(activator, caller)
-	-- 仅限人类玩家、有拥有者且未关闭 zs_nousetodeposit 选项时可用
-	if not activator:IsPlayer() or activator:Team() ~= TEAM_HUMAN or not self:GetObjectOwner():IsValid() or activator:GetInfo("zs_nousetodeposit") ~= "0" then return end
+	-- 仅限存活人类玩家、有拥有者且未关闭 zs_nousetodeposit 选项时可用
+	if not activator:IsPlayer() or not activator:Alive() or activator:Team() ~= TEAM_HUMAN or not self:GetObjectOwner():IsValid() or activator:GetInfo("zs_nousetodeposit") ~= "0" then return end
 
 	local ammotype = self.AmmoType
+	local cachemax = GAMEMODE.AmmoCache and GAMEMODE.AmmoCache[ammotype]
+	if not cachemax then return end
 	local curammo = self:GetAmmo()
 
 	-- 存入数量 = min(缓存上限, 玩家携带量, 无人机剩余容量)
-	local togive = math.min(GAMEMODE.AmmoCache[ammotype], activator:GetAmmoCount(ammotype), self.MaxAmmo - curammo)
+	local togive = math.min(cachemax, activator:GetAmmoCount(ammotype), self.MaxAmmo - curammo)
 	if togive > 0 then
 		self:SetAmmo(curammo + togive)
 		activator:RemoveAmmo(togive, ammotype)
@@ -172,6 +178,9 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器、部署弹药与剩余弹药 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon(self.SWEP)
 	pl:GiveAmmo(1, self.DeployableAmmo)
 

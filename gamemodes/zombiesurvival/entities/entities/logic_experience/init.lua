@@ -32,8 +32,8 @@ end
 function ENT:KeyValue(key, value)
 	key = string.lower(key)
 	if key == "humanxpmulti" then
-		GAMEMODE.HumanXPMulti = math.max(0, tonumber(value)) or 1
+		GAMEMODE.HumanXPMulti = math.max(0, tonumber(value) or 1)
 	elseif key == "zombiexpmulti" then
-		GAMEMODE.ZombieXPMulti = math.max(0, tonumber(value)) or 1
+		GAMEMODE.ZombieXPMulti = math.max(0, tonumber(value) or 1)
 	end
 end

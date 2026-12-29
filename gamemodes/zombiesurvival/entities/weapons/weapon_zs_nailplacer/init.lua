@@ -163,12 +163,19 @@ net.Receive(NET_MSG.NAILPLACER_SPAWN, function(len, ply)
 	if CurTime() < (ply.m_NextNailPlacerSpawn or 0) then return end
 	ply.m_NextNailPlacerSpawn = CurTime() + 0.1
 
+	local function IsFinite(n)
+		return isnumber(n) and n == n and n ~= math.huge and n ~= -math.huge
+	end
+
 	local model = net.ReadString()
 	local pos = net.ReadVector()
 	local ang = net.ReadAngle()
 	local scale = net.ReadFloat()
 	local col = net.ReadColor()
 	local level = math.Clamp(net.ReadUInt(8), 1, 5) -- 防线等级（客户端当前生成等级）
+
+	-- 限制模型路径长度与形态，防止异常路径
+	if #model == 0 or #model > 260 or model:find("%.%.") or not string.StartWith(model, "models/") then return end
 
 	-- 管理员的本地通常有大量服务器没有的模型：拦截并回包提醒
 	if not file.Exists(model, "GAME") or not util.IsValidModel(model) then
@@ -178,6 +185,10 @@ net.Receive(NET_MSG.NAILPLACER_SPAWN, function(len, ply)
 		return
 	end
 
+	-- 向量/角度/缩放有限性校验，防止 NaN 绕过距离检查
+	if not (IsFinite(pos.x) and IsFinite(pos.y) and IsFinite(pos.z)) then return end
+	if not IsFinite(ang.y) then return end
+
 	-- 位置合理性：不允许在钉钉距离之外生成
 	if pos:DistToSqr(ply:GetShootPos()) > (2000 + 64) ^ 2 then return end
 
@@ -185,7 +196,7 @@ net.Receive(NET_MSG.NAILPLACER_SPAWN, function(len, ply)
 	ang = Angle(0, ang.y, 0)
 
 	-- 缩放与颜色的合法范围
-	scale = math.Clamp(scale or 1, 0.05, 10)
+	scale = IsFinite(scale) and math.Clamp(scale, 0.05, 10) or 1
 	col = col or Color(255, 255, 255)
 
 	-- 缩放在 Spawn 之前应用，否则物理碰撞盒不会随模型缩放

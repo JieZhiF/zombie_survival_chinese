@@ -23,6 +23,34 @@ namespace {
 constexpr uint16_t POLYFLAGS_WALK = 0x01;
 constexpr uint32_t CACHE_MAGIC    = 0x564E535Au; // "ZSNV"
 constexpr uint32_t CACHE_VERSION  = 3;
+constexpr size_t   MAX_PENDING_JOBS = 1024;
+
+inline bool isFinitePositive(float v) {
+    return std::isfinite(v) && v > 0.0f;
+}
+
+inline bool isFiniteVec3(const float v[3]) {
+    return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+}
+
+BuildConfig sanitizeBuildConfig(const BuildConfig& raw) {
+    BuildConfig cfg = raw;
+    cfg.cellSize = isFinitePositive(cfg.cellSize) ? std::clamp(cfg.cellSize, 1.0f, 64.0f) : 8.0f;
+    cfg.cellHeight = isFinitePositive(cfg.cellHeight) ? std::clamp(cfg.cellHeight, 0.5f, 32.0f) : 6.0f;
+    cfg.agentHeight = isFinitePositive(cfg.agentHeight) ? std::clamp(cfg.agentHeight, 8.0f, 256.0f) : 68.0f;
+    cfg.agentRadius = (std::isfinite(cfg.agentRadius) && cfg.agentRadius >= 0.0f) ? std::clamp(cfg.agentRadius, 0.0f, 64.0f) : 12.0f;
+    cfg.agentMaxClimb = (std::isfinite(cfg.agentMaxClimb) && cfg.agentMaxClimb >= 0.0f) ? std::clamp(cfg.agentMaxClimb, 0.0f, 128.0f) : 20.0f;
+    cfg.agentMaxSlope = isFinitePositive(cfg.agentMaxSlope) ? std::clamp(cfg.agentMaxSlope, 1.0f, 89.0f) : 46.0f;
+    cfg.maxObstacles = std::clamp(cfg.maxObstacles, 16, 4096);
+    cfg.maxLayersPerTile = std::clamp(cfg.maxLayersPerTile, 2, 32);
+
+    const int walkableRadius = static_cast<int>(std::ceil(cfg.agentRadius / cfg.cellSize));
+    const int borderSize = walkableRadius + 3;
+    // dtTileCacheLayerHeader stores width/height as unsigned char (max 255).
+    const int maxSafeTileSize = std::max(16, 255 - borderSize * 2);
+    cfg.tileSize = std::clamp(cfg.tileSize > 0 ? cfg.tileSize : 64, 16, maxSafeTileSize);
+    return cfg;
+}
 
 // Simple zero-dependency PackBits-style RLE compressor for DetourTileCache layers.
 // Keeps memory & disk cache compact without pulling external fastlz/zlib dependencies.
@@ -137,6 +165,32 @@ struct DiskCacheHeader {
     dtTileCacheParams tcParams;
     int32_t numTiles;
 };
+
+bool validateDiskCacheParams(const DiskCacheHeader& hdr) {
+    const auto& np = hdr.navParams;
+    const auto& tp = hdr.tcParams;
+    if (!isFiniteVec3(np.orig) || !isFinitePositive(np.tileWidth) || !isFinitePositive(np.tileHeight)) {
+        return false;
+    }
+    if (np.maxTiles <= 0 || np.maxTiles > 32768 || np.maxPolys <= 0 || np.maxPolys > (1 << 20)) {
+        return false;
+    }
+    if (!isFiniteVec3(tp.orig) || !isFinitePositive(tp.cs) || !isFinitePositive(tp.ch)) {
+        return false;
+    }
+    if (!isFinitePositive(tp.walkableHeight) || !std::isfinite(tp.walkableRadius) || tp.walkableRadius < 0.0f ||
+        !std::isfinite(tp.walkableClimb) || tp.walkableClimb < 0.0f ||
+        !std::isfinite(tp.maxSimplificationError) || tp.maxSimplificationError < 0.0f) {
+        return false;
+    }
+    if (tp.width < 16 || tp.width > 255 || tp.height < 16 || tp.height > 255) {
+        return false;
+    }
+    if (tp.maxTiles <= 0 || tp.maxTiles > 32768 || tp.maxObstacles <= 0 || tp.maxObstacles > 4096) {
+        return false;
+    }
+    return true;
+}
 
 struct TileCacheData {
     unsigned char* data = nullptr;
@@ -357,6 +411,7 @@ bool NavEngine::loadMapAsync(const std::string& mapName,
                              const std::string& bspPath,
                              const std::string& cachePath,
                              const BuildConfig& cfg) {
+    const BuildConfig safeCfg = sanitizeBuildConfig(cfg);
     startWorker();
     {
         std::lock_guard<std::mutex> lk(stateMutex_);
@@ -366,12 +421,15 @@ bool NavEngine::loadMapAsync(const std::string& mapName,
     }
     {
         std::lock_guard<std::mutex> lk(jobMutex_);
+        if (jobs_.size() >= MAX_PENDING_JOBS) {
+            return false;
+        }
         WorkerJob job;
         job.kind = WorkerJob::Kind::LoadMap;
         job.mapName = mapName;
         job.bspPath = bspPath;
         job.cachePath = cachePath;
-        job.cfg = cfg;
+        job.cfg = safeCfg;
         jobs_.push_back(std::move(job));
     }
     jobCv_.notify_one();
@@ -387,7 +445,7 @@ bool NavEngine::loadMapSync(const std::string& mapName,
     job.mapName = mapName;
     job.bspPath = bspPath;
     job.cachePath = cachePath;
-    job.cfg = cfg;
+    job.cfg = sanitizeBuildConfig(cfg);
     PollEvent ev;
     return executeLoadMap(job, ev);
 }
@@ -686,6 +744,7 @@ bool NavEngine::tryLoadDiskCache(const std::string& cachePath,
         return false;
     }
     if (hdr.numTiles <= 0 || hdr.numTiles > 32768) return false;
+    if (!validateDiskCacheParams(hdr)) return false;
 
     auto rt = std::make_unique<NavRuntime>();
     rt->alloc = new LinearAlloc(512 * 1024);
@@ -924,6 +983,17 @@ bool NavEngine::queueAddObstacle(int id, float cx, float cy, float cz,
     startWorker();
     {
         std::lock_guard<std::mutex> lk(jobMutex_);
+        for (auto it = jobs_.begin(); it != jobs_.end(); ) {
+            if ((it->kind == WorkerJob::Kind::AddObstacle || it->kind == WorkerJob::Kind::RemoveObstacle) &&
+                it->obsId == id) {
+                it = jobs_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (jobs_.size() >= MAX_PENDING_JOBS) {
+            return false;
+        }
         WorkerJob job;
         job.kind = WorkerJob::Kind::AddObstacle;
         job.obsId = id;
@@ -940,6 +1010,17 @@ bool NavEngine::queueRemoveObstacle(int id) {
     startWorker();
     {
         std::lock_guard<std::mutex> lk(jobMutex_);
+        for (auto it = jobs_.begin(); it != jobs_.end(); ) {
+            if ((it->kind == WorkerJob::Kind::AddObstacle || it->kind == WorkerJob::Kind::RemoveObstacle) &&
+                it->obsId == id) {
+                it = jobs_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (jobs_.size() >= MAX_PENDING_JOBS) {
+            return false;
+        }
         WorkerJob job;
         job.kind = WorkerJob::Kind::RemoveObstacle;
         job.obsId = id;
@@ -953,6 +1034,16 @@ bool NavEngine::queueClearObstacles() {
     startWorker();
     {
         std::lock_guard<std::mutex> lk(jobMutex_);
+        for (auto it = jobs_.begin(); it != jobs_.end(); ) {
+            if (it->kind != WorkerJob::Kind::LoadMap) {
+                it = jobs_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (jobs_.size() >= MAX_PENDING_JOBS) {
+            return false;
+        }
         WorkerJob job;
         job.kind = WorkerJob::Kind::ClearObstacles;
         jobs_.push_back(std::move(job));

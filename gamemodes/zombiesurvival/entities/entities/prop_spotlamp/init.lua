@@ -109,6 +109,9 @@ end
 
 -- ==== OnPackedUp - 打包完成：返还探照灯武器与弹药并移除实体 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon("weapon_zs_spotlamp")
 	pl:GiveAmmo(1, "spotlamp")
 

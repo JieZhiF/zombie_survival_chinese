@@ -246,10 +246,11 @@ function SWEP:SecondaryAttack()
             cons:DeleteOnRemove(nail)
             gamemode.Call("OnNailCreated", trent, ent, nail)
     
-            -- 自动维修定时器，确保钉子存活时维修仍然进行
-            timer.Create("AutoRepair_" .. nail:EntIndex(), 1.15, 0, function()
+            -- 自动维修定时器，提前缓存 timerId 防止 nail 无效时 EntIndex() 返回 -1 导致泄漏
+            local timerId = "AutoRepair_" .. nail:EntIndex()
+            timer.Create(timerId, 1.15, 0, function()
                 if not IsValid(nail) or not IsValid(trent) then
-                    timer.Remove("AutoRepair_" .. nail:EntIndex())
+                    timer.Remove(timerId)
                     return
                 end
     
@@ -258,13 +259,12 @@ function SWEP:SecondaryAttack()
                 local maxHealth = trent:GetMaxBarricadeHealth()
                 local currentHealth = trent:GetBarricadeHealth()
     
-                -- 确保不会修复超过最大生命值
-                if currentHealth < maxHealth then
+                -- 确保不会修复超过最大生命值；满血或维修量耗尽时停止定时器
+                if currentHealth < maxHealth and repairAmount > 0 then
                     trent:SetBarricadeHealth(math.min(maxHealth, currentHealth + repairAmount))
                     trent:SetBarricadeRepairs(math.max(trent:GetBarricadeRepairs() - repairAmount, 0))  -- 减少维修量
                 else
-                    -- 如果物体已经修复满了，停止自动维修
-                    timer.Remove("AutoRepair_" .. nail:EntIndex())
+                    timer.Remove(timerId)
                 end
             end)
     

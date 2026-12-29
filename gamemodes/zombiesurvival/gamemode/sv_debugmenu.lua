@@ -117,6 +117,10 @@ net.Receive(NET_MSG.DEBUGMENU, function(len, pl)
 	-- 所有请求都要过权限校验，防止普通玩家绕过聊天指令直接发包
 	if not gamemode.Call("CanUseDebugMenu", pl) then return end
 
+	local now = CurTime()
+	if (pl._NextDebugMenuNet or 0) > now then return end
+	pl._NextDebugMenuNet = now + 0.1
+
 	local mode = net.ReadUInt(4)
 
 	if mode == MODE_REQUEST then

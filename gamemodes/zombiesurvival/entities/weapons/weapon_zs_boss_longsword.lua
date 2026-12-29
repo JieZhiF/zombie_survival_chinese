@@ -338,8 +338,7 @@ function SWEP:Reload()
                 ply:SetNoDraw(false)
                 ply:SetNWBool("Skill_Invisible", false)
                 ply:SetNWBool("Skill_Invincible", false)
-                ply:SetWalkSpeed(baseWalk)
-                ply:SetRunSpeed(baseRun)
+                ply:ResetSpeed()
                 ply:ChatPrint("🌀 [技能提示] 穿心剑结束。")
             end
 

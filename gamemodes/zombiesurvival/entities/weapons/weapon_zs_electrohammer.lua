@@ -122,14 +122,13 @@ if SERVER then
 						target:SetBarricadeRepairs(math.max(target:GetBarricadeRepairs() - healed, 0))
 
 						-- Spawn effect across the whole entity
-						local min, max = target:WorldSpaceAABB()
 						local effectData = EffectData()
-						effectData:SetOrigin(hitent:GetPos()) -- Random point inside bounding box
+						effectData:SetOrigin(target:GetPos())
 						effectData:SetNormal(tr.HitNormal)
 						effectData:SetMagnitude(1)
 						util.Effect("explosion_electrohammer", effectData, true, true)
 
-						gamemode.Call("PlayerRepairedObject", owner, hitent, healed, self)
+						gamemode.Call("PlayerRepairedObject", owner, target, healed, self)
 						target:EmitSound("npc/dog/dog_servo"..math.random(7, 8)..".wav", 70, math.random(100, 105))
 					end
 
@@ -183,15 +182,19 @@ if SERVER then
 			owner:DoAnimationEvent(ACT_HL2MP_GESTURE_RANGE_ATTACK_MELEE)
 
 			local d = owner:GetViewModel()
-			d:SendViewModelMatchingSequence(d:LookupSequence("hitkill1"))
-			d:SetPlaybackRate(0.6)
-			self.IdleAnimation = CurTime() + d:SequenceDuration()
+			if IsValid(d) then
+				d:SendViewModelMatchingSequence(d:LookupSequence("hitkill1"))
+				d:SetPlaybackRate(0.6)
+				self.IdleAnimation = CurTime() + d:SequenceDuration()
+			end
 
 			timer.Simple(0.5, function()
 				if IsValid(owner) then
-					local d = owner:GetViewModel()
-					d:SendViewModelMatchingSequence(d:LookupSequence("draw"))
-					d:SetPlaybackRate(1)
+					local vm = owner:GetViewModel()
+					if IsValid(vm) then
+						vm:SendViewModelMatchingSequence(vm:LookupSequence("draw"))
+						vm:SetPlaybackRate(1)
+					end
 				end
 			end)
 

@@ -40,7 +40,7 @@ function ENT:BuildUp()
 	if self.BuildsThisTick < 3 then
 		self.BuildsThisTick = self.BuildsThisTick + 1
 
-		self:SetNestHealth(math.min(self:GetNestHealth() + FrameTime() * self:GetNestMaxHealth() * 0.1, self:GetNestMaxHealth()))
+		self:SetNestHealth(math.min(self:GetNestHealth() + math.min(FrameTime(), 0.1) * self:GetNestMaxHealth() * 0.1, self:GetNestMaxHealth()))
 	end
 end
 
@@ -82,9 +82,11 @@ function ENT:OnTakeDamage(dmginfo)
 
 	local damage = dmginfo:GetDamage() * (dmginfo:GetInflictor().FlyingControllable and 0.3 or 1)
 	if self:GetNestBuilt() and attacker:IsValid() and attacker:IsPlayer() and attacker:Team() == TEAM_HUMAN then
-		local points = damage / self:GetNestMaxHealth() * 5
-
-		attacker.PointQueue = attacker.PointQueue + points
+		local maxhp = self:GetNestMaxHealth()
+		if maxhp > 0 then
+			local points = damage / maxhp * 5
+			attacker.PointQueue = attacker.PointQueue + points
+		end
 
 		local pos = self:GetPos()
 		pos.z = pos.z + 32

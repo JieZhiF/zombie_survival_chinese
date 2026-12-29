@@ -21,7 +21,7 @@ RN._LoadAttempted = RN._LoadAttempted or false
 RN._LoadError = RN._LoadError or nil
 RN._Ready = RN._Ready or false
 RN._ActiveMap = RN._ActiveMap or nil
-RN._TempBspCacheRel = RN._TempBspCacheRel or nil
+RN._TempBspCacheByMap = RN._TempBspCacheByMap or {}
 RN._SyncedObstacles = RN._SyncedObstacles or {}
 RN._SyncedBlockVolumes = RN._SyncedBlockVolumes or {}
 RN._SyncedDoors = RN._SyncedDoors or {}
@@ -165,12 +165,14 @@ local function extractVfsBspToDataCache(mapName, rawBsp)
 	file.CreateDir("d3bot/recast")
 	file.CreateDir("d3bot/recast/bsp_cache")
 
-	local relCache = "d3bot/recast/bsp_cache/" .. sanitizeMapName(mapName) .. ".dat"
+	local safeKey = sanitizeMapName(mapName)
+	local relCache = "d3bot/recast/bsp_cache/" .. safeKey .. ".dat"
 	local osCache = "garrysmod/data/" .. relCache
+	RN._TempBspCacheByMap = RN._TempBspCacheByMap or {}
 	local srcSize = file.Size and file.Size(vfsPath, "GAME") or -1
 	local dstSize = (file.Exists(relCache, "DATA") and file.Size and file.Size(relCache, "DATA")) or -1
 	if srcSize > 0 and dstSize == srcSize then
-		RN._TempBspCacheRel = relCache
+		RN._TempBspCacheByMap[safeKey] = relCache
 		return osCache
 	end
 
@@ -201,7 +203,7 @@ local function extractVfsBspToDataCache(mapName, rawBsp)
 		if file.Delete then file.Delete(relCache) end
 		return nil
 	end
-	RN._TempBspCacheRel = relCache
+	RN._TempBspCacheByMap[safeKey] = relCache
 	return osCache
 end
 
@@ -212,7 +214,9 @@ end
 ---@return string
 function RN.ResolveBspPath(mapName)
 	local raw = tostring(mapName or (game and game.GetMap and game.GetMap()) or "")
-	if raw == "" then return "" end
+	if raw == "" or string.find(raw, "..", 1, true) or string.find(raw, "[/\\%c]") then
+		return ""
+	end
 	if string.sub(raw, -4) ~= ".bsp" then
 		raw = raw .. ".bsp"
 	end
@@ -281,9 +285,11 @@ function RN.Poll()
 	if not ev then return nil end
 	if ev.type == "ready" then
 		RN._Ready = true
-		if RN._TempBspCacheRel and file and file.Delete then
-			file.Delete(RN._TempBspCacheRel)
-			RN._TempBspCacheRel = nil
+		local evKey = sanitizeMapName(ev.map)
+		local tempRel = RN._TempBspCacheByMap and RN._TempBspCacheByMap[evKey]
+		if tempRel and file and file.Delete then
+			file.Delete(tempRel)
+			RN._TempBspCacheByMap[evKey] = nil
 		end
 		RN.SyncBlockVolumes()
 		RN.SyncOpenDoorObstacles()
@@ -296,9 +302,11 @@ function RN.Poll()
 		end
 	elseif ev.type == "error" then
 		RN._Ready = false
-		if RN._TempBspCacheRel and file and file.Delete then
-			file.Delete(RN._TempBspCacheRel)
-			RN._TempBspCacheRel = nil
+		local evKey = sanitizeMapName(ev.map)
+		local tempRel = RN._TempBspCacheByMap and RN._TempBspCacheByMap[evKey]
+		if tempRel and file and file.Delete then
+			file.Delete(tempRel)
+			RN._TempBspCacheByMap[evKey] = nil
 		end
 		RN._LoadError = tostring(ev.error or "unknown error")
 		if D3bot.DebugAI then

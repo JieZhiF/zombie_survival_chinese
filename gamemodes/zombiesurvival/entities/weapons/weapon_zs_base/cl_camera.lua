@@ -39,15 +39,19 @@ local function camAngActive(a)
 	return isangle(a) and (a.p * a.p + a.y * a.y + a.r * a.r) > CAM_IDLE_EPS_SQR
 end
 
+local function IsFinite(n)
+	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+end
+
 function SWEP:CalcView(ply, pos, ang, fov)
 	local ft = FrameTime()
 	if ft <= 0 or ft > 0.1 then return end
 
-	local fovOff = self.CamFOVOffset or 0
-	local fovVel = self.CamFOV_Vel or 0
-	local roll = self.CamRecoilRollVal or 0
-	local rvel = self.CamRecoilRollVel or 0
-	local racc = self.CamRecoilRollAcc or 0
+	local fovOff = IsFinite(self.CamFOVOffset) and self.CamFOVOffset or 0
+	local fovVel = IsFinite(self.CamFOV_Vel) and self.CamFOV_Vel or 0
+	local roll = IsFinite(self.CamRecoilRollVal) and self.CamRecoilRollVal or 0
+	local rvel = IsFinite(self.CamRecoilRollVel) and self.CamRecoilRollVel or 0
+	local racc = IsFinite(self.CamRecoilRollAcc) and self.CamRecoilRollAcc or 0
 
 	-- 静止态早退：镜头后坐力/FOV/滚转均已归零时跳过整套 Verlet 积分与 Angle 分配
 	if math.abs(fovOff) <= CAM_IDLE_EPS and math.abs(fovVel) <= CAM_IDLE_EPS
@@ -71,12 +75,21 @@ function SWEP:CalcView(ply, pos, ang, fov)
 		local stiffness = self.CamRecoilFOVStiffness or 200
 		local damping = self.CamRecoilFOVDamping or 12
 
-		self.CamFOV_Vel = self.CamFOV_Vel + (-self.CamFOVOffset * stiffness - self.CamFOV_Vel * damping) * ft
-		self.CamFOVOffset = self.CamFOVOffset + self.CamFOV_Vel * ft
+		local newFovVel = self.CamFOV_Vel + (-self.CamFOVOffset * stiffness - self.CamFOV_Vel * damping) * ft
+		local newFovOff = self.CamFOVOffset + newFovVel * ft
+		if not IsFinite(newFovVel) or not IsFinite(newFovOff) then
+			newFovVel, newFovOff = 0, 0
+		end
+		self.CamFOV_Vel = math.Clamp(newFovVel, -100, 100)
+		self.CamFOVOffset = math.Clamp(newFovOff, -15, 15)
 
-		-- [MAGIC 限幅] 与枪模弹簧同源：帧率自适应收紧，极端卡顿钳到 0.1
-		local magic
-		if ft > 0.09 then magic = 0.1 else magic = math_min(210, 210 / (ft / 0.015)) end
+		-- [MAGIC 限幅] 与枪模弹簧同源：帧率自适应收紧，平滑过渡避免 ft=0.09 处突变；角度位移单独硬限幅 ±15° 防异常翻转
+		local magic = math_min(210, 210 / (ft / 0.015))
+		if ft > 0.06 then
+			local t = math.Clamp((ft - 0.06) / 0.04, 0, 1)
+			magic = Lerp(t, magic, 0.1)
+		end
+		local camMax = math_min(15, magic)
 
 		-- [镜头角度弹跳] Verlet 积分（ARC9 ThinkVisualRecoil 同式）
 		local k = self.CamRecoilStiffness or 90
@@ -93,7 +106,7 @@ function SWEP:CalcView(ply, pos, ang, fov)
 		local nacc = drag + ret
 		vel = vel + ((acc + nacc) * (ft * 0.5))
 		for i = 1, 3 do
-			cam[i] = math.Clamp(cam[i], -magic, magic)
+			cam[i] = math.Clamp(cam[i], -camMax, camMax)
 			vel[i] = math.Clamp(vel[i], -magic, magic)
 			nacc[i] = math.Clamp(nacc[i], -magic, magic)
 		end
@@ -102,23 +115,29 @@ function SWEP:CalcView(ply, pos, ang, fov)
 		self.CamRecoilAngVel = vel
 		self.CamRecoilAngAcc = nacc
 
-		-- [滚转] 单轴弹簧
+		-- [滚转] 单轴弹簧（与主角度弹簧一致做速度/加速度限幅与 NaN 自愈）
 		roll = roll + rvel * ft + racc * ft * ft * 0.5
 		local rdrag = -(rvel * math.abs(rvel) * 0.5)
 		local rlen = math.max(math.abs(roll), 0.0001)
 		local rret = (-roll * math.abs(roll) * k) + (-roll / rlen * m * 2) + (-rvel * d)
 		local rnacc = rdrag + rret
 		rvel = rvel + ((racc + rnacc) * (ft * 0.5))
-		roll = math.Clamp(roll, -magic, magic)
+		if not IsFinite(roll) or not IsFinite(rvel) or not IsFinite(rnacc) then
+			roll, rvel, rnacc = 0, 0, 0
+		else
+			roll = math.Clamp(roll, -camMax, camMax)
+			rvel = math.Clamp(rvel, -magic, magic)
+			rnacc = math.Clamp(rnacc, -magic, magic)
+		end
 
 		self.CamRecoilRollVal = roll
 		self.CamRecoilRollVel = rvel
 		self.CamRecoilRollAcc = rnacc
 	end
 
-	-- [应用] 角度弹跳 + 滚转叠加到本帧视角
+	-- [应用] 角度弹跳 + 滚转叠加到本帧视角（俯仰角钳制在 ±89° 防翻转）
 	local outang = Angle(ang.p, ang.y, ang.r)
-	outang.p = outang.p + cam.p
+	outang.p = math.Clamp(outang.p + cam.p, -89, 89)
 	outang.y = outang.y + cam.y
 	outang.roll = outang.roll + roll
 

@@ -46,36 +46,50 @@ function ENT:Think()
 
 	-- 展开阶段（状态 0）：播放环境音并生成从手部飞向护盾的冰晶粒子流
 	if self:GetStateEndTime() <= curtime and self:GetState() == 0 then
-		self.AmbientSound:PlayEx(0.8, 100)
+		if self.AmbientSound then
+			self.AmbientSound:PlayEx(0.8, 100)
+		end
 
 		-- 按 0.05 秒间隔限频生成粒子，避免每帧都发射
 		if curtime >= self.NextEmit then
 			self.NextEmit = curtime + 0.05
 
+			local owner = self:GetOwner()
+			if not IsValid(owner) then return end
+
+			local attId = owner:LookupAttachment("anim_attachment_RH")
+			local att = (attId and attId > 0) and owner:GetAttachment(attId) or nil
+			local handpos = att and att.Pos or nil
+			if not handpos then return end
+
 			local pos = self:WorldSpaceCenter()
 			pos.z = pos.z + 8
-			local owner = self:GetOwner()
 			local emitter = ParticleEmitter(pos)
-			local handpos = owner:GetAttachment(owner:LookupAttachment("anim_attachment_RH")).Pos
-			emitter:SetNearClip(16, 24)
+			if emitter and emitter:IsValid() then
+				emitter:SetNearClip(16, 24)
 
-			-- 冰晶粒子：从右手位置飞向护盾中心（带随机扰动），渐大渐透明
-			local particle = emitter:Add("sprites/glow04_noz", handpos)
-			local dir = (pos - handpos + (VectorRand() * 2)):GetNormalized()
-			particle:SetVelocity(dir * math.Rand(120, 125))
-			particle:SetDieTime(math.Rand(0.25, 0.27))
-			particle:SetStartAlpha(math.Rand(230, 250))
-			particle:SetEndAlpha(0)
-			particle:SetStartSize(1)
-			particle:SetEndSize(math.Rand(12, 14))
-			particle:SetColor(0, 140, 255)
+				-- 冰晶粒子：从右手位置飞向护盾中心（带随机扰动），渐大渐透明
+				local particle = emitter:Add("sprites/glow04_noz", handpos)
+				if particle then
+					local dir = (pos - handpos + (VectorRand() * 2)):GetNormalized()
+					particle:SetVelocity(dir * math.Rand(120, 125))
+					particle:SetDieTime(math.Rand(0.25, 0.27))
+					particle:SetStartAlpha(math.Rand(230, 250))
+					particle:SetEndAlpha(0)
+					particle:SetStartSize(1)
+					particle:SetEndSize(math.Rand(12, 14))
+					particle:SetColor(0, 140, 255)
+				end
 
-			-- 结束发射器并主动触发一次 GC，避免粒子对象堆积
-			emitter:Finish() emitter = nil collectgarbage("step", 64)
+				-- 结束发射器并主动触发一次 GC，避免粒子对象堆积
+				emitter:Finish() emitter = nil collectgarbage("step", 64)
+			end
 		end
 	elseif self:GetState() == 1 then
 		-- 完全展开/结束阶段停止环境音
-		self.AmbientSound:Stop()
+		if self.AmbientSound then
+			self.AmbientSound:Stop()
+		end
 	end
 end
 
@@ -89,7 +103,8 @@ function ENT:DrawTranslucent()
 	local scale = math.Clamp((scalar ^ 2)/0.25, 0, 1)
 
 	-- 颜色随护盾血量从蓝（满血）渐变为红（残血）
-	local red = 1 - self:GetObjectHealth()/self:GetMaxObjectHealth()
+	local maxhp = self:GetMaxObjectHealth()
+	local red = maxhp > 0 and (1 - self:GetObjectHealth() / maxhp) or 0
 	render.SetColorModulation(red, 0.7 * (1 - red), 1 - red)
 	-- 基础透明度叠加周期性闪烁效果，并乘以上述阶段缩放
 	local blend = 0.3 + math.abs(math.cos(CurTime())) ^ 2 * 0.1

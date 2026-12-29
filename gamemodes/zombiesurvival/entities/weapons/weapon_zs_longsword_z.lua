@@ -44,10 +44,14 @@ end
 
 -- ==== SecondaryAttack - 右键募兵：随机转化一名符合条件的玩家 ====
 function SWEP:SecondaryAttack()
+    if not SERVER then return end
     if not self:CanUseRecruit() then return end
+
+    local owner = self:GetOwner()
+    if not IsValid(owner) then return end
+
     self.RecruitLastUse = CurTime() -- 记录使用时间
     
-    local owner = self:GetOwner()
     local candidates = {} -- 符合条件的玩家列表
     
     -- 收集可募兵目标：乌鸦、倒地的幸存者或存活的幸存者（排除邪恶骑士 Boss）
@@ -67,9 +71,11 @@ end
 
 -- ==== Reload - 重载献祭：消耗生命为范围内幸存者提供增益 ====
 function SWEP:Reload()
+    if not SERVER then return end
     if not self:CanUseSacrifice() then return end
     
     local owner = self:GetOwner()
+    if not IsValid(owner) then return end
     -- 生命值不足 200 时不可献祭
     if owner:Health() <= 200 then return end
     

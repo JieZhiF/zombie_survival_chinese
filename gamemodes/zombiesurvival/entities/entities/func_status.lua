@@ -39,6 +39,7 @@ function ENT:AcceptInput(name, caller, activator, arg)
 		return true
 	elseif name == "attack" then
 		self:Fire("attack", "", self.TickTime)
+		if not self.On then return true end
 
 		-- 遍历所有存活人类玩家：若其处于本区域内且尚未携带该状态则给予
 		for k,v in pairs(player.GetAll()) do

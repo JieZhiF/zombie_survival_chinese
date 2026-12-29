@@ -31,7 +31,7 @@ ENT.AlwaysGhostable = true
 -- ==== SetObjectHealth - 设置耐久；归零时生成破碎残骸并标记销毁 ====
 function ENT:SetObjectHealth(health)
 	self:SetDTFloat(1, health)
-	if health <= 0 and not self.Destroyed then
+	if SERVER and health <= 0 and not self.Destroyed then
 		self.Destroyed = true
 
 		-- 生成同外观的物理残骸，让其破碎后消失

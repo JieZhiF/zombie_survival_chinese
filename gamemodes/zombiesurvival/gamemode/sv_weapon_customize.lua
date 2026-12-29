@@ -58,6 +58,11 @@ end
 ---@param sender Player
 net.Receive(NET_MSG.WEAPON_CUSTOMIZE, function(_len, sender)
 	if not (IsValid(sender) and sender:IsConnected() and sender:IsValidLivingHuman()) then return end
+
+	local now = CurTime()
+	if (sender._NextWeaponCustomizeNet or 0) > now then return end
+	sender._NextWeaponCustomizeNet = now + 0.1
+
 	if not canCustomizeAtRemantler(sender) then
 		GAMEMODE:ConCommandErrorMessage(sender, translate.ClientGet(sender, "need_to_be_near_remantler"))
 		return
@@ -69,6 +74,7 @@ net.Receive(NET_MSG.WEAPON_CUSTOMIZE, function(_len, sender)
 	local resetAll = net.ReadBool()
 	local slotId = net.ReadString()
 	local optionId = net.ReadString()
+	if #slotId > 64 or #optionId > 512 then return end
 
 	if resetAll then
 		persistAndApplyWeaponState(sender, wep, {})

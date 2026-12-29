@@ -181,23 +181,27 @@ function SWEP:SecondaryAttack()
 		self:GetOwner():SetGravity(0.2)
 		self:GetOwner():SetFriction(0.01)
 		local ownerplayer = self:GetOwner()
-		-- 冲刺途中死亡则恢复重力/摩擦
-		hook.Add( "DoPlayerDeath", "remove_energy_sword_float", function(ply, a, dmg)
-			if ply == ownerplayer  then 
-			ownerplayer:SetGravity(1)
-			ownerplayer:SetFriction(1)
-			hook.Remove( "DoPlayerDeath", "remove_energy_sword_float" )
+		local hookName = "remove_energy_sword_float_" .. ownerplayer:EntIndex()
+		-- 冲刺途中死亡则恢复重力/摩擦（按玩家索引隔离钩子名，防多玩家互覆）
+		hook.Add( "DoPlayerDeath", hookName, function(ply, a, dmg)
+			if ply == ownerplayer then
+				if IsValid(ownerplayer) then
+					ownerplayer:SetGravity(1)
+					ownerplayer:SetFriction(1)
+				end
+				hook.Remove( "DoPlayerDeath", hookName )
 			end
 		end )
-		-- 0.75 秒后强制结束冲刺状态并恢复物理属性
-		timer.Simple( 0.75, function() 
-			if self and self:IsValid() and self:GetOwner() and self:GetOwner():IsValid() and self:GetOwner():IsPlayer() and self:GetOwner():Alive() then 
-				self:GetOwner():SetGravity(1)
-				self:GetOwner():SetFriction(1)
+		-- 0.75 秒后强制结束冲刺状态并恢复物理属性（即使切枪/丢枪/武器被移除也复位）
+		timer.Simple( 0.75, function()
+			hook.Remove( "DoPlayerDeath", hookName )
+			if IsValid(ownerplayer) then
+				ownerplayer:SetGravity(1)
+				ownerplayer:SetFriction(1)
+			end
+			if IsValid(self) then
 				self.SwiftStriking = false
-				--self:GetOwner():SetMoveType(MOVETYPE_NONE)
-				--self:GetOwner():SetLocalVelocity(Vector(0,0,0))
-			end 
+			end
 		end)
 		
     end

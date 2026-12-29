@@ -80,6 +80,9 @@ function ENT:AltUse(activator, tr)
 end
 
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	--pl:GiveEmptyWeapon("weapon_zs_barricadekit")
 	pl:GiveAmmo(1, "SniperRound")
 

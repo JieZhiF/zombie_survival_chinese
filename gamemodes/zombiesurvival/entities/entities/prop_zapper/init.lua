@@ -122,8 +122,8 @@ end
 
 -- ==== Use - 使用：认领电击器或存入脉冲弹药 ====
 function ENT:Use(activator, caller)
-	-- 移除中/非玩家/已被破坏（材质被替换）时拒绝使用
-	if self.Removing or not activator:IsPlayer() or self:GetMaterial() ~= "" then return end
+	-- 移除中/非玩家/死亡/已被破坏（材质被替换）时拒绝使用
+	if self.Removing or not activator:IsPlayer() or not activator:Alive() or self:GetMaterial() ~= "" then return end
 
 	if activator:Team() == TEAM_HUMAN then
 		if self:GetObjectOwner():IsValid() then
@@ -153,6 +153,9 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器、部署弹药与剩余脉冲弹药 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon(self.SWEP)
 	pl:GiveAmmo(1, self.DeployableAmmo)
 

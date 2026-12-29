@@ -132,6 +132,9 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还发射器武器与弹药，将当前状态记录进打包物品列表后移除 ====
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon("weapon_zs_ffemitter")
 	pl:GiveAmmo(1, "slam")
 

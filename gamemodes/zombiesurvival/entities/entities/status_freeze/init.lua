@@ -41,7 +41,6 @@ function ENT:Extend(fTime)
 		self:SetDuration(self:GetDuration() + fTime)
 		SyncFreezeEnd(self, self:GetOwner(), self.DieTime)
 	end
-	Msg("[FREEZE-DBG] 状态累加 -> 剩余 " .. self:GetRemaining() .. "s 阶段=" .. self:GetStage() .. "\n")
 end
 
 -- ==== PlayerSet - 状态附加到玩家：记录开始时间并注册服务端钩子 ====
@@ -57,7 +56,6 @@ function ENT:PlayerSet(pPlayer, bExists)
 	if pPlayer:IsValid() then
 		pPlayer:PrintMessage(HUD_PRINTTALK, "[冰冻] 冰冻开始生效 (减速 40%)")
 	end
-	Msg("[FREEZE-DBG] 状态附加到 " .. (pPlayer:IsValid() and pPlayer:Name() or "?") .. " 时长=" .. self:GetDuration() .. "s\n")
 end
 
 -- ==== Move - 移动钩子：阶段1/2按阶段比例减速 ====
@@ -90,7 +88,6 @@ function ENT:Think()
 
 	-- 死亡立即解除冰冻
 	if not owner:Alive() then
-		Msg("[FREEZE-DBG] " .. owner:Name() .. " 死亡, 解除冰冻\n")
 		self:Remove()
 		return
 	end
@@ -104,7 +101,6 @@ function ENT:Think()
 		elseif stage == 3 then
 			owner:PrintMessage(HUD_PRINTTALK, "[冰冻] 完全冻结! 无法移动和攻击")
 		end
-		Msg("[FREEZE-DBG] " .. owner:Name() .. " 阶段 " .. (self.LastStage or 1) .. " -> " .. stage .. " 剩余=" .. self:GetRemaining() .. "s\n")
 	end
 	self.LastStage = stage
 
@@ -133,7 +129,6 @@ function ENT:CreateSpikes()
 		spike:SetPos(owner:GetPos())
 		spike:Spawn()
 		self.Spike = spike
-		Msg("[FREEZE-DBG] " .. owner:Name() .. " 完全冻结, 生成 env_protrusionspike 冰刺\n")
 	end
 end
 

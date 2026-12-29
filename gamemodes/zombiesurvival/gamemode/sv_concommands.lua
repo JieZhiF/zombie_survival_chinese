@@ -36,10 +36,20 @@ function GM:ConCommandErrorMessage(pl, message)
 	self:SendUISound(pl, 1)
 end
 
+-- 轻量级每玩家命令节流辅助（防刷屏触发 CPU/网络/通知开销）
+local function CanRunConCommand(pl, key, cooldown)
+	local now = CurTime()
+	local field = "_NextCmd_" .. key
+	if (pl[field] or 0) > now then return false end
+	pl[field] = now + cooldown
+	return true
+end
+
 -- 处理玩家从点数商店或废料商店购买物品的指令
 concommand.Add("zs_pointsshopbuy", function(sender, command, arguments)
 	-- 验证发送者是否有效、已连接且是存活的人类玩家
 	if not (sender:IsValid() and sender:IsConnected() and sender:IsValidLivingHuman()) or #arguments == 0 then return end
+	if not CanRunConCommand(sender, "pointsshopbuy", 0.05) then return end
 	local arg2 = arguments[2]
 	local usescrap = arg2 == "scrap"
 	local requestedAmount = usescrap and arguments[3] or (tonumber(arg2) and arg2 or arguments[3])
@@ -246,6 +256,7 @@ end)
 concommand.Add("zs_dismantle", function(sender, command, arguments)
 	-- 验证发送者是否有效、已连接且是存活的人类玩家
 	if not (sender:IsValid() and sender:IsConnected() and sender:IsValidLivingHuman()) then return end
+	if not CanRunConCommand(sender, "dismantle", 0.1) then return end
 
 	local invitem, itypecat, potinv
 	-- 检查是否有指定要拆解的库存物品
@@ -278,9 +289,10 @@ concommand.Add("zs_dismantle", function(sender, command, arguments)
 
 		potinv = GAMEMODE.Breakdowns[contents]
 	else
-		-- 拆解库存物品：检查是否为可拆解的小饰品
+		-- 拆解库存物品：检查是否为允许拆解的小饰品（PermitDismantle 为 true 方可拆解）
 		itypecat = GAMEMODE:GetInventoryItemType(invitem)
-		if itypecat ~= INVCAT_TRINKETS or GAMEMODE.ZSInventoryItemData[invitem].PermitDismantle then
+		local itemdata = GAMEMODE.ZSInventoryItemData[invitem]
+		if itypecat ~= INVCAT_TRINKETS or not (itemdata and itemdata.PermitDismantle) then
 			GAMEMODE:ConCommandErrorMessage(sender, translate.ClientGet(sender, "cannot_dismantle"))
 			return
 		end
@@ -329,6 +341,7 @@ end)
 concommand.Add("zs_upgrade", function(sender, command, arguments)
 	-- 验证发送者是否有效、已连接且是存活的人类玩家
 	if not (sender:IsValid() and sender:IsConnected() and sender:IsValidLivingHuman()) then return end
+	if not CanRunConCommand(sender, "upgrade", 0.1) then return end
 
 	-- 玩家必须靠近重构台
 	if not sender:NearRemantler() then
@@ -504,6 +517,8 @@ end)
 
 -- 处理玩家丢弃武器的指令
 concommand.Add("zsdropweapon", function(sender, command, arguments)
+	if not (sender:IsValid() and sender:IsConnected()) then return end
+
 	-- 僵尸逃生模式下特殊处理：尝试丢弃精英手枪或刀
 	local currentwep = sender:GetActiveWeapon()
 	if GAMEMODE.ZombieEscape then
@@ -518,7 +533,7 @@ concommand.Add("zsdropweapon", function(sender, command, arguments)
 	end
 
 	-- 验证玩家状态和丢弃冷却时间
-	if not (sender:IsValid() and sender:Alive() and sender:Team() == TEAM_HUMAN) or CurTime() < (sender.NextWeaponDrop or 0) or GAMEMODE.ZombieEscape then return end
+	if not (sender:Alive() and sender:Team() == TEAM_HUMAN) or CurTime() < (sender.NextWeaponDrop or 0) then return end
 	sender.NextWeaponDrop = CurTime() + 0.15
 
 	-- 检查是否有指定要丢弃的库存物品
@@ -599,6 +614,7 @@ concommand.Add("zsgiveammo", function(sender, command, arguments)
 
 	-- 验证玩家状态
 	if not sender:IsValid() or not sender:Alive() or sender:Team() ~= TEAM_HUMAN then return end
+	if not CanRunConCommand(sender, "giveammo", 0.1) then return end
 
 	-- 获取弹药类型并验证
 	local ammotype = arguments[1]
@@ -655,6 +671,7 @@ concommand.Add("zsgiveweapon", function(sender, command, arguments)
 
 	-- 验证玩家状态
 	if not (sender:IsValid() and sender:Alive() and sender:Team() == TEAM_HUMAN) then return end
+	if not CanRunConCommand(sender, "giveweapon", 0.15) then return end
 
 	-- 检查是否有指定要给予的库存物品
 	-- 传参协议（与 zsgiveammo / zsdropweapon / vgui/pinventory.lua 对齐）：
@@ -696,6 +713,7 @@ concommand.Add("zsgiveweaponclip", function(sender, command, arguments)
 
 	-- 验证玩家状态
 	if not (sender:IsValid() and sender:Alive() and sender:Team() == TEAM_HUMAN) then return end
+	if not CanRunConCommand(sender, "giveweaponclip", 0.15) then return end
 
 	-- 获取当前武器
 	local currentwep = sender:GetActiveWeapon()
@@ -751,6 +769,7 @@ concommand.Add("zs_resupplyammotype", function(sender, command, arguments)
 
 	-- 验证玩家状态
 	if not (sender:IsValid() and sender:Alive() and sender:Team() == TEAM_HUMAN) then return end
+	if not CanRunConCommand(sender, "resupplyammotype", 0.1) then return end
 
 	-- 设置补给弹药选择（"default" 表示恢复默认）
 	local ammotype = arguments[1]
@@ -761,7 +780,7 @@ end)
 
 -- 管理员指令：检查地图中的传送门、按钮、门实体数量
 concommand.Add("zs_shitmap_check", function(sender, command, arguments)
-	if not sender:IsAdmin() then return end
+	if not IsValid(sender) or not sender:IsAdmin() then return end
 
 	-- 统计各种实体的数量
 	local teleporters = ents.FindByClass("trigger_teleport")
@@ -774,7 +793,7 @@ end)
 
 -- 超级管理员指令：传送到指定的传送门
 concommand.Add("zs_shitmap_toteleport", function(sender, command, arguments)
-	if not sender:IsSuperAdmin() then return end
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	local ent = ents.FindByClass("trigger_teleport")[tonumber(arguments[1])]
 	if ent then
@@ -784,7 +803,7 @@ end)
 
 -- 超级管理员指令：启用所有传送门
 concommand.Add("zs_shitmap_teleport_on", function(sender, command, arguments)
-	if not sender:IsSuperAdmin() then return end
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	for _, ent in pairs(ents.FindByClass("trigger_teleport")) do
 		ent:Fire("enable", "", 0)
@@ -793,16 +812,16 @@ end)
 
 -- 超级管理员指令：禁用所有传送门
 concommand.Add("zs_shitmap_teleport_off", function(sender, command, arguments)
-	if not sender:IsSuperAdmin() then return end
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	for _, ent in pairs(ents.FindByClass("trigger_teleport")) do
-		ent:Fire("enable", "", 0)
+		ent:Fire("disable", "", 0)
 	end
 end)
 
 -- 超级管理员指令：传送到指定的按钮
 concommand.Add("zs_shitmap_tobutton", function(sender, command, arguments)
-	if not sender:IsSuperAdmin() then return end
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	local ent = ents.FindByClass("func_button")[tonumber(arguments[1])]
 	if ent then
@@ -812,7 +831,7 @@ end)
 
 -- 超级管理员指令：传送到指定的门或移动平台
 concommand.Add("zs_shitmap_tomover", function(sender, command, arguments)
-	if not sender:IsSuperAdmin() then return end
+	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
 
 	local entities = ents.FindByClass("func_door_rotating")
 	table.Add(entities, ents.FindByClass("func_movelinear"))
@@ -827,6 +846,7 @@ end)
 concommand.Add("zs_mutationshop_click", function(sender, command, arguments)
 	-- 验证发送者是否有效、已连接且有参数
 	if not (sender:IsValid() and sender:IsConnected()) or #arguments == 0 then return end
+	if not CanRunConCommand(sender, "mutationshop", 0.15) then return end
 	sender.UsedMutations = sender.UsedMutations or {}
 	-- 注释掉的代码：原本检查是否还有人类存活，若有则阻止购买
 	--[[for _, pl in pairs(player.GetAll(TEAM_HUMAN)) do

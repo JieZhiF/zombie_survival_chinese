@@ -62,8 +62,8 @@ end
 -- ==== Use - 玩家使用（认领）炸药包 ====
 -- 布防期后，人类可认领无主或属于自己的炸药包，并获得引爆遥控器
 function ENT:Use(activator, caller)
-	-- 已爆炸/已被引爆/使用者非人类/已被别的炸药包覆盖材质时拒绝认领
-	if self.Exploded or self:GetExplodeTime() ~= 0 or not activator:IsPlayer() or activator:Team() ~= TEAM_HUMAN or self:GetMaterial() ~= "" then return end
+	-- 已爆炸/已被引爆/使用者非人类/死亡/已被别的炸药包覆盖材质时拒绝认领
+	if self.Exploded or self:GetExplodeTime() ~= 0 or not activator:IsPlayer() or not activator:Alive() or activator:Team() ~= TEAM_HUMAN or self:GetMaterial() ~= "" then return end
 
 	-- 无主炸药包或本人自己的炸药包可以认领
 	if self:GetOwner() == activator or not self:GetOwner():IsValid() then
@@ -132,6 +132,9 @@ end
 -- ==== OnPackedUp - 收起完成回调 ====
 -- 返还炸药包武器与 1 发弹药后移除自身
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Exploded or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon("weapon_zs_detpack")
 	pl:GiveAmmo(1, "sniperpenetratedround")
 

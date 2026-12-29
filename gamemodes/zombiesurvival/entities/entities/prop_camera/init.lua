@@ -77,6 +77,9 @@ end
 -- ==== OnPackedUp - 收起完成回调 ====
 -- 返还摄像头武器、1 发摄像机弹药，并把剩余血量记录进背包物品后移除自身
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon(self.SWEP)
 	pl:GiveAmmo(1, "camera")
 

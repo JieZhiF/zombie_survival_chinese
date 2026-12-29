@@ -190,6 +190,16 @@ local function Run(maxIssues)
 	MsgN("[ZS-AUDIT] 明细已写入 data/zs_weapon_audit.txt")
 end
 
+local nextAuditTime = 0
 concommand.Add("zs_weapon_audit", function(ply, cmd, args)
+	if IsValid(ply) and not ply:IsSuperAdmin() then return end
+
+	local now = RealTime()
+	if now < nextAuditTime then
+		MsgN("[ZS-AUDIT] 命令冷却中，请稍后再试")
+		return
+	end
+	nextAuditTime = now + 10
+
 	Run(args[1])
 end, nil, "审计全武器枪口锚点，结果写入 data/zs_weapon_audit.txt。参数：可选的问题条数上限")

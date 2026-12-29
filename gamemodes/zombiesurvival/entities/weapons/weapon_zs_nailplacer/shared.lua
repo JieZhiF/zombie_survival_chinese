@@ -53,6 +53,7 @@ function SWEP:PrimaryAttack()
 	if CLIENT then return end
 
 	local owner = self:GetOwner()
+	if not IsValid(owner) then return end
 	if not self.CanUseNailPlacer(owner) then return end
 
 	self:SetNextPrimaryFire(CurTime() + 0.5)
@@ -64,6 +65,7 @@ end
 -- R 键：启动计时器（sigilplacer 同款模式）
 function SWEP:Reload()
 	local owner = self:GetOwner()
+	if not IsValid(owner) then return end
 	if not self.CanUseNailPlacer(owner) then return end
 
 	if CLIENT then return end
@@ -82,6 +84,10 @@ function SWEP:Think()
 	if not self.StartReload then return end
 
 	local owner = self:GetOwner()
+	if not IsValid(owner) then
+		self.StartReload = nil
+		return
+	end
 
 	-- 松开了 R：短按，拆最近一颗
 	if not owner:KeyDown(IN_RELOAD) then
@@ -181,7 +187,12 @@ function SWEP:Think()
 
 
 
-		local function RemoveNextNail(parent, callback)
+		local function RemoveNextNail(parent, callback, attempts)
+			attempts = (attempts or 0) + 1
+			if attempts > 32 or not IsValid(parent) then
+				callback()
+				return
+			end
 
 			local nail = parent:GetFirstNail()
 
@@ -194,10 +205,13 @@ function SWEP:Think()
 
 			if parent:RemoveNail(nail, nil, owner) then
 				removed = removed + 1
+			else
+				callback()
+				return
 			end
 
 			-- 等待 RemoveNail 完成
-			timer.Simple(0.05, function() RemoveNextNail (parent, callback) end)
+			timer.Simple(0.05, function() RemoveNextNail(parent, callback, attempts) end)
 		end
 		local list = {}
 
@@ -212,7 +226,9 @@ function SWEP:Think()
 
 			if not parent then
 
-				owner:PrintTranslatedMessage(HUD_PRINTTALK, "nailplacer_removed_all", total, removed)
+				if IsValid(owner) then
+					owner:PrintTranslatedMessage(HUD_PRINTTALK, "nailplacer_removed_all", total, removed)
+				end
 				return
 			end
 

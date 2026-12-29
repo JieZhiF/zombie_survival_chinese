@@ -67,7 +67,8 @@ end
 function SWEP:ThinkRecoil()
 	local ct = CurTime()
 	local ft = FrameTime()
-	if ft == 0 then return end
+	if ft <= 0 then return end
+	if ft > 0.1 then ft = 0.1 end
 
 	local last_shot = self.last_shot_time or 0
 	local recoil_amount = self.RecoilAmount or 0
@@ -81,19 +82,20 @@ function SWEP:ThinkRecoil()
 		end
 	end
 
-	-- 2. [实际轨] 后坐力累积指数衰减（ARC9式 ru - ft*ru*10）：共享域执行保证双端一致
+	-- 2. [实际轨] 后坐力累积指数衰减（exp 形式防掉帧符号翻转与发散）：共享域执行保证双端一致
 	local bu = self.RecoilAccumUp or 0
 	local bs = self.RecoilAccumSide or 0
 	if bu ~= 0 or bs ~= 0 then
-		bu = bu - ft * bu * 10
-		bs = bs - ft * bs * 10
+		local decay = math.exp(-ft * 10)
+		bu = bu * decay
+		bs = bs * decay
 		self.RecoilAccumUp = math.abs(bu) < 0.001 and 0 or bu
 		self.RecoilAccumSide = math.abs(bs) < 0.001 and 0 or bs
 	end
 
 	-- 3. 连射计数重置 (停火超过自动回正时间后重置)
 	local autoTime = self.RecoilAutoControlTime or 0.1
-	if (ct - self.last_shot_time) > autoTime then
+	if (ct - last_shot) > autoTime then
 		self.ShotCount = 0
 	end
 

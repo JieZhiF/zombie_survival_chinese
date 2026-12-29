@@ -67,7 +67,9 @@ end
 
 function ENT:SetMessageID(id)
 	self:SetDTInt(0, id)
-	self.WorldHint:SetHint(self:GetMessage())
+	if IsValid(self.WorldHint) then
+		self.WorldHint:SetHint(self:GetMessage())
+	end
 end
 
 function ENT:AltUse(activator, tr)
@@ -75,6 +77,9 @@ function ENT:AltUse(activator, tr)
 end
 
 function ENT:OnPackedUp(pl)
+	if self.Destroyed or self.Removing or self.PackedUp then return true end
+	self.PackedUp = true
+
 	pl:GiveEmptyWeapon("weapon_zs_messagebeacon")
 	pl:GiveAmmo(1, "striderminigun")
 

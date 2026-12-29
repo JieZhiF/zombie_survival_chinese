@@ -56,7 +56,9 @@ end
 net.Receive(NET_MSG.REMANTLERCONTENT, function(length)
 	local ent = net.ReadEntity()
 	local readstring = net.ReadString()
+	if not IsValid(ent) then return end
 
+	local weptbl = readstring ~= "" and weapons.Get(readstring) or nil
 	ent.WepClass = readstring ~= "" and readstring or nil
-	ent.Contents = readstring ~= "" and weapons.Get(readstring).PrintName or "EMPTY"
+	ent.Contents = weptbl and weptbl.PrintName or "EMPTY"
 end)

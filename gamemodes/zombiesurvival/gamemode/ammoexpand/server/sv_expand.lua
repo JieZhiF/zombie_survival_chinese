@@ -50,9 +50,11 @@ end
 function M_Player:GiveAmmo(amount, id_or_name, suppress_sound)
 	local id = GetIDFromNameOrID(id_or_name)
 	if id then
+		amount = tonumber(amount)
+		if not amount or amount ~= amount or amount <= 0 then return end
 		local et = E_GetTable(self)
 		if not et.ca then et.ca = {} end
-		et.ca[id] = (self.ca[id] or 0) + amount
+		et.ca[id] = math.min(math.floor((self.ca[id] or 0) + amount), 65535)
 
 		self:UpdateCustomAmmoCount(id)
 
@@ -71,6 +73,8 @@ end
 function M_Player:RemoveAmmo(amount, id_or_name)
 	local id = GetIDFromNameOrID(id_or_name)
 	if id then
+		amount = tonumber(amount)
+		if not amount or amount ~= amount or amount <= 0 then return end
 		local et = E_GetTable(self)
 		if not et.ca then et.ca = {} end
 		et.ca[id] = math.max((self.ca[id] or 0) - amount, 0)
@@ -87,9 +91,11 @@ end
 function M_Player:SetAmmo(amount, id_or_name)
 	local id = GetIDFromNameOrID(id_or_name)
 	if id then
+		amount = tonumber(amount)
+		if not amount or amount ~= amount then return end
 		local et = E_GetTable(self)
 		if not et.ca then et.ca = {} end
-		et.ca[id] = amount
+		et.ca[id] = math.Clamp(math.floor(amount), 0, 65535)
 
 		self:UpdateCustomAmmoCount(id)
 	else
@@ -125,6 +131,6 @@ end
 function M_Player:UpdateCustomAmmoCount(index)
 	net.Start(NET_MSG.CUSAMMO)
 	net.WriteUInt(index - 128, 6)
-	net.WriteUInt(self.ca and self.ca[index] or 0, 10)
+	net.WriteUInt(math.Clamp(math.floor(self.ca and self.ca[index] or 0), 0, 65535), 16)
 	net.Send(self)
 end

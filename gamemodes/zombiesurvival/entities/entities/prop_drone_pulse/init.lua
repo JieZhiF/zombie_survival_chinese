@@ -12,7 +12,7 @@ function ENT:FireTurret(src, dir)
 	-- 冷却结束且持有弹药时才可开火
 	if self:GetNextFire() <= CurTime() then
 		local curammo = self:GetAmmo()
-		if curammo > 0 then
+		if curammo >= 2 then
 			-- 冷却 0.36 秒，每次射击消耗 2 发弹药
 			self:SetNextFire(CurTime() + 0.36)
 			self:SetAmmo(curammo - 2)

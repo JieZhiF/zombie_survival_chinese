@@ -1145,13 +1145,19 @@ end
 	参数：za, zb - 两个僵尸玩家，返回值：za是否应排zb前
 ]]
 local function BossZombieSort(za, zb)
-	local ascore = za.WaveBarricadeDamage * 0.05 + za.WaveHumanDamage
-	local bscore = zb.WaveBarricadeDamage * 0.05 + zb.WaveHumanDamage
+	local ascore = (za.WaveBarricadeDamage or 0) * 0.05 + (za.WaveHumanDamage or 0)
+	local bscore = (zb.WaveBarricadeDamage or 0) * 0.05 + (zb.WaveHumanDamage or 0)
 	if ascore == bscore then
 		return za:Deaths() < zb:Deaths()
 	end
 
 	return ascore > bscore
+end
+
+local function IsValidBossCandidate(ent)
+	if not IsValid(ent) or not ent:IsPlayer() or ent:Team() ~= TEAM_UNDEAD then return false end
+	local classtab = ent.GetZombieClassTable and ent:GetZombieClassTable()
+	return classtab ~= nil and not classtab.Boss
 end
 
 
@@ -1161,43 +1167,39 @@ end
 	参数：amount - Boss数量
 ]]
 function GM:SpawnMultipleBosses(amount)
-    local candidates = {}
-    local zombies = {}
-    
-    for _, ent in pairs(team.GetPlayers(TEAM_UNDEAD)) do
-        -- 【修改】删除了 ent:Alive() 检查
-        -- 只要不是 Boss 且开启了 boss 选项的玩家都有资格，无论死活
-        if not ent:GetZombieClassTable().Boss then 
-            if ent:GetInfo("zs_nobosspick") == "0" and not ent.ZSAFKSent then
-                table.insert(zombies, ent)
-            end
-        end
-    end
+	if not amount or amount <= 0 then return end
+	local zombies = {}
 
-    -- 如果没有玩家，则从机器人中选择（排除婴儿机器人）
-    if #zombies == 0 and D3bot and D3bot.GetBots then
-        for _, ent in pairs(D3bot.GetBots()) do
-            if IsValid(ent) and ent:Team() == TEAM_UNDEAD and not ent:GetZombieClassTable().Boss
-                and not (ent.D3bot_IsBabyBot and ent:D3bot_IsBabyBot())
-                and not ent.D3bot_BabyBot and not ent.IsBabyBot and not ent.D3bot_BabyOwner then
-                table.insert(zombies, ent)
-            end
-        end
-    end
+	for _, ent in pairs(team.GetPlayers(TEAM_UNDEAD)) do
+		-- 仅允许有效且位于亡灵阵营的非 Boss 玩家参与（无论死活，排除偏好拒绝与 AFK）
+		if IsValidBossCandidate(ent) and ent:GetInfo("zs_nobosspick") == "0" and not ent.ZSAFKSent then
+			table.insert(zombies, ent)
+		end
+	end
 
-    if #zombies == 0 then return end
+	-- 如果没有玩家候选，则仅从亡灵阵营机器人中选择（排除婴儿机器人）
+	if #zombies == 0 and D3bot and D3bot.GetBots then
+		for _, ent in pairs(D3bot.GetBots()) do
+			if IsValidBossCandidate(ent)
+				and not (ent.D3bot_IsBabyBot and ent:D3bot_IsBabyBot())
+				and not ent.D3bot_BabyBot and not ent.IsBabyBot and not ent.D3bot_BabyOwner then
+				table.insert(zombies, ent)
+			end
+		end
+	end
 
-    -- 排序
-    table.sort(zombies, BossZombieSort)
+	if #zombies == 0 then return end
 
-    local spawn_count = math.min(amount, #zombies)
-    for i = 1, spawn_count do
-        local player_to_become_boss = zombies[i]
-        -- 这里依然建议加 isValid 检查，但不需要 Alive
-        if player_to_become_boss and player_to_become_boss:IsValid() then
-            self:SpawnBossZombie(player_to_become_boss, false)
-        end
-    end
+	-- 排序
+	table.sort(zombies, BossZombieSort)
+
+	local spawn_count = math.min(amount, #zombies)
+	for i = 1, spawn_count do
+		local player_to_become_boss = zombies[i]
+		if IsValid(player_to_become_boss) and player_to_become_boss:Team() == TEAM_UNDEAD then
+			self:SpawnBossZombie(player_to_become_boss, false)
+		end
+	end
 end
 
 --[[
@@ -1210,17 +1212,19 @@ function GM:SpawnBossZombie(bossplayer, silent, bossindex, triggerboss)
 		bossplayer = self:CalculateNextBoss()
 	end
 
-	if not bossplayer then return end
+	-- 强制阵营与有效性双保险：严禁将人类/旁观者或无效实体转换为 Boss
+	if not IsValid(bossplayer) or not bossplayer:IsPlayer() or bossplayer:Team() ~= TEAM_UNDEAD then return end
 
 	if not bossindex then
 		bossindex = bossplayer:GetBossZombieIndex()
 	end
 
-	if bossindex == -1 then return end
+	local bossclasstab = bossindex and bossindex ~= -1 and self.ZombieClasses and self.ZombieClasses[bossindex]
+	if not bossclasstab then return end
 
 	if not triggerboss then
 		bossplayer.BossDeathNotification = true
-		GAMEMODE.StatTracking:IncreaseElementKV(STATTRACK_TYPE_ZOMBIECLASS, GAMEMODE.ZombieClasses[bossindex].Name, "BossSpawn", 1)
+		GAMEMODE.StatTracking:IncreaseElementKV(STATTRACK_TYPE_ZOMBIECLASS, bossclasstab.Name, "BossSpawn", 1)
 	end
 
 	self.LastBossZombieSpawned = self:GetWave()
@@ -1250,7 +1254,7 @@ end
 	参数：pl-玩家对象，classname-迷你BOSS职业名称（CLASS.Name）
 ]]
 function GM:SpawnMiniBoss(pl, classname)
-	if not pl:IsValid() or not classname then return end
+	if not IsValid(pl) or not pl:IsPlayer() or not classname then return end
 
 	local classtab = self.ZombieClasses[classname]
 	if not classtab or not classtab.MiniBoss then return end
@@ -1520,67 +1524,72 @@ GM.LastCalculatedBossTime = 0
 	参数：无；返回值：Player|nil
 ]]
 function GM:CalculateNextBoss()
-    local livingbosses = 0
-    local zombies = {}
+	local livingbosses = 0
+	local zombies = {}
 
-    -- 1. 遍历所有玩家
-    for _, ent in pairs(team.GetPlayers(TEAM_UNDEAD)) do
-        if ent:GetZombieClassTable().Boss then
-            -- 如果是 Boss，我们只统计数量，不加入候选列表
-            if ent:Alive() then
-                livingbosses = livingbosses + 1
-            end
-            -- 注意：这里删除了 "if livingbosses >= 9 then return end"
-            -- 我们希望无论 Boss 有多少，都要算出“如果不满员，下一个该是谁”
-        else
-            -- 如果不是 Boss，检查是否开启了不当 Boss 选项（AFK 玩家也不参与选拔）
-            if ent:GetInfo("zs_nobosspick") == "0" and not ent.ZSAFKSent then
-                table.insert(zombies, ent)
-            end
-        end
-    end
+	-- 1. 仅遍历亡灵阵营玩家
+	for _, ent in pairs(team.GetPlayers(TEAM_UNDEAD)) do
+		if IsValid(ent) and ent:IsPlayer() and ent:Team() == TEAM_UNDEAD then
+			local classtab = ent.GetZombieClassTable and ent:GetZombieClassTable()
+			if classtab then
+				if classtab.Boss then
+					-- 如果是 Boss，只统计数量，不加入候选列表
+					if ent:Alive() then
+						livingbosses = livingbosses + 1
+					end
+				elseif ent:GetInfo("zs_nobosspick") == "0" and not ent.ZSAFKSent then
+					-- 非 Boss 且未禁用被选为 Boss、非 AFK
+					table.insert(zombies, ent)
+				end
+			end
+		end
+	end
 
-    -- 2. 如果没有人类玩家候选，尝试从 BOT 中获取（排除婴儿机器人）
-    if #zombies == 0 and D3bot and D3bot.GetBots then
-        for _, ent in pairs(D3bot.GetBots()) do
-            if IsValid(ent) and ent:Team() == TEAM_UNDEAD and not ent:GetZombieClassTable().Boss
-                and not (ent.D3bot_IsBabyBot and ent:D3bot_IsBabyBot())
-                and not ent.D3bot_BabyBot and not ent.IsBabyBot and not ent.D3bot_BabyOwner then
-                table.insert(zombies, ent)
-            end
-        end
-    end
+	-- 2. 如果没有玩家候选，尝试从亡灵阵营 BOT 中获取（排除婴儿机器人）
+	if #zombies == 0 and D3bot and D3bot.GetBots then
+		for _, ent in pairs(D3bot.GetBots()) do
+			if IsValidBossCandidate(ent)
+				and not (ent.D3bot_IsBabyBot and ent:D3bot_IsBabyBot())
+				and not ent.D3bot_BabyBot and not ent.IsBabyBot and not ent.D3bot_BabyOwner then
+				table.insert(zombies, ent)
+			end
+		end
+	end
 
-    -- 3. 排序选出分数最高的
-    table.sort(zombies, BossZombieSort)
-    local newboss = zombies[1]
-    local newbossclass = ""
+	-- 3. 排序选出分数最高的
+	table.sort(zombies, BossZombieSort)
+	local newboss = zombies[1]
+	local newbossclass = ""
 
-    if newboss and newboss:IsValid() then 
-        newbossclass = GAMEMODE.ZombieClasses[newboss:GetBossZombieIndex()].Name 
-    end
+	if IsValid(newboss) and newboss:Team() == TEAM_UNDEAD then
+		local bidx = newboss:GetBossZombieIndex()
+		local bcls = bidx and bidx ~= -1 and self.ZombieClasses and self.ZombieClasses[bidx]
+		if bcls then
+			newbossclass = bcls.Name
+		else
+			newboss = nil
+		end
+	else
+		newboss = nil
+	end
 
-    -- 4. 广播下一个 Boss 是谁 (用于 UI 显示，状态未变化时去重不发包)
-    local broadcastEnt = (newboss and newboss:IsValid()) and newboss or NULL
-    if broadcastEnt ~= self._LastBroadcastNextBoss or newbossclass ~= self._LastBroadcastNextBossClass then
-        self._LastBroadcastNextBoss = broadcastEnt
-        self._LastBroadcastNextBossClass = newbossclass
-        net.Start(NET_MSG.NEXTBOSS)
-        net.WriteEntity(broadcastEnt)
-        net.WriteString(newbossclass)
-        net.Broadcast()
-    end
+	-- 4. 广播下一个 Boss 是谁 (用于 UI 显示，状态未变化时去重不发包)
+	local broadcastEnt = IsValid(newboss) and newboss or NULL
+	if broadcastEnt ~= self._LastBroadcastNextBoss or newbossclass ~= self._LastBroadcastNextBossClass then
+		self._LastBroadcastNextBoss = broadcastEnt
+		self._LastBroadcastNextBossClass = newbossclass
+		net.Start(NET_MSG.NEXTBOSS)
+		net.WriteEntity(broadcastEnt)
+		net.WriteString(newbossclass)
+		net.Broadcast()
+	end
 
-    -- 5. 返回结果
-    -- 如果你确实希望 "场上 Boss >= 9 时绝对不生成新 Boss"
-    -- 你可以在这里加判断，但通常生成限制由 Spawn 函数控制更好。
-    -- 如果这里返回 nil，SpawnBossZombie 就找不到目标了。
-    
-    if livingbosses >= 9 then
-        return nil -- 如果你希望满了就彻底不返回候选人（导致无法自动生成），保留此行。
-    end
+	-- 5. 返回结果
+	if livingbosses >= 9 then
+		return nil
+	end
 
-    return newboss
+	return newboss
 end
 --[[
 	GM:LastBite（最后一击）
@@ -2427,6 +2436,7 @@ end
 
 -- 客户端初始化后触发的控制台命令，标记玩家完成初始加载
 concommand.Add("initpostentity", function(sender, command, arguments)
+	if not IsValid(sender) then return end
 	if not sender.DidInitPostEntity then
 		sender.DidInitPostEntity = true
 
@@ -2896,6 +2906,9 @@ end
 -- 处理客户端在出生菜单中发送的队伍选择
 concommand.Add("zs_spawnmenu", function(sender, command, arguments)
 	if not (sender:IsValid() and sender:IsConnected()) then return end
+	local now = CurTime()
+	if (sender._NextSpawnMenuCmd or 0) > now then return end
+	sender._NextSpawnMenuCmd = now + 0.25
 
 	local choice = arguments[1]
 	if choice == "human" or choice == "1" then
@@ -5082,11 +5095,15 @@ end
 	功能: 客户端请求切换僵尸职业，设置死亡职业或立即自杀切换
 --]]
 net.Receive(NET_MSG.CHANGECLASS, function(len, sender)
+	if not IsValid(sender) or not sender:IsPlayer() then return end
+	local now = CurTime()
+	if (sender._NextChangeClassNet or 0) > now then return end
+	sender._NextChangeClassNet = now + 0.2
 	if sender:Team() ~= TEAM_UNDEAD or sender.Revive or GAMEMODE.PantsMode or GAMEMODE:IsClassicMode() or GAMEMODE:IsBabyMode() or GAMEMODE.ZombieEscape then return end
 
 	local classname = GAMEMODE:GetBestAvailableZombieClass(net.ReadString())
 	local suicide = net.ReadBool()
-	local classtab = GAMEMODE.ZombieClasses[classname]
+	local classtab = classname and GAMEMODE.ZombieClasses[classname] or nil
 	if not classtab or classtab.Disabled or classtab.Boss or classtab.Hidden and not (classtab.CanUse and classtab:CanUse(sender)) then return end
 
 	if not gamemode.Call("IsClassUnlocked", classname) then
@@ -5108,11 +5125,17 @@ end)
 	功能: 客户端设置好友关系，允许好友互相移除钉子
 --]]
 net.Receive(NET_MSG.ZSFRIEND, function(len, sender)
-	local zsfriendid = net:ReadString()
+	if not IsValid(sender) or not sender:IsPlayer() then return end
+	local now = CurTime()
+	if (sender._NextZSFriendNet or 0) > now then return end
+	sender._NextZSFriendNet = now + 0.2
+
+	local zsfriendid = net.ReadString()
 	local zsfriendent = player.GetBySteamID(zsfriendid)
 
-	if not zsfriendent then return end
-	local isfriend = net:ReadBool()
+	if not IsValid(zsfriendent) or zsfriendent == sender then return end
+	local isfriend = net.ReadBool()
+	sender.ZSFriends = sender.ZSFriends or {}
 	sender.ZSFriends[zsfriendent] = isfriend
 
 	net.Start(NET_MSG.ZSFRIENDADDED)
@@ -5128,6 +5151,9 @@ end)
 --]]
 net.Receive(NET_MSG.NESTSPEC, function(len, sender)
 	if not IsValid(sender) or not sender:IsValidZombie() then return end
+	local now = CurTime()
+	if (sender._NextNestSpecNet or 0) > now then return end
+	sender._NextNestSpecNet = now + 0.2
 
 	local nest = net.ReadEntity()
 	if not IsValid(nest) then return end

@@ -61,15 +61,18 @@ function ENT:KeyValue(key, value)
 			-- 关闭限制 = 任意职业可触发
 			self.OnlyWhenClass[1] = -1
 		else
-			-- 解析职业名列表为职业索引表（-1 兜底，未命中项留空）
-			self.OnlyWhenClass[1] = -1
-			for i, allowed_class in pairs(string.Explode(",", string.lower(value))) do
+			-- 解析职业名列表为职业索引表；仅当无任何有效匹配时回退为 -1
+			for _, allowed_class in pairs(string.Explode(",", string.lower(value))) do
+				allowed_class = string.Trim(allowed_class)
 				for k, v in ipairs(GAMEMODE.ZombieClasses) do
 					if string.lower(v.Name) == allowed_class then
-						self.OnlyWhenClass[i] = k
+						table.insert(self.OnlyWhenClass, k)
 						break
 					end
 				end
+			end
+			if #self.OnlyWhenClass == 0 then
+				self.OnlyWhenClass[1] = -1
 			end
 		end
 	elseif key == "endtouchclass" then

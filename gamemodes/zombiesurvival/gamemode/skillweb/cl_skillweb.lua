@@ -577,8 +577,11 @@ function PANEL:Init()
 
 		if not newloadout then return end
 
+		local assoc = table.ToAssoc(newloadout)
 		net.Start(NET_MSG.SKILL_SET_DESIRED)
-			net.WriteTable(newloadout)		
+			for _, skillid in ipairs(GAMEMODE:GetSortedSkillIDs()) do
+				net.WriteBool(assoc[skillid] == true)
+			end
 		net.SendToServer()
 
 		self:DisplayMessage(translate.Format("Skill_ui_load_success", nlname), COLOR_GREEN)

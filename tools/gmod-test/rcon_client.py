@@ -32,6 +32,7 @@ SERVERDATA_RESPONSE_VALUE = 0
 _HEADER_SIZE = 4 + 4  # request_id + type
 _TRAILER_SIZE = 2  # the two trailing null bytes
 _MIN_PACKET_SIZE = _HEADER_SIZE + _TRAILER_SIZE  # 10: an empty-body packet
+_MAX_PACKET_SIZE = 1024 * 1024  # 1 MiB upper bound to prevent OOM on malformed frames
 
 # srcds 认证时先回一个 type0 + 匹配id + 空body 的"回声包"，再发真正的
 # type2 判定包（匹配id=成功 / id=-1=失败）；认证尾包若不排空会污染下一次
@@ -174,7 +175,6 @@ class RCONClient:
         await self._write_packet(request_id, SERVERDATA_AUTH, self._password.encode("utf-8"))
         # 真实 srcds/GMOD：先回 type0 回声包（匹配id+空body），再发 type2 判定包
         # （匹配id=成功 / id=-1=失败）。文档协议则直接回 type2 判定包。
-        saw_echo = False
         for _ in range(4):  # 有界读取：回声包 + 判定包（+可能的额外包）
             resp_id, resp_type, _body = await self._read_packet()
             if resp_type == SERVERDATA_AUTH_RESPONSE:  # type 2 → 判定包
@@ -183,11 +183,10 @@ class RCONClient:
             if resp_id == -1:  # 显式拒绝
                 self._authed = False
                 break
-            if resp_id == request_id:  # type0 回声包
-                saw_echo = True
-            # 其它包：继续读
-        else:  # 未读到判定包：以回声包作为成功依据（宽松兼容）
-            self._authed = saw_echo
+            # 忽略 type0 回声包及其它非判定包，继续等待 type2 判定包
+        else:
+            # 未读到匹配 type2 判定包：按认证失败处理（fail-closed）
+            self._authed = False
         if self._authed:
             logger.debug("RCON authentication successful")
             await self._drain_stale_packet()
@@ -268,7 +267,7 @@ class RCONClient:
             self._teardown_transport()
             raise RCONError(f"failed to read RCON packet header: {exc}") from exc
         (size,) = struct.unpack("<i", header)
-        if size < _MIN_PACKET_SIZE:
+        if size < _MIN_PACKET_SIZE or size > _MAX_PACKET_SIZE:
             self._teardown_transport()
             raise RCONError(f"invalid RCON packet size {size}")
         try:

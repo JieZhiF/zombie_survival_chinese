@@ -94,6 +94,12 @@ end
 function SWEP:OnMeleeHit(hitent, hitflesh)
 	-- 命中有效实体时在下一帧销毁武器（模拟玻璃瓶碎裂后丢弃）
 	if hitent:IsValid() and SERVER then
-		timer.Simple(0, function() self:GetOwner():StripWeapon(self:GetClass()) end)
+		timer.Simple(0, function()
+			if not IsValid(self) then return end
+			local owner = self:GetOwner()
+			if IsValid(owner) then
+				owner:StripWeapon(self:GetClass())
+			end
+		end)
 	end
 end

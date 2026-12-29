@@ -65,7 +65,9 @@ function ENT:OnRemove()
 		owner.ShadeShield = nil
 	end
 
-	self.AmbientSound:Stop()
+	if self.AmbientSound then
+		self.AmbientSound:Stop()
+	end
 end
 
 -- ==== Think - 状态演出：展开阶段播放粒子流，收起阶段停止环境音 ====
@@ -74,35 +76,48 @@ function ENT:Think()
 
 	-- 展开阶段（状态 0）：播放环境音并生成从手部飞向护盾的粒子流
 	if self:GetStateEndTime() <= curtime and self:GetState() == 0 then
-		self.AmbientSound:PlayEx(0.77, 53)
+		if self.AmbientSound then
+			self.AmbientSound:PlayEx(0.77, 53)
+		end
 
 		-- 按 0.05 秒间隔限频生成粒子，避免每帧都发射
 		if curtime >= self.NextEmit then
 			self.NextEmit = curtime + 0.05
 
+			local owner = self:GetOwner()
+			if not IsValid(owner) then return end
+
+			local attId = owner:LookupAttachment("anim_attachment_RH")
+			local att = (attId and attId > 0) and owner:GetAttachment(attId) or nil
+			local handpos = att and att.Pos or nil
+			if not handpos then return end
+
 			local pos = self:WorldSpaceCenter()
 			pos.z = pos.z + 8
-			local owner = self:GetOwner()
 			local emitter = ParticleEmitter(pos)
-			-- 粒子从拥有者右手附着点飞向护盾中心位置
-			local handpos = owner:GetAttachment(owner:LookupAttachment("anim_attachment_RH")).Pos
-			emitter:SetNearClip(16, 24)
+			if emitter and emitter:IsValid() then
+				emitter:SetNearClip(16, 24)
 
-			local particle = emitter:Add("sprites/glow04_noz", handpos)
-			local dir = (pos - handpos + (VectorRand() * 2)):GetNormalized()
-			particle:SetVelocity(dir * math.Rand(120, 125))
-			particle:SetDieTime(math.Rand(0.25, 0.27))
-			particle:SetStartAlpha(math.Rand(230, 250))
-			particle:SetEndAlpha(0)
-			particle:SetStartSize(1)
-			particle:SetEndSize(math.Rand(12, 14))
-			particle:SetColor(49, 110, 255)
+				local particle = emitter:Add("sprites/glow04_noz", handpos)
+				if particle then
+					local dir = (pos - handpos + (VectorRand() * 2)):GetNormalized()
+					particle:SetVelocity(dir * math.Rand(120, 125))
+					particle:SetDieTime(math.Rand(0.25, 0.27))
+					particle:SetStartAlpha(math.Rand(230, 250))
+					particle:SetEndAlpha(0)
+					particle:SetStartSize(1)
+					particle:SetEndSize(math.Rand(12, 14))
+					particle:SetColor(49, 110, 255)
+				end
 
-			emitter:Finish() emitter = nil collectgarbage("step", 64)
+				emitter:Finish() emitter = nil collectgarbage("step", 64)
+			end
 		end
 	elseif self:GetState() == 1 then
 		-- 完全展开阶段（状态 1）：停止环境音
-		self.AmbientSound:Stop()
+		if self.AmbientSound then
+			self.AmbientSound:Stop()
+		end
 	end
 end
 
@@ -117,7 +132,8 @@ function ENT:DrawTranslucent()
 	local scale = math.Clamp((scalar ^ 2)/0.25, 0, 1)
 
 	-- 血量越低颜色越偏红，作为护盾受击反馈
-	local red = 1 - self:GetObjectHealth()/self:GetMaxObjectHealth()
+	local maxhp = self:GetMaxObjectHealth()
+	local red = maxhp > 0 and (1 - self:GetObjectHealth() / maxhp) or 0
 	render.SetColorModulation(red, 0.1, 1 - red)
 	-- 呼吸式闪烁的透明度
 	local blend = 0.3 + math.abs(math.cos(CurTime())) ^ 2 * 0.1

@@ -55,18 +55,19 @@ function GM:CreateMoveOTS(cmd)
 
 	-- 低血量、受惊吓或有枪口晃动时（非僵尸逃跑模式），产生镜头摇晃
 	if (health <= threshold or frightened or gunsway) and not GAMEMODE.ZombieEscape then
-		local ft = FrameTime()
+		local ft = math.min(FrameTime(), 0.1)
+		if ft > 0 then
+			-- 更新摇晃方向向量（随机漫步）
+			staggerdir = (staggerdir + ft * 8 * VectorRand()):GetNormalized()
 
-		-- 更新摇晃方向向量（随机漫步）
-		staggerdir = (staggerdir + ft * 8 * VectorRand()):GetNormalized()
+			local ang = otscameraangles
+			local rate = MySelf:GetRateOfPalsy(ft, frightened, health, threshold, gunsway)
 
-		local ang = otscameraangles
-		local rate = MySelf:GetRateOfPalsy(ft, frightened, health, threshold, gunsway)
-
-		-- 将摇晃应用到摄像机角度
-		ang.pitch = math.NormalizeAngle(ang.pitch + staggerdir.z * rate)
-		ang.yaw = math.NormalizeAngle(ang.yaw + staggerdir.x * rate)
-		otscameraangles = ang
+			-- 将摇晃应用到摄像机角度
+			ang.pitch = math.Clamp(ang.pitch + staggerdir.z * rate, -89, 89)
+			ang.yaw = math.NormalizeAngle(ang.yaw + staggerdir.x * rate)
+			otscameraangles = ang
+		end
 	end
 
 	-- 计算摄像机视角与移动方向的偏角差
@@ -118,13 +119,16 @@ function GM:CalcViewOTS(pl, origin, angles, fov, znear, zfar)
 	trace_crosshair.filter = IgnoreTeam
 	local crosshair_tr = util.TraceLine(trace_crosshair)
 	local crosshair_pos = crosshair_tr.HitPos
-	local desired_angles = (crosshair_pos - eyepos):Angle()
+	-- 防止交点过近退化为零向量导致角度跳变
+	if crosshair_pos:DistToSqr(eyepos) > 1 then
+		local desired_angles = (crosshair_pos - eyepos):Angle()
 
-	-- 限制最大偏角，避免角色过度扭曲
-	desired_angles.yaw = math.ApproachAngle(otscameraangles.yaw, desired_angles.yaw, maxdiff)
+		-- 限制最大偏角，避免角色过度扭曲
+		desired_angles.yaw = math.ApproachAngle(otscameraangles.yaw, desired_angles.yaw, maxdiff)
 
-	-- 设置玩家视角朝向目标点
-	pl:SetEyeAngles(desired_angles)
+		-- 设置玩家视角朝向目标点
+		pl:SetEyeAngles(desired_angles)
+	end
 
 	-- 更新最终的渲染位置和角度
 	origin:Set(camPos)

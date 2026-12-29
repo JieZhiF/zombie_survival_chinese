@@ -8,6 +8,11 @@
 -- 处理客户端发送的单个技能激活/停用请求
 -- ============================================================
 net.Receive(NET_MSG.SKILL_IS_DESIRED, function(length, pl)
+	if not IsValid(pl) then return end
+	local now = CurTime()
+	if now < (pl._NextSkillSingleNet or 0) then return end
+	pl._NextSkillSingleNet = now + 0.1
+
 	local skillid = net.ReadUInt(16)
 	local desired = net.ReadBool()
 
@@ -19,6 +24,7 @@ end)
 -- 校验已解锁/未禁用/常驻技能，并走无 override 的 ApplySkills（校验存活与人类阵营）
 -- ============================================================
 net.Receive(NET_MSG.SKILLS_DESIRED, function(length, pl)
+	if not IsValid(pl) then return end
 	local now = CurTime()
 	if now < (pl._NextSkillBulkNet or 0) then return end
 	pl._NextSkillBulkNet = now + 0.15
@@ -42,6 +48,7 @@ end)
 -- 处理客户端发送的"全部激活/全部停用"请求
 -- ============================================================
 net.Receive(NET_MSG.SKILLS_ALL_DESIRED, function(length, pl)
+    if not IsValid(pl) then return end
     local now = CurTime()
     if now < (pl._NextSkillBulkNet or 0) then return end
     pl._NextSkillBulkNet = now + 0.15
@@ -71,25 +78,23 @@ net.Receive(NET_MSG.SKILLS_ALL_DESIRED, function(length, pl)
 end)
 
 -- ============================================================
--- 处理客户端发送的"加载配装"请求（从保存的配装中读取）
+-- 处理客户端发送的"加载配装"请求（固定位标记方式，避免 net.ReadTable 反序列化 DoS）
 -- ============================================================
 net.Receive(NET_MSG.SKILL_SET_DESIRED, function(length, pl)
+    if not IsValid(pl) then return end
     local now = CurTime()
     if now < (pl._NextSkillBulkNet or 0) then return end
     pl._NextSkillBulkNet = now + 0.15
 
-    local skillset = net.ReadTable()
-    -- 校验客户端数据：必须是表且为技能ID映射（防恶意畸形包 DoS）
-    if type(skillset) ~= "table" then return end
-
     local allskills = GAMEMODE.Skills
-    local assoc = table.ToAssoc(skillset)
-
+    local unlockedAssoc = table.ToAssoc(pl:GetUnlockedSkills())
     local desired = {}
-    for _, id in pairs(pl:GetUnlockedSkills()) do
-        local skill = allskills[id]
-        if skill and not skill.Disabled and (skill.AlwaysActive or assoc[id]) then
-            desired[#desired + 1] = id
+
+    for _, skillid in ipairs(GAMEMODE:GetSortedSkillIDs()) do
+        local want = net.ReadBool()
+        local skill = allskills[skillid]
+        if skill and not skill.Disabled and unlockedAssoc[skillid] and (want or skill.AlwaysActive) then
+            desired[#desired + 1] = skillid
         end
     end
     pl:SetDesiredActiveSkills(desired)
@@ -101,6 +106,11 @@ end)
 -- 检查：技能是否存在、是否已解锁、技能点是否充足、是否可解锁、是否被禁用
 -- ============================================================
 net.Receive(NET_MSG.SKILL_IS_UNLOCKED, function(length, pl)
+    if not IsValid(pl) then return end
+    local now = CurTime()
+    if now < (pl._NextSkillUnlockNet or 0) then return end
+    pl._NextSkillUnlockNet = now + 0.08
+
     local skillid = net.ReadUInt(16)
     local activate = net.ReadBool()
     local skill = GAMEMODE.Skills[skillid]
@@ -121,6 +131,11 @@ end)
 -- 处理客户端发送的转生请求
 -- ============================================================
 net.Receive(NET_MSG.SKILLS_REMORT, function(length, pl)
+    if not IsValid(pl) then return end
+    local now = CurTime()
+    if now < (pl._NextSkillActionNet or 0) then return end
+    pl._NextSkillActionNet = now + 0.25
+
     if pl:CanSkillsRemort() then
         pl:SkillsRemort()
     end
@@ -131,6 +146,11 @@ end)
 -- 检查：等级不低于10、冷却时间是否已过
 -- ============================================================
 net.Receive(NET_MSG.SKILLS_RESET, function(length, pl)
+    if not IsValid(pl) then return end
+    local now = CurTime()
+    if now < (pl._NextSkillActionNet or 0) then return end
+    pl._NextSkillActionNet = now + 0.25
+
     if pl:GetZSLevel() < 10 then
         pl:SkillNotify(translate.Get("must_be_level_10"))
         return
@@ -154,6 +174,11 @@ end)
 -- 通知玩家是否有技能点被退还（因技能树变更）
 -- ============================================================
 net.Receive(NET_MSG.SKILLS_REFUNDED, function(length, pl)
+    if not IsValid(pl) then return end
+    local now = CurTime()
+    if now < (pl._NextSkillActionNet or 0) then return end
+    pl._NextSkillActionNet = now + 0.25
+
     if pl.SkillsRefunded then
         pl:SkillNotify(translate.Get("skill_tree_changed_refunded"))
     end

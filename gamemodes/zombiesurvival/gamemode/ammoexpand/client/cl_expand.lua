@@ -66,7 +66,7 @@ end
 
 net.Receive(NET_MSG.CUSAMMO, function(length)
 	local index = net.ReadUInt(6) + 128
-	local amount = net.ReadUInt(10)
+	local amount = net.ReadUInt(16)
 
 	CUSTOM_AMMO_COUNT[index] = amount
 end)

@@ -272,9 +272,9 @@ gt_write_harness_config() {
 
     mkdir -p "$(dirname "$GT_HARNESS_CFG")"
 
-    # Lua 字符串转义：反斜杠、双引号、换行
+    # Lua 字符串转义：反斜杠、双引号、换行与回车
     local escFilter
-    escFilter=$(printf '%s' "$filter" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+    escFilter=$(printf '%s' "$filter" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\r//g' | awk 'BEGIN{ORS=""} NR>1{print "\\n"} {print}')
 
     cat > "$GT_HARNESS_CFG" <<EOF
 -- 由 tools/gmod-test/lib.sh 自动生成，请勿手改（每次启动前会被重写）
@@ -319,9 +319,25 @@ gt_start_server() {
         +gamemode zombiesurvival +map "$GT_MAP"
     )
 
-    # RCON：测试服用自己的密码（默认与生产一致，便于共用工具链）
+    # RCON：优先写入 chmod 600 临时 cfg 并用 +exec 载入，避免密码暴露在进程命令行。
+    local rcon_cfg_name=""
+    local rcon_cfg_path=""
     if [ -n "$GT_RCON_PASSWORD" ]; then
-        args+=( +rcon_password "$GT_RCON_PASSWORD" )
+        rcon_cfg_name="gt_rcon_${GT_PORT}.cfg"
+        rcon_cfg_path="$GT_SRCDS_ROOT/garrysmod/cfg/$rcon_cfg_name"
+        if (umask 077 && [ -d "$GT_SRCDS_ROOT/garrysmod/cfg" ] && [ -w "$GT_SRCDS_ROOT/garrysmod/cfg" ]); then
+            local esc_rcon_pw
+            esc_rcon_pw=$(printf '%s' "$GT_RCON_PASSWORD" | tr -d '\r\n' | sed -e 's/"//g')
+            (
+                umask 077
+                printf 'rcon_password "%s"\n' "$esc_rcon_pw" > "$rcon_cfg_path"
+            )
+            chmod 600 "$rcon_cfg_path"
+            args+=( +exec "$rcon_cfg_name" )
+        else
+            gt_warn "cfg/ 不可写，回落通过 +rcon_password 传参（密码会在进程命令行可见）"
+            args+=( +rcon_password "$GT_RCON_PASSWORD" )
+        fi
     fi
 
     args+=( "$@" )
@@ -332,8 +348,16 @@ gt_start_server() {
 
     if [ "$backend" = "tmux" ]; then
         # ---- tmux 后端（沙箱外可用）----
+        local escaped_args=""
+        local a q_root q_log
+        for a in "${args[@]}"; do
+            printf -v a '%q' "$a"
+            escaped_args+=" $a"
+        done
+        printf -v q_root '%q' "$GT_SRCDS_ROOT"
+        printf -v q_log '%q' "$logfile"
         tmux -L "$GT_TMUX_SOCKET" new-session -d -x 200 -y 50 -s "$GT_SERVER_SESSION" \
-            bash -c "cd '$GT_SRCDS_ROOT' && exec ./srcds_run_x64 ${args[*]} >'$logfile' 2>&1"
+            "cd ${q_root} && exec ./srcds_run_x64${escaped_args} >${q_log} 2>&1"
 
         sleep 2
         local pid
@@ -435,8 +459,8 @@ gt_rcon_ready() {
     local timeout="${1:-10}"
     [ -n "$GT_RCON_PASSWORD" ] || return 1
     [ -x "$GT_RCON" ] || [ -f "$GT_RCON" ] || return 1
-    python3 "$GT_RCON" --host "$GT_RCON_HOST" --port "${GT_PORT:-0}" \
-        --password "$GT_RCON_PASSWORD" --timeout "$timeout" >/dev/null 2>&1
+    GT_RCON_PASSWORD="$GT_RCON_PASSWORD" python3 "$GT_RCON" --host "$GT_RCON_HOST" \
+        --port "${GT_PORT:-0}" --timeout "$timeout" >/dev/null 2>&1
 }
 
 # gt_rcon_status_ok [超时秒] — 真正执行 status 并拿到内容
@@ -447,8 +471,8 @@ gt_rcon_ready() {
 gt_rcon_status_ok() {
     local timeout="${1:-10}"
     local out
-    out=$(python3 "$GT_RCON" --host "$GT_RCON_HOST" --port "${GT_PORT:-0}" \
-            --password "$GT_RCON_PASSWORD" --timeout "$timeout" "status" 2>/dev/null) || return 1
+    out=$(GT_RCON_PASSWORD="$GT_RCON_PASSWORD" python3 "$GT_RCON" --host "$GT_RCON_HOST" \
+            --port "${GT_PORT:-0}" --timeout "$timeout" "status" 2>/dev/null) || return 1
     # status 正常输出里一定有 hostname / map / players 中的至少一个
     printf '%s' "$out" | grep -qaE "hostname|map *:|players *:"
 }
@@ -503,8 +527,8 @@ gt_rcon() {
         return 1
     fi
 
-    python3 "$GT_RCON" --host "$GT_RCON_HOST" --port "${GT_PORT:-0}" \
-        --password "$GT_RCON_PASSWORD" --timeout "${GT_RCON_TIMEOUT:-15}" "$@" 2>&1
+    GT_RCON_PASSWORD="$GT_RCON_PASSWORD" python3 "$GT_RCON" --host "$GT_RCON_HOST" \
+        --port "${GT_PORT:-0}" --timeout "${GT_RCON_TIMEOUT:-15}" "$@" 2>&1
 }
 
 # gt_run_console <命令...> — 往测试服控制台注入一条命令（语义同 tmux send-keys）
@@ -583,8 +607,11 @@ gt_kill_test_server() {
     # 后续 --attach 误以为它还在（2026-11-02 实测 doctor 因此报残留）。
     rm -f "$GT_META"
 
-    # 清掉本轮生成的 harness 配置，避免下一轮静默继承旧参数
+    # 清掉本轮生成的 harness 与临时 rcon 配置，避免下一轮静默继承或残留凭据
     rm -f "$GT_HARNESS_CFG"
+    if [ -n "$port" ] && [ -f "$GT_SRCDS_ROOT/garrysmod/cfg/gt_rcon_${port}.cfg" ]; then
+        rm -f "$GT_SRCDS_ROOT/garrysmod/cfg/gt_rcon_${port}.cfg" 2>/dev/null || true
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -740,9 +767,12 @@ gt_client_run_script() {
 
     gt_log "客户端脚本已就位：$GT_CLIENT_DATA_DIR/$remote（$(wc -c < "$src") 字节）"
 
-    # chunk 名不能带 .lua 之后的怪字符，去掉后缀即可
+    # chunk 名不能带 .lua 之后的怪字符，去掉后缀即可；对文件名和 chunk 做 Lua 字符串转义
     local chunk="${remote%.lua}"
-    local lua="CompileString(file.Read(\"$remote\") or \"\",\"$chunk\")()"
+    local esc_remote esc_chunk
+    esc_remote=$(printf '%s' "$remote" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\r//g' | awk 'BEGIN{ORS=""} NR>1{print "\\n"} {print}')
+    esc_chunk=$(printf '%s' "$chunk" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\r//g' | awk 'BEGIN{ORS=""} NR>1{print "\\n"} {print}')
+    local lua="CompileString(file.Read(\"$esc_remote\") or \"\",\"$esc_chunk\")()"
     local i
 
     for i in $(seq 1 "$tries"); do
