@@ -188,15 +188,14 @@ function ENT:PhysicsCollide(data, phys)
 end
 
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon(ent.WeaponClass)
+		owner:GiveAmmo(1, ent.AmmoType)
 
-	pl:GiveEmptyWeapon(self.WeaponClass)
-	pl:GiveAmmo(1, self.AmmoType)
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
 
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 function ENT:PhysicsSimulate(phys, frametime)

@@ -56,7 +56,9 @@ function SWEP:SecondaryAttack()
     
     -- 收集可募兵目标：乌鸦、倒地的幸存者或存活的幸存者（排除邪恶骑士 Boss）
     for _, ply in ipairs(player.GetAll()) do
-        if ply ~= owner and not ply:IsBoss() and (ply:GetClass() == "crow" or (ply:Team() == TEAM_SURVIVOR and not ply:Alive()) or ply:Team() == TEAM_SURVIVOR) and ply:GetClass() ~= "boss_evilknight" then
+        -- 注：当前仓库 Player 元表未定义 IsBoss / SetPlayerClass，此处做安全判空避免报错
+        local isBoss = ply.IsBoss and ply:IsBoss() or false
+        if ply ~= owner and not isBoss and (ply:GetClass() == "crow" or (ply:Team() == TEAM_SURVIVOR and not ply:Alive()) or ply:Team() == TEAM_SURVIVOR) and ply:GetClass() ~= "boss_evilknight" then
             table.insert(candidates, ply)
         end
     end
@@ -65,7 +67,9 @@ function SWEP:SecondaryAttack()
     if #candidates > 0 then
         local target = candidates[math.random(#candidates)]
         local classes = {"butcherex", "painfulskeletons", "plagueroshan"}
-        target:SetPlayerClass(classes[math.random(#classes)])
+        if target.SetPlayerClass then
+            target:SetPlayerClass(classes[math.random(#classes)])
+        end
     end
 end
 

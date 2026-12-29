@@ -77,15 +77,14 @@ function ENT:AltUse(activator, tr)
 end
 
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon("weapon_zs_messagebeacon")
+		owner:GiveAmmo(1, "striderminigun")
 
-	pl:GiveEmptyWeapon("weapon_zs_messagebeacon")
-	pl:GiveAmmo(1, "striderminigun")
+		owner:PushPackedItem(ent:GetClass(), ent.ObjHealth)
 
-	pl:PushPackedItem(self:GetClass(), self.ObjHealth)
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 function ENT:Think()

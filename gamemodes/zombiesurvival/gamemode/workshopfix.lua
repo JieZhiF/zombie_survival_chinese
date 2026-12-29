@@ -44,15 +44,17 @@ hook.Add("Initialize", "workshop", function()
 	-- ============================================================
 	local files, folders = file.Find(entitiespath .. "*", "LUA")
 
-	-- 处理单文件实体
+	-- 处理单文件实体（仅加载 .lua，跳过 AGENTS.md 等文档文件）
 	for _, filename in pairs(files) do
-		ENT = {}
-		ENT.Folder = entitiespath
-		ENT.FolderName = filename
+		if string.EndsWith(string.lower(filename), ".lua") then
+			ENT = {}
+			ENT.Folder = entitiespath
+			ENT.FolderName = filename
 
-		include(entitiespath .. filename)
+			include(entitiespath .. filename)
 
-		scripted_ents.Register(ENT, string.StripExtension(filename))
+			scripted_ents.Register(ENT, string.StripExtension(filename))
+		end
 	end
 
 	-- ============================================================
@@ -91,21 +93,23 @@ hook.Add("Initialize", "workshop", function()
 	-- ============================================================
 	files, folders = file.Find(effectspath .. "*", "LUA")
 
-	-- 处理单文件特效
+	-- 处理单文件特效（仅加载 .lua，跳过 AGENTS.md 等文档文件，避免 effects/agents.md/init.lua 报错）
 	for _, filename in pairs(files) do
-		-- 在服务端，只需要将文件添加到 CSLua 列表以便发送给客户端
-		if SERVER then
-			AddCSLuaFile(effectspath .. filename)
-		end
-		-- 在客户端，实际包含并注册特效
-		if CLIENT then
-			EFFECT = {}
-			EFFECT.Folder = effectspath
-			EFFECT.FolderName = filename
+		if string.EndsWith(string.lower(filename), ".lua") then
+			-- 在服务端，只需要将文件添加到 CSLua 列表以便发送给客户端
+			if SERVER then
+				AddCSLuaFile(effectspath .. filename)
+			end
+			-- 在客户端，实际包含并注册特效
+			if CLIENT then
+				EFFECT = {}
+				EFFECT.Folder = effectspath
+				EFFECT.FolderName = filename
 
-			include(effectspath .. filename)
+				include(effectspath .. filename)
 
-			effects.Register(EFFECT, string.StripExtension(filename))
+				effects.Register(EFFECT, string.StripExtension(filename))
+			end
 		end
 	end
 
@@ -136,19 +140,21 @@ hook.Add("Initialize", "workshop", function()
 	-- ============================================================
 	files, folders = file.Find(weaponspath .. "*", "LUA")
 
-	-- 处理单文件武器
+	-- 处理单文件武器（仅加载 .lua，跳过 AGENTS.md 等文档文件）
 	for _, filename in pairs(files) do
-		SWEP = {}
-		SWEP.Folder = weaponspath
-		SWEP.FolderName = filename
-		SWEP.Base = "weapon_base"
+		if string.EndsWith(string.lower(filename), ".lua") then
+			SWEP = {}
+			SWEP.Folder = weaponspath
+			SWEP.FolderName = filename
+			SWEP.Base = "weapon_base"
 
-		SWEP.Primary = {}
-		SWEP.Secondary = {}
+			SWEP.Primary = {}
+			SWEP.Secondary = {}
 
-		include(weaponspath .. filename)
+			include(weaponspath .. filename)
 
-		weapons.Register(SWEP, string.StripExtension(filename))
+			weapons.Register(SWEP, string.StripExtension(filename))
+		end
 	end
 
 	-- ============================================================

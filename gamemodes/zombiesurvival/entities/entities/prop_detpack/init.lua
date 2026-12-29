@@ -132,13 +132,12 @@ end
 -- ==== OnPackedUp - 收起完成回调 ====
 -- 返还炸药包武器与 1 发弹药后移除自身
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Exploded or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon("weapon_zs_detpack")
+		owner:GiveAmmo(1, "sniperpenetratedround")
 
-	pl:GiveEmptyWeapon("weapon_zs_detpack")
-	pl:GiveAmmo(1, "sniperpenetratedround")
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== SetExplodeTime - 设定引爆时间 ====

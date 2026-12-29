@@ -40,9 +40,18 @@ file.CreateDir(GM.MapEditorPrefix .. "maps")
 -- 权限: 仅超级管理员可用
 -- 参数: arguments[1] —— 实体类别名称（如 prop_dynamic）
 -- ============================================================
-concommand.Add("mapeditor_add", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+local function meConCommand(name, fn)
+	if ZSGuard and ZSGuard.ConCommand then
+		ZSGuard.ConCommand(name, { valid = true, superadmin = true }, fn)
+	else
+		concommand.Add(name, function(sender, command, arguments)
+			if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+			return fn(sender, command, arguments)
+		end)
+	end
+end
+
+meConCommand("mapeditor_add", function(sender, command, arguments)
 
 	-- 检查是否提供了实体类别参数
 	if not arguments[1] then return end
@@ -73,9 +82,7 @@ end)
 -- 权限: 仅超级管理员可用
 -- 参数: arguments[1] —— 实体类别名称
 -- ============================================================
-concommand.Add("mapeditor_addonme", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_addonme", function(sender, command, arguments)
 
 	-- 检查是否提供了实体类别参数
 	if not arguments[1] then return end
@@ -102,9 +109,7 @@ end)
 -- 功能: 删除玩家准星指向的编辑器实体
 -- 权限: 仅超级管理员可用
 -- ============================================================
-concommand.Add("mapeditor_remove", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_remove", function(sender, command, arguments)
 
 	-- 获取准星追踪到的实体
 	local tr = sender:GetEyeTrace()
@@ -152,9 +157,7 @@ end
 -- 权限: 仅超级管理员可用
 -- 通过定时器循环更新实体位置
 -- ============================================================
-concommand.Add("mapeditor_pickup", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_pickup", function(sender, command, arguments)
 
 	-- 获取准星追踪到的实体
 	local tr = sender:GetEyeTrace()
@@ -176,9 +179,7 @@ end)
 -- 权限: 仅超级管理员可用
 -- 参数: arguments[1] —— 微移距离（可选，默认 1 单位）
 -- ============================================================
-concommand.Add("mapeditor_nudgeup", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_nudgeup", function(sender, command, arguments)
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -206,9 +207,7 @@ end)
 -- 权限: 仅超级管理员可用
 -- 参数: arguments[1] —— 微移距离（可选，默认 1 单位）
 -- ============================================================
-concommand.Add("mapeditor_nudgeforward", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_nudgeforward", function(sender, command, arguments)
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -236,9 +235,7 @@ end)
 -- 权限: 仅超级管理员可用
 -- 参数: arguments[1] —— 微移距离（可选，默认 1 单位）
 -- ============================================================
-concommand.Add("mapeditor_nudgeright", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_nudgeright", function(sender, command, arguments)
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -266,9 +263,7 @@ end)
 -- 权限: 仅超级管理员可用
 -- 参数: arguments[1] —— 旋转角度（可选，默认 1 度）
 -- ============================================================
-concommand.Add("mapeditor_rotateup", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_rotateup", function(sender, command, arguments)
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -300,9 +295,7 @@ end)
 -- 权限: 仅超级管理员可用
 -- 参数: arguments[1] —— 旋转角度（可选，默认 1 度）
 -- ============================================================
-concommand.Add("mapeditor_rotateforward", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_rotateforward", function(sender, command, arguments)
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -334,9 +327,7 @@ end)
 -- 权限: 仅超级管理员可用
 -- 参数: arguments[1] —— 旋转角度（可选，默认 1 度）
 -- ============================================================
-concommand.Add("mapeditor_rotateright", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_rotateright", function(sender, command, arguments)
 
 	-- 获取准星指向的实体
 	local tr = sender:GetEyeTrace()
@@ -367,9 +358,7 @@ end)
 -- 功能: 放下当前正在拾取的实体（停止拾取模式）
 -- 权限: 仅超级管理员可用
 -- ============================================================
-concommand.Add("mapeditor_drop", function(sender, command, arguments)
-	-- 检查玩家是否有效且为超级管理员
-	if not IsValid(sender) or not sender:IsSuperAdmin() then return end
+meConCommand("mapeditor_drop", function(sender, command, arguments)
 
 	-- 移除与该玩家关联的拾取定时器
 	timer.Remove(sender:SteamID64() .. "mapeditorpickup")
@@ -485,141 +474,301 @@ function GM:SaveMapEditorFile()
 	file.Write(self.MapEditorPrefix .. "maps/" .. game.GetMap() .. ".txt", Serialize(sav))
 end
 
--- 反序列化沙箱环境：仅暴露序列化所需类型，杜绝 DATA 文件注入任意代码（RCE）
-local sandbox_env = {Vector = Vector, Angle = Angle}
+-- 纯 Lua 递归下降 SRL 解析器：彻底移除 CompileString / RunString / loadstring / setfenv
 local SRL_MAX_LEN = 8 * 1024 * 1024
 local SRL_MAX_DEPTH = 64
-local SRL_ALLOWED_IDENTS = {Vector = true, Angle = true, ["true"] = true, ["false"] = true}
+local SRL_MAX_NODES = 200000
 
-local function IsValidSRLSyntax(sIn)
+local ESCAPE_MAP = {
+	a = "\a",
+	b = "\b",
+	f = "\f",
+	n = "\n",
+	r = "\r",
+	t = "\t",
+	v = "\v",
+	["\\"] = "\\",
+	["\""] = "\"",
+	["'"] = "'",
+	["\n"] = "\n",
+}
+
+local function ParseSRL(sIn)
+	if type(sIn) ~= "string" then return nil, "not a string" end
 	local len = #sIn
-	if len > SRL_MAX_LEN then return false end
+	if len == 0 then return {}, nil end
+	if len > SRL_MAX_LEN then return nil, "payload exceeds max length" end
 
-	local i = 5 -- sIn 已确保以 "SRL={" 开头
-	local depth = 0
-	local lastIdent = nil
+	local pos = 1
+	local nodes = 0
 
-	while i <= len do
-		local b = string.byte(sIn, i)
-		if b == 32 or b == 9 or b == 10 or b == 13 then
-			i = i + 1
-		elseif b == 34 then
-			lastIdent = nil
-			i = i + 1
-			local closed = false
-			while i <= len do
-				local c = string.byte(sIn, i)
-				if c == 92 then
-					i = i + 2
-				elseif c == 34 then
-					closed = true
-					i = i + 1
-					break
-				else
-					i = i + 1
-				end
+	local function skipWS()
+		while pos <= len do
+			local b = string.byte(sIn, pos)
+			if b == 32 or b == 9 or b == 10 or b == 13 then
+				pos = pos + 1
+			else
+				break
 			end
-			if not closed then return false end
-		elseif b == 123 then
-			lastIdent = nil
-			depth = depth + 1
-			if depth > SRL_MAX_DEPTH then return false end
-			i = i + 1
-		elseif b == 125 then
-			lastIdent = nil
-			depth = depth - 1
-			if depth < 0 then return false end
-			i = i + 1
-			if depth == 0 then
-				while i <= len do
-					local ws = string.byte(sIn, i)
-					if ws ~= 32 and ws ~= 9 and ws ~= 10 and ws ~= 13 then return false end
-					i = i + 1
-				end
-				return true
-			end
-		elseif b == 91 then
-			lastIdent = nil
-			local nextb = string.byte(sIn, i + 1)
-			if nextb == 91 or nextb == 61 then return false end
-			i = i + 1
-		elseif b == 40 then
-			if lastIdent ~= "Vector" and lastIdent ~= "Angle" then return false end
-			lastIdent = nil
-			i = i + 1
-		elseif b == 93 or b == 41 or b == 44 or b == 61 or b == 43 then
-			lastIdent = nil
-			i = i + 1
-		elseif b == 45 then
-			lastIdent = nil
-			if string.byte(sIn, i + 1) == 45 then return false end
-			i = i + 1
-		elseif (b >= 48 and b <= 57) or b == 46 then
-			lastIdent = nil
-			if b == 46 and string.byte(sIn, i + 1) == 46 then return false end
-			local s, e = string.find(sIn, "^%d*%.?%d+[eE][+-]?%d+", i)
-			if not s then
-				s, e = string.find(sIn, "^%d+%.%d*", i)
-			end
-			if not s then
-				s, e = string.find(sIn, "^%.%d+", i)
-			end
-			if not s then
-				s, e = string.find(sIn, "^%d+", i)
-			end
-			if not s then return false end
-			i = e + 1
-		elseif (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 then
-			local _, e = string.find(sIn, "^[A-Za-z_][A-Za-z0-9_]*", i)
-			if not e then return false end
-			local word = string.sub(sIn, i, e)
-			if not SRL_ALLOWED_IDENTS[word] then return false end
-			lastIdent = word
-			i = e + 1
-		else
-			return false
 		end
 	end
 
-	return false
+	local function bumpNode()
+		nodes = nodes + 1
+		if nodes > SRL_MAX_NODES then
+			error("node limit exceeded", 0)
+		end
+	end
+
+	local function parseString()
+		pos = pos + 1
+		local parts = {}
+		local segStart = pos
+		while pos <= len do
+			local b = string.byte(sIn, pos)
+			if b == 34 then
+				if pos > segStart then
+					parts[#parts + 1] = string.sub(sIn, segStart, pos - 1)
+				end
+				pos = pos + 1
+				return table.concat(parts)
+			elseif b == 92 then
+				if pos > segStart then
+					parts[#parts + 1] = string.sub(sIn, segStart, pos - 1)
+				end
+				pos = pos + 1
+				if pos > len then error("unterminated escape", 0) end
+				local ch = string.sub(sIn, pos, pos)
+				if ch >= "0" and ch <= "9" then
+					local dStart = pos
+					local count = 1
+					pos = pos + 1
+					while count < 3 and pos <= len do
+						local nb = string.byte(sIn, pos)
+						if nb >= 48 and nb <= 57 then
+							pos = pos + 1
+							count = count + 1
+						else
+							break
+						end
+					end
+					local code = tonumber(string.sub(sIn, dStart, pos - 1))
+					if not code or code > 255 then error("invalid decimal escape", 0) end
+					parts[#parts + 1] = string.char(code)
+				else
+					if ch == "\r" then
+						if string.byte(sIn, pos + 1) == 10 then pos = pos + 1 end
+						parts[#parts + 1] = "\n"
+					else
+						local mapped = ESCAPE_MAP[ch]
+						if not mapped then error("invalid escape: \\" .. ch, 0) end
+						parts[#parts + 1] = mapped
+					end
+					pos = pos + 1
+				end
+				segStart = pos
+			else
+				pos = pos + 1
+			end
+		end
+		error("unterminated string", 0)
+	end
+
+	local function parseNumber()
+		local s, e = string.find(sIn, "^[+-]?%d+%.%d*[eE][+-]?%d+", pos)
+		if not s then s, e = string.find(sIn, "^[+-]?%.%d+[eE][+-]?%d+", pos) end
+		if not s then s, e = string.find(sIn, "^[+-]?%d+[eE][+-]?%d+", pos) end
+		if not s then s, e = string.find(sIn, "^[+-]?%d+%.%d*", pos) end
+		if not s then s, e = string.find(sIn, "^[+-]?%.%d+", pos) end
+		if not s then s, e = string.find(sIn, "^[+-]?%d+", pos) end
+		if not s then error("invalid number at pos " .. pos, 0) end
+
+		local raw = string.sub(sIn, s, e)
+		local num = tonumber(raw)
+		if not num or num ~= num or num == math.huge or num == -math.huge then
+			error("non-finite number: " .. raw, 0)
+		end
+		pos = e + 1
+		local nb = string.byte(sIn, pos)
+		if nb == 46 or (nb and ((nb >= 65 and nb <= 90) or (nb >= 97 and nb <= 122) or nb == 95)) then
+			error("malformed number near pos " .. pos, 0)
+		end
+		return num
+	end
+
+	local function parseVecOrAng(isVector)
+		skipWS()
+		if string.byte(sIn, pos) ~= 40 then error("expected '('", 0) end
+		pos = pos + 1
+		local args = {}
+		for idx = 1, 3 do
+			skipWS()
+			args[idx] = parseNumber()
+			skipWS()
+			if idx < 3 then
+				if string.byte(sIn, pos) ~= 44 then error("expected ','", 0) end
+				pos = pos + 1
+			end
+		end
+		if string.byte(sIn, pos) ~= 41 then error("expected ')'", 0) end
+		pos = pos + 1
+		bumpNode()
+		if isVector then
+			return Vector(args[1], args[2], args[3])
+		end
+		return Angle(args[1], args[2], args[3])
+	end
+
+	local parseValue
+
+	local function parseTable(depth)
+		if depth > SRL_MAX_DEPTH then error("nesting depth exceeded", 0) end
+		if string.byte(sIn, pos) ~= 123 then error("expected '{'", 0) end
+		pos = pos + 1
+		bumpNode()
+
+		local out = {}
+		local arrIdx = 1
+
+		while true do
+			skipWS()
+			if pos > len then error("unterminated table", 0) end
+			local b = string.byte(sIn, pos)
+			if b == 125 then
+				pos = pos + 1
+				return out
+			end
+
+			if b == 91 then
+				local nb = string.byte(sIn, pos + 1)
+				if nb == 91 or nb == 61 then error("long bracket disallowed", 0) end
+				pos = pos + 1
+				skipWS()
+				local kb = string.byte(sIn, pos)
+				local key
+				if kb == 34 then
+					key = parseString()
+				elseif kb == 45 or kb == 43 or kb == 46 or (kb and kb >= 48 and kb <= 57) then
+					key = parseNumber()
+				elseif string.sub(sIn, pos, pos + 3) == "true" then
+					local after = string.byte(sIn, pos + 4)
+					if after and ((after >= 65 and after <= 90) or (after >= 97 and after <= 122) or (after >= 48 and after <= 57) or after == 95) then
+						error("invalid key identifier", 0)
+					end
+					key = true
+					pos = pos + 4
+				elseif string.sub(sIn, pos, pos + 4) == "false" then
+					local after = string.byte(sIn, pos + 5)
+					if after and ((after >= 65 and after <= 90) or (after >= 97 and after <= 122) or (after >= 48 and after <= 57) or after == 95) then
+						error("invalid key identifier", 0)
+					end
+					key = false
+					pos = pos + 5
+				else
+					error("invalid table key at pos " .. pos, 0)
+				end
+
+				skipWS()
+				if string.byte(sIn, pos) ~= 93 then error("expected ']'", 0) end
+				pos = pos + 1
+				skipWS()
+				if string.byte(sIn, pos) ~= 61 then error("expected '='", 0) end
+				pos = pos + 1
+				skipWS()
+				local val = parseValue(depth + 1)
+				bumpNode()
+				out[key] = val
+			else
+				local val = parseValue(depth + 1)
+				bumpNode()
+				out[arrIdx] = val
+				arrIdx = arrIdx + 1
+			end
+
+			skipWS()
+			local sep = string.byte(sIn, pos)
+			if sep == 44 then
+				pos = pos + 1
+			elseif sep == 125 then
+				pos = pos + 1
+				return out
+			else
+				error("expected ',' or '}' at pos " .. pos, 0)
+			end
+		end
+	end
+
+	parseValue = function(depth)
+		skipWS()
+		if pos > len then error("unexpected end of input", 0) end
+		local b = string.byte(sIn, pos)
+		if b == 123 then
+			return parseTable(depth)
+		elseif b == 34 then
+			bumpNode()
+			return parseString()
+		elseif b == 45 or b == 43 or b == 46 or (b >= 48 and b <= 57) then
+			bumpNode()
+			return parseNumber()
+		elseif (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 then
+			local _, e = string.find(sIn, "^[A-Za-z_][A-Za-z0-9_]*", pos)
+			local word = string.sub(sIn, pos, e)
+			pos = e + 1
+			if word == "true" then
+				bumpNode()
+				return true
+			elseif word == "false" then
+				bumpNode()
+				return false
+			elseif word == "nil" then
+				bumpNode()
+				return nil
+			elseif word == "Vector" then
+				return parseVecOrAng(true)
+			elseif word == "Angle" then
+				return parseVecOrAng(false)
+			else
+				error("disallowed identifier: " .. word, 0)
+			end
+		else
+			error("unexpected character at pos " .. pos, 0)
+		end
+	end
+
+	skipWS()
+	if string.sub(sIn, pos, pos + 3) == "SRL=" then
+		pos = pos + 4
+		skipWS()
+	end
+	if string.byte(sIn, pos) ~= 123 then
+		return nil, "expected root table '{'"
+	end
+
+	local ok, res = pcall(parseTable, 1)
+	if not ok then
+		return nil, tostring(res)
+	end
+
+	skipWS()
+	if pos <= len then
+		return nil, "trailing data at pos " .. pos
+	end
+
+	return res, nil
 end
 
 -- ============================================================
--- Deserialize - 反序列化 SRL 格式数据（沙箱执行，安全）
--- SRL 是一种类 Lua 源码的序列化格式
--- sIn: 输入的序列化字符串
--- 返回值: 反序列化后的数据表
+-- Deserialize - 反序列化 SRL 格式数据（纯 Lua 递归下降解析）
 -- ============================================================
 function Deserialize(sIn)
-	-- 类型与非空校验，避免 file.Read 返回 nil 时报错
-	if type(sIn) ~= "string" or #sIn == 0 or string.sub(sIn, -1) ~= "}" then return {} end
+	if type(sIn) ~= "string" or #sIn == 0 then return {} end
 
-	-- 如果字符串不以 "SRL=" 开头，补充前缀
-	if string.sub(sIn, 1, 4) ~= "SRL=" then sIn = "SRL=" .. sIn end
-
-	if string.sub(sIn, 5, 5) ~= "{" then return {} end
-
-	if not IsValidSRLSyntax(sIn) then
-		print("Deserialization error: rejected invalid SRL payload")
+	local res, err = ParseSRL(sIn)
+	if err then
+		print("Deserialization error: " .. err)
 		return {}
 	end
-
-	-- 沙箱编译执行：反序列化代码无法访问全局环境，仅能构造 Vector/Angle
-	sIn = sIn .. " return SRL"
-	local func = CompileString(sIn, "deserialize", false)
-	if type(func) == "string" then
-		return {}
-	end
-
-	setfenv(func, sandbox_env)
-	local ok, res = pcall(func)
-	if ok and type(res) == "table" then
-		return res
-	end
-	if not ok then
-		print("Deserialization error: " .. tostring(res))
-	end
-	return {}
+	return type(res) == "table" and res or {}
 end
 
 -- ============================================================

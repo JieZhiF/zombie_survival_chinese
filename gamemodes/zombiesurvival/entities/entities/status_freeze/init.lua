@@ -31,15 +31,32 @@ function ENT:SetDie(fTime)
 	SyncFreezeEnd(self, self:GetOwner(), self.DieTime)
 end
 
--- ==== Extend - 累加冰冻时长 ====
+-- 单次 Extend 最大累加步长与剩余冰冻时长上限（FREEZE_FULL_DURATION=4s，上限 10s 防无限叠加）
+local MAX_FREEZE_EXTEND_STEP = 4
+local MAX_FREEZE_REMAINING = 10
+
+-- ==== Extend - 累加冰冻时长（带单次步长与剩余总时长上限） ====
 -- 供连续命中时叠加冰冻效果；若已到期则重新开始计时
 function ENT:Extend(fTime)
-	if self.DieTime <= CurTime() then
-		self:SetDie(fTime)
+	fTime = tonumber(fTime)
+	if not fTime or fTime ~= fTime or fTime <= 0 then return end
+
+	local step = math.min(fTime, MAX_FREEZE_EXTEND_STEP)
+	local now = CurTime()
+
+	if not self.DieTime or self.DieTime <= now then
+		self:SetStartTime(now)
+		self:SetDie(math.min(step, MAX_FREEZE_REMAINING))
 	else
-		self.DieTime = self.DieTime + fTime
-		self:SetDuration(self:GetDuration() + fTime)
-		SyncFreezeEnd(self, self:GetOwner(), self.DieTime)
+		local maxDie = now + MAX_FREEZE_REMAINING
+		local newDie = math.min(self.DieTime + step, maxDie)
+		local added = math.max(0, newDie - self.DieTime)
+		self.DieTime = newDie
+		if added > 0 then
+			local maxDuration = (now - self:GetStartTime()) + MAX_FREEZE_REMAINING
+			self:SetDuration(math.min(self:GetDuration() + added, maxDuration))
+			SyncFreezeEnd(self, self:GetOwner(), self.DieTime)
+		end
 	end
 end
 

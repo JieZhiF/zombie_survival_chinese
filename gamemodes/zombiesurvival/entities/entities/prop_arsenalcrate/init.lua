@@ -127,16 +127,15 @@ end
 
 -- ==== OnPackedUp - 打包完成：返还武器箱武器与弹药并移除实体 ====
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon("weapon_zs_arsenalcrate")
+		owner:GiveAmmo(1, "airboatgun")
 
-	pl:GiveEmptyWeapon("weapon_zs_arsenalcrate")
-	pl:GiveAmmo(1, "airboatgun")
+		-- 记录打包道具及其剩余耐久，供再次部署
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
 
-	-- 记录打包道具及其剩余耐久，供再次部署
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== Think - 每帧检测：销毁标记后移除实体 ====

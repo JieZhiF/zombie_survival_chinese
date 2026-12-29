@@ -96,16 +96,15 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器与弹药并记录打包物品 ====
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon(ent.SWEP)
+		owner:GiveAmmo(1, "tv")
 
-	pl:GiveEmptyWeapon(self.SWEP)
-	pl:GiveAmmo(1, "tv")
+		-- 记录打包物品（含剩余耐久）供再次部署
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
 
-	-- 记录打包物品（含剩余耐久）供再次部署
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== OnTakeDamage - 受伤处理：非人类阵营攻击者造成耐久损失 ====

@@ -174,7 +174,6 @@ local REPORT_LINES = {}
 local function Emit(line)
 	REPORT_LINES[#REPORT_LINES + 1] = line
 	print(line)
-	MsgC(color_white, line, "\n")
 end
 
 local function WriteReport()

@@ -165,15 +165,14 @@ end
 
 -- ==== OnPackedUp - 收拢打包：归还武器弹药，以剩余血量存入背包 ====
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon(ent.WeaponClass)
+		owner:GiveAmmo(1, ent.AmmoType)
 
-	pl:GiveEmptyWeapon(self.WeaponClass)
-	pl:GiveAmmo(1, self.AmmoType)
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
 
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 local trace = {mask = MASK_SOLID}

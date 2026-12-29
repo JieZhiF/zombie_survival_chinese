@@ -377,8 +377,15 @@ NET_MSG = {
 local realPrint = print
 local silentPrint = function() end
 
+-- Load real ZSGuard middleware so sv_concommands / skillweb / init / mapeditor / sv_weapon_customize run through it
+do
+	SERVER = true
+	CLIENT = false
+	dofile(GMDIR .. "/sv_input_guard.lua")
+end
+
 -- ============================================================================
--- 2. sh_serialization.lua / gmapex/sh_serialization.lua / mapeditor.lua
+-- 2. sh_serialization.lua / gmapex/sh_serialization.lua / mapeditor.lua (纯 Lua 解析)
 -- ============================================================================
 do
 	SERVER = true
@@ -402,16 +409,60 @@ do
 		{ name = "string_rep_dos", val = "SRL={(\"a\"):rep(1e9)}" },
 		{ name = "os_execute", val = "SRL={[1]=os.execute(\"id\")}" },
 		{ name = "malformed_1..2", val = "SRL={1..2}" },
+		{ name = "malformed_1abc", val = "SRL={1abc}" },
+		{ name = "non_finite_1e999", val = "SRL={1e999}" },
 		{ name = "comment", val = "SRL={--comment\n}" },
 		{ name = "long_bracket_val", val = "SRL={[[str]]}" },
 		{ name = "long_bracket_key", val = "SRL={[1]=[[str]]}" },
 		{ name = "vector_call_chain", val = "SRL={Vector(1,2,3)()}" },
+		{ name = "vector_2args", val = "SRL={Vector(1,2)}" },
 		{ name = "bare_ident_key", val = "SRL={a=1}" },
+		{ name = "trailing_garbage", val = "SRL={1} extra" },
+		{ name = "nodes>200k", val = "SRL={" .. string.rep("1,", 200005) .. "}" },
 	}
 
-	local realSample = readFile(GMDIR .. "/profiler_premade/zm_honkers_club_v2.lua")
+	-- Deep structural equivalence check for verifying pure parser vs Lua literal eval
+	local function deepEq(a, b)
+		if type(a) ~= type(b) then return false end
+		if type(a) ~= "table" then return a == b end
+		for k, v in pairs(a) do
+			if not deepEq(v, b[k]) then return false end
+		end
+		for k in pairs(b) do
+			if a[k] == nil then return false end
+		end
+		return true
+	end
+
+	-- Collect all 224 real SRL profile files in repo
+	local realPaths = {}
+	local p = io.popen("ls " .. GMDIR .. "/prepackagedmapprofiles/*.lua " .. GMDIR .. "/profiler_premade/*.lua 2>/dev/null")
+	for path in p:lines() do
+		local content = readFile(path)
+		if content:sub(1, 3) == "SRL" then
+			realPaths[#realPaths + 1] = { path = path, content = content }
+		end
+	end
+	p:close()
+
+	-- Poison CompileString/RunString/setfenv to guarantee pure parser NEVER invokes them
+	local origCompile, origRun, origSetfenv = CompileString, RunString, setfenv
+	CompileString = function() error("CompileString must never be called!") end
+	RunString = function() error("RunString must never be called!") end
+	setfenv = function() error("setfenv must never be called!") end
+
 	print = silentPrint
 	for _, spec in ipairs(srlFiles) do
+		local rawSrc = readFile(spec.path)
+		local codeOnly = rawSrc:gsub("%-%-[^\n]*", "")
+		check(
+			not codeOnly:find("CompileString", 1, true)
+				and not codeOnly:find("RunString", 1, true)
+				and not codeOnly:find("loadstring", 1, true)
+				and not codeOnly:find("setfenv", 1, true),
+			"SRL-PURE " .. spec.label .. " contains zero CompileString/RunString/loadstring/setfenv"
+		)
+
 		SRL_VER = nil
 		Deserialize = nil
 		Serialize = nil
@@ -433,20 +484,53 @@ do
 			"SRL-RT " .. spec.label .. " roundtrip valid data"
 		)
 
-		local loaded = Deserialize(realSample)
-		check(type(loaded) == "table" and type(loaded.Nodes) == "table" and #loaded.Nodes > 0,
-			"SRL-REAL " .. spec.label .. " parses zm_honkers_club_v2.lua")
+		-- Grammar edges: trailing comma, nil value, escapes, .5 / 5. / 1.2e+3 / \065
+		local edge = Deserialize("SRL={[1]=.5,[2]=5.,[3]=1.2e+3,[4]=nil,[5]=\"\\a\\b\\f\\n\\r\\t\\v\\\\\\\"\\'\\065\",[true]=true,[false]=false,}")
+		check(
+			edge[1] == 0.5 and edge[2] == 5 and edge[3] == 1200 and edge[4] == nil
+				and edge[5] == "\a\b\f\n\r\t\v\\\"'A" and edge[true] == true and edge[false] == false,
+			"SRL-EDGE " .. spec.label .. " parses trailing commas, nil, floats, scientific & escapes"
+		)
 
 		local allBlocked = true
-		for _, p in ipairs(badPayloads) do
-			local ok, res = pcall(Deserialize, p.val)
+		for _, bad in ipairs(badPayloads) do
+			local ok, res = pcall(Deserialize, bad.val)
 			if not ok or type(res) ~= "table" or next(res) ~= nil then
 				allBlocked = false
-				io.stderr:write("  [" .. spec.label .. "] leaked payload: " .. p.name .. "\n")
+				io.stderr:write("  [" .. spec.label .. "] leaked payload: " .. bad.name .. "\n")
 			end
 		end
-		check(allBlocked, "SRL-SEC " .. spec.label .. " rejects all 13 invalid/malicious payloads")
+		check(allBlocked, "SRL-SEC " .. spec.label .. " rejects all " .. #badPayloads .. " invalid/malicious payloads")
+
+		-- Verify all real repo SRL files parse AND match reference Lua literal eval
+		if spec.label == "sh_serialization.lua" then
+			local eqOk, eqFail = 0, nil
+			for _, rf in ipairs(realPaths) do
+				local parsed = Deserialize(rf.content)
+				local refFn = assert(loadstring(rf.content .. " return SRL"))
+				local ref = refFn()
+				if type(parsed) == "table" and deepEq(parsed, ref) then
+					eqOk = eqOk + 1
+				else
+					eqFail = rf.path
+					break
+				end
+			end
+			check(eqOk == #realPaths and #realPaths >= 224,
+				"SRL-224 " .. spec.label .. " matches reference eval on all " .. eqOk .. "/" .. #realPaths .. " real files" .. (eqFail and (" (fail: " .. eqFail .. ")") or ""))
+		else
+			local okCount = 0
+			for _, rf in ipairs(realPaths) do
+				local parsed = Deserialize(rf.content)
+				if type(parsed) == "table" and next(parsed) ~= nil then
+					okCount = okCount + 1
+				end
+			end
+			check(okCount == #realPaths and #realPaths >= 224,
+				"SRL-224 " .. spec.label .. " parses all " .. okCount .. "/" .. #realPaths .. " real files")
+		end
 	end
+	CompileString, RunString, setfenv = origCompile, origRun, origSetfenv
 	print = realPrint
 
 	-- mapeditor_* rejects invalid sender
@@ -460,6 +544,35 @@ do
 		if not ok then okME = false end
 	end
 	check(okME, "MAPED-1 all 11 mapeditor_* commands safely ignore invalid sender")
+end
+
+-- ============================================================================
+-- 2b. sv_input_guard.lua (ZSGuard) + workshopfix.lua .lua filter
+-- ============================================================================
+do
+	check(ZSGuard.ValidString("abc", 5) and not ZSGuard.ValidString("abcdef", 5) and not ZSGuard.ValidString(123, 5),
+		"GUARD-1 ValidString enforces type and max length")
+	check(ZSGuard.FiniteNumber(0 / 0) == nil and ZSGuard.FiniteNumber(math.huge) == nil and ZSGuard.FiniteNumber(99, 0, 10) == 10,
+		"GUARD-2 FiniteNumber rejects NaN/Inf and clamps bounds")
+
+	local gPl = { _valid = true, IsValid = function(s) return s._valid end, IsPlayer = function() return true end }
+	curTime = 50.0
+	check(ZSGuard.CanRun(gPl, "test:k", 0.5) == true and ZSGuard.CanRun(gPl, "test:k", 0.5) == false,
+		"GUARD-3 CanRun enforces per-player cooldown")
+	curTime = 50.6
+	check(ZSGuard.CanRun(gPl, "test:k", 0.5) == true,
+		"GUARD-4 CanRun allows call after cooldown expires")
+	-- Simulate PlayerDisconnected hook cleanup
+	local dcHook = hooks.PlayerDisconnected and hooks.PlayerDisconnected.ZSGuard_CleanupCooldowns
+	check(dcHook ~= nil, "GUARD-5a registers PlayerDisconnected cleanup hook")
+	dcHook(gPl)
+	check(ZSGuard.CanRun(gPl, "test:k", 0.5) == true,
+		"GUARD-5b PlayerDisconnected clears player cooldown bucket")
+
+	-- Check workshopfix.lua filters .lua on single-file entity/effect/weapon loops
+	local wfSrc = readFile(GMDIR .. "/workshopfix.lua")
+	local _, count = wfSrc:gsub('string%.EndsWith%(string%.lower%(filename%), "%.lua"%)', "")
+	check(count >= 3, "WORKSHOP-1 workshopfix.lua filters single-file entities/effects/weapons to .lua (skips AGENTS.md)")
 end
 
 -- ============================================================================
@@ -614,9 +727,9 @@ do
 	gamemode = { Call = function(_, name, ...) if name == "IsClassUnlocked" then return true end return true end }
 	local playersById = {}
 	player = { GetBySteamID = function(id) return playersById[id] end }
-	local ccSrc = extractChunk(GMDIR .. "/init.lua", "net%.Receive%(NET_MSG%.CHANGECLASS", "\nend%)")
-	local frSrc = extractChunk(GMDIR .. "/init.lua", "net%.Receive%(NET_MSG%.ZSFRIEND", "\nend%)")
-	local nsSrc = extractChunk(GMDIR .. "/init.lua", "net%.Receive%(NET_MSG%.NESTSPEC", "\nend%)")
+	local ccSrc = extractChunk(GMDIR .. "/init.lua", "ZSGuard%.NetReceive%(NET_MSG%.CHANGECLASS", "\nend%)")
+	local frSrc = extractChunk(GMDIR .. "/init.lua", "ZSGuard%.NetReceive%(NET_MSG%.ZSFRIEND", "\nend%)")
+	local nsSrc = extractChunk(GMDIR .. "/init.lua", "ZSGuard%.NetReceive%(NET_MSG%.NESTSPEC", "\nend%)")
 	assert(loadstring(ccSrc, "init.lua:CHANGECLASS"))()
 	assert(loadstring(frSrc, "init.lua:ZSFRIEND"))()
 	assert(loadstring(nsSrc, "init.lua:NESTSPEC"))()
@@ -1136,6 +1249,13 @@ do
 	end)
 	check(okBadIdx and resBadIdx == nil and zBadIdx._killed == 0,
 		"BOSS-6 invalid boss class index (-1) safely skipped without nil dereference")
+
+	-- 8f. SetRandomToZombie 人类池为空时安全返回（不抛 math.random(0) 错误）
+	local randZSrc = extractFunction(GMDIR .. "/init.lua", "function GM:SetRandomToZombie()")
+	assert(loadstring(randZSrc, "init.lua:SetRandomToZombie"))()
+	team = { GetPlayers = function() return {} end }
+	local okEmpty, resEmpty = pcall(GM.SetRandomToZombie, GM)
+	check(okEmpty and resEmpty == nil, "BOSS-7 SetRandomToZombie returns nil safely on empty human pool")
 end
 
 print(string.format("\n43_security_core: %d passed, %d failed", passes, failures))

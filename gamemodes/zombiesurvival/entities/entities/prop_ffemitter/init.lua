@@ -132,16 +132,15 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还发射器武器与弹药，将当前状态记录进打包物品列表后移除 ====
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon("weapon_zs_ffemitter")
+		owner:GiveAmmo(1, "slam")
 
-	pl:GiveEmptyWeapon("weapon_zs_ffemitter")
-	pl:GiveAmmo(1, "slam")
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
+		owner:GiveAmmo(ent:GetAmmo(), "pulse")
 
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-	pl:GiveAmmo(self:GetAmmo(), "pulse")
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== Think - 已进入摧毁状态的发射器在下一帧立即移除 ====

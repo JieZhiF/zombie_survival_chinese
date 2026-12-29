@@ -769,21 +769,19 @@
         -- 两个方向都回复当前规则（回复带 mode 标记来源）
         -- =====================================================================
 
-        net.Receive(NET_MSG.NAILPLACER_LEVELCFG, function(len, ply)
-            if not IsValid(ply) then return end
-            -- 与武器统一的权限判定（管理员或白名单）
-            local weptbl = weapons.Get("weapon_zs_nailplacer")
-            if not (weptbl and weptbl.CanUseNailPlacer and weptbl.CanUseNailPlacer(ply)) then return end
-
-            local now = CurTime()
-            if (ply._NextNailLevelCfgNet or 0) > now then return end
-            ply._NextNailLevelCfgNet = now + 0.2
-
+        ZSGuard.NetReceive(NET_MSG.NAILPLACER_LEVELCFG, {
+            valid = true,
+            cooldown = 0.2,
+            check = function(ply)
+                local weptbl = weapons.Get("weapon_zs_nailplacer")
+                return weptbl and weptbl.CanUseNailPlacer and weptbl.CanUseNailPlacer(ply) or false
+            end,
+        }, function(len, ply)
             local mode = net.ReadUInt(8)
 
             if mode == 1 then
                 local raw = net.ReadString()
-                if #raw > 4096 then return end
+                if not ZSGuard.ValidString(raw, 4096) then return end
                 local data = util.JSONToTable(raw)
                 local rules = SanitizeRules(data and data.rules)
                 if not rules then return end

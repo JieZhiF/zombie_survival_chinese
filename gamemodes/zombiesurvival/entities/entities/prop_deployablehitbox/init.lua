@@ -34,6 +34,7 @@ end
 function ENT:OnPackedUp(pl)
 	local parent = self:GetParent()
 	if not IsValid(parent) or not parent.OnPackedUp then return true end
+	if ZSPackUp and not ZSPackUp.CanPack(parent) then return true end
 
 	return parent:OnPackedUp(pl)
 end

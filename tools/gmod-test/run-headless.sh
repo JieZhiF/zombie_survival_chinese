@@ -318,6 +318,10 @@ gt_kill_test_server "$GT_PORT"
 # 参数走「生成的 Lua 配置文件」——命令行 +ConVar 在 srcds 里实测读不到（见 lib.sh 注释）
 gt_write_harness_config "1" "1" "8" "$FILTER"
 
+DATA_REPORT="$GT_SRCDS_ROOT/garrysmod/data/zs_test_report.txt"
+DATA_BEFORE=0
+[ -f "$DATA_REPORT" ] && DATA_BEFORE=$(stat -c %Y "$DATA_REPORT" 2>/dev/null || echo 0)
+
 gt_start_server "$LOGFILE" \
     "+zs_test_run 1" \
     "+zs_test_quit 1" \
@@ -378,17 +382,47 @@ gt_log "服务器就绪，开始跑测试"
 if gt_rcon_ready 10; then
     gt_log "RCON 自检通过（${GT_RCON_HOST}:${GT_PORT}）"
     GT_RCON_OK=1
+    # 空服默认 sv_hibernate_think 0 会暂停 CurTime 与 timer.Simple，确保 server.cfg 未关闭它。
+    gt_rcon "sv_hibernate_think 1" >/dev/null 2>&1 || true
 else
     gt_warn "RCON 不可用，本次运行无法回读控制台响应（注入会回落 FIFO）"
     GT_RCON_OK=0
 fi
 
 # ---------------------------------------------------------------------------
-# 4. 等测试跑完
+# 4. 等测试跑完（优先监测 data/zs_test_report.txt，避免 srcds stdout 块缓冲漏掉末尾 DONE）
 # ---------------------------------------------------------------------------
 gt_log "等待测试完成（最多 ${GT_TIMEOUT_TEST}s）…"
 
-if ! gt_wait_log "$LOGFILE" "[ZS-TEST] DONE" "$GT_TIMEOUT_TEST"; then
+RESULT_FILE=""
+deadline=$(( $(date +%s) + GT_TIMEOUT_TEST ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+    if [ -f "$DATA_REPORT" ]; then
+        NOW_MT=$(stat -c %Y "$DATA_REPORT" 2>/dev/null || echo 0)
+        if [ "$NOW_MT" -gt "$DATA_BEFORE" ] && grep -qaF -- "[ZS-TEST] DONE" "$DATA_REPORT" 2>/dev/null; then
+            RESULT_FILE="$DATA_REPORT"
+            break
+        fi
+    fi
+    if [ -f "$LOGFILE" ] && grep -qF -- "[ZS-TEST] DONE" "$LOGFILE" 2>/dev/null; then
+        RESULT_FILE="$LOGFILE"
+        break
+    fi
+    if ! gt_test_alive; then
+        if [ -f "$DATA_REPORT" ]; then
+            NOW_MT=$(stat -c %Y "$DATA_REPORT" 2>/dev/null || echo 0)
+            if [ "$NOW_MT" -gt "$DATA_BEFORE" ] && grep -qaF -- "[ZS-TEST] DONE" "$DATA_REPORT" 2>/dev/null; then
+                RESULT_FILE="$DATA_REPORT"
+                break
+            fi
+        fi
+        gt_warn "测试实例已退出但未检测到 [ZS-TEST] DONE"
+        break
+    fi
+    sleep 1
+done
+
+if [ -z "$RESULT_FILE" ]; then
     gt_err "测试未在 ${GT_TIMEOUT_TEST}s 内完成"
     gt_err "已产出的结果："
     grep -a '\[ZS-TEST\]' "$LOGFILE" | sed 's/^/    /' || true
@@ -396,12 +430,18 @@ if ! gt_wait_log "$LOGFILE" "[ZS-TEST] DONE" "$GT_TIMEOUT_TEST"; then
     exit $EXIT_CODE
 fi
 
+if [ "$RESULT_FILE" = "$DATA_REPORT" ]; then
+    gt_log "结果来源：服务端 data/zs_test_report.txt ✅"
+else
+    gt_log "结果来源：服务器日志"
+fi
+
 # ---------------------------------------------------------------------------
 # 5. 解析结果
 # ---------------------------------------------------------------------------
-PASS_COUNT=$(grep -ac '\[ZS-TEST\] PASS ' "$LOGFILE" || true)
-FAIL_COUNT=$(grep -ac '\[ZS-TEST\] FAIL ' "$LOGFILE" || true)
-SKIP_COUNT=$(grep -ac '\[ZS-TEST\] SKIP ' "$LOGFILE" || true)
+PASS_COUNT=$(grep -ac '\[ZS-TEST\] PASS ' "$RESULT_FILE" || true)
+FAIL_COUNT=$(grep -ac '\[ZS-TEST\] FAIL ' "$RESULT_FILE" || true)
+SKIP_COUNT=$(grep -ac '\[ZS-TEST\] SKIP ' "$RESULT_FILE" || true)
 
 # ---------------------------------------------------------------------------
 # 6. 启动日志里的 include 错误（坑 1 的核心断言）
@@ -423,7 +463,7 @@ INCLUDE_ERRORS=$(grep -ac "Couldn't include file" "$LOGFILE" || true)
     echo "============================================================"
     echo
     echo "---- 测试结果 ----"
-    grep -a '\[ZS-TEST\]' "$LOGFILE" | sed 's/^/  /' || true
+    grep -a '\[ZS-TEST\]' "$RESULT_FILE" | sed 's/^/  /' || true
     echo
     echo "---- RCON 回读（服务器实际状态） ----"
     if [ "${GT_RCON_OK:-0}" -eq 1 ]; then
@@ -460,7 +500,7 @@ sed -i 's/\x1b\[[0-9;]*m//g' "$REPORT" 2>/dev/null || true
 # ---------------------------------------------------------------------------
 echo
 gt_log "================ 测试结果 ================"
-grep -a '\[ZS-TEST\] \(PASS\|FAIL\|SKIP\|SUMMARY\)' "$LOGFILE" | sed 's/^/  /' || true
+grep -a '\[ZS-TEST\] \(PASS\|FAIL\|SKIP\|SUMMARY\)' "$RESULT_FILE" | sed 's/^/  /' || true
 echo
 
 if [ "$INCLUDE_ERRORS" -gt 0 ]; then
@@ -469,7 +509,7 @@ if [ "$INCLUDE_ERRORS" -gt 0 ]; then
     EXIT_CODE=1
 fi
 
-TOTAL_COUNT=$(grep -aoE '\[ZS-TEST\] SUMMARY total=[0-9]+' "$LOGFILE" | grep -oE '[0-9]+$' | tail -1)
+TOTAL_COUNT=$(grep -aoE '\[ZS-TEST\] SUMMARY total=[0-9]+' "$RESULT_FILE" | grep -oE '[0-9]+$' | tail -1)
 TOTAL_COUNT="${TOTAL_COUNT:-0}"
 if [ "$TOTAL_COUNT" -eq 0 ]; then
     gt_err "没有任何断言被执行（SUMMARY total=0）→ 判为失败"
@@ -479,7 +519,7 @@ fi
 
 if [ "$FAIL_COUNT" -gt 0 ]; then
     gt_err "$FAIL_COUNT 条测试失败："
-    grep -a '\[ZS-TEST\] FAIL ' "$LOGFILE" | sed 's/^/    /'
+    grep -a '\[ZS-TEST\] FAIL ' "$RESULT_FILE" | sed 's/^/    /'
     EXIT_CODE=1
 fi
 

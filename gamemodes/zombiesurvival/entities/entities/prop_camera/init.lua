@@ -77,15 +77,14 @@ end
 -- ==== OnPackedUp - 收起完成回调 ====
 -- 返还摄像头武器、1 发摄像机弹药，并把剩余血量记录进背包物品后移除自身
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon(ent.SWEP)
+		owner:GiveAmmo(1, "camera")
 
-	pl:GiveEmptyWeapon(self.SWEP)
-	pl:GiveAmmo(1, "camera")
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
 
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== OnTakeDamage - 受击处理 ====

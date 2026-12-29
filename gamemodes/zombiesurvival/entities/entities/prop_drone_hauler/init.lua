@@ -196,16 +196,15 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器/弹药并移除无人机 ====
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon(ent.SWEP)
+		owner:GiveAmmo(1, ent.DeployableAmmo)
 
-	pl:GiveEmptyWeapon(self.SWEP)
-	pl:GiveAmmo(1, self.DeployableAmmo)
+		-- 记录打包物品（含剩余耐久）供重新部署
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
 
-	-- 记录打包物品（含剩余耐久）供重新部署
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== PhysicsSimulate - 飞行运动模拟：遥控输入转向/加减速/悬停修正 ====

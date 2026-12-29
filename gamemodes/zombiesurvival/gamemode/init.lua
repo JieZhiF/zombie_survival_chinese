@@ -289,6 +289,7 @@ loader.LoadDir("noxapi", { register_only = true })
 
 
 include("shared.lua")
+include("sv_input_guard.lua")  -- 服务端 net / concommand 统一校验与节流中间件
 include("sv_options.lua")
 include("sv_downed.lua")  -- PvE 倒地 module（状态迁移：Enter / TrueDeath）
 include("sv_objecthealth.lua")  -- 对象生命值 module（核心 seam 组新增，工单 09）
@@ -2435,8 +2436,7 @@ function GM:FullGameUpdate(pl)
 end
 
 -- 客户端初始化后触发的控制台命令，标记玩家完成初始加载
-concommand.Add("initpostentity", function(sender, command, arguments)
-	if not IsValid(sender) then return end
+ZSGuard.ConCommand("initpostentity", { valid = true }, function(sender, command, arguments)
 	if not sender.DidInitPostEntity then
 		sender.DidInitPostEntity = true
 
@@ -2904,11 +2904,7 @@ function GM:PlayerChooseTeam(pl, teamid)
 end
 
 -- 处理客户端在出生菜单中发送的队伍选择
-concommand.Add("zs_spawnmenu", function(sender, command, arguments)
-	if not (sender:IsValid() and sender:IsConnected()) then return end
-	local now = CurTime()
-	if (sender._NextSpawnMenuCmd or 0) > now then return end
-	sender._NextSpawnMenuCmd = now + 0.25
+ZSGuard.ConCommand("zs_spawnmenu", { valid = true, connected = true, cooldown = 0.25 }, function(sender, command, arguments)
 
 	local choice = arguments[1]
 	if choice == "human" or choice == "1" then
@@ -3435,9 +3431,10 @@ end
 -- 从人类中随机选一名变为初始僵尸
 function GM:SetRandomToZombie()
 	local plays = team.GetPlayers(TEAM_HUMAN)
+	if #plays == 0 then return end
 	local pl = plays[math.random(#plays)]
 
-	if not pl then return end
+	if not IsValid(pl) then return end
 
 	pl:ChangeTeam(TEAM_UNDEAD)
 	pl:SetFrags(0)
@@ -5094,11 +5091,7 @@ end
 	网络消息: zs_changeclass (切换僵尸职业)
 	功能: 客户端请求切换僵尸职业，设置死亡职业或立即自杀切换
 --]]
-net.Receive(NET_MSG.CHANGECLASS, function(len, sender)
-	if not IsValid(sender) or not sender:IsPlayer() then return end
-	local now = CurTime()
-	if (sender._NextChangeClassNet or 0) > now then return end
-	sender._NextChangeClassNet = now + 0.2
+ZSGuard.NetReceive(NET_MSG.CHANGECLASS, { valid = true, cooldown = 0.2 }, function(len, sender)
 	if sender:Team() ~= TEAM_UNDEAD or sender.Revive or GAMEMODE.PantsMode or GAMEMODE:IsClassicMode() or GAMEMODE:IsBabyMode() or GAMEMODE.ZombieEscape then return end
 
 	local classname = GAMEMODE:GetBestAvailableZombieClass(net.ReadString())
@@ -5124,12 +5117,7 @@ end)
 	网络消息: zs_zsfriend (僵尸好友设置)
 	功能: 客户端设置好友关系，允许好友互相移除钉子
 --]]
-net.Receive(NET_MSG.ZSFRIEND, function(len, sender)
-	if not IsValid(sender) or not sender:IsPlayer() then return end
-	local now = CurTime()
-	if (sender._NextZSFriendNet or 0) > now then return end
-	sender._NextZSFriendNet = now + 0.2
-
+ZSGuard.NetReceive(NET_MSG.ZSFRIEND, { valid = true, cooldown = 0.2 }, function(len, sender)
 	local zsfriendid = net.ReadString()
 	local zsfriendent = player.GetBySteamID(zsfriendid)
 
@@ -5149,12 +5137,7 @@ end)
 	网络消息: zs_nestspec (巢穴旁观)
 	功能: 客户端请求旁观巢穴或作为Gore Child从巢穴重生
 --]]
-net.Receive(NET_MSG.NESTSPEC, function(len, sender)
-	if not IsValid(sender) or not sender:IsValidZombie() then return end
-	local now = CurTime()
-	if (sender._NextNestSpecNet or 0) > now then return end
-	sender._NextNestSpecNet = now + 0.2
-
+ZSGuard.NetReceive(NET_MSG.NESTSPEC, { valid = true, zombie = true, cooldown = 0.2 }, function(len, sender)
 	local nest = net.ReadEntity()
 	if not IsValid(nest) then return end
 	if not (nest.MinionSpawn or nest.IsCreeperNest) then return end

@@ -2814,92 +2814,354 @@ local function SanitizeImportedElement(src, is_world)
 	return out
 end
 
--- ==== IsSafeImportBlock - 校验提取出的表字面量不含循环、函数定义或任意调用 ====
-local import_allowed_ctors = {
-	Vector = true,
-	Angle = true,
-	Color = true,
+-- ==== 纯 Lua 递归下降数据解析器（无代码编译/执行） ====
+local IMPORT_MAX_BYTES = 512 * 1024 -- 512 KB
+local IMPORT_MAX_DEPTH = 32
+local IMPORT_MAX_NODES = 50000
+
+local IMPORT_ESCAPES = {
+	a = "\a",
+	b = "\b",
+	f = "\f",
+	n = "\n",
+	r = "\r",
+	t = "\t",
+	v = "\v",
+	["\\"] = "\\",
+	['"'] = '"',
+	["'"] = "'",
+	["\n"] = "\n",
 }
 
-local import_forbidden_keywords = {
-	["function"] = true,
-	["while"] = true,
-	["repeat"] = true,
-	["for"] = true,
-	["until"] = true,
-	["goto"] = true,
-	["do"] = true,
-	["end"] = true,
-	["if"] = true,
-	["then"] = true,
-	["else"] = true,
-	["elseif"] = true,
-	["local"] = true,
-	["return"] = true,
-	["_G"] = true,
-}
+local function IsImportFinite(n)
+	return isnumber(n) and n == n and n ~= math.huge and n ~= -math.huge
+end
 
-local function IsSafeImportBlock(block)
-	local out = {}
-	local len = #block
-	local i = 1
-
+local function SkipWSAndComments(st)
+	local s, len, i = st.s, st.len, st.i
 	while i <= len do
-		local c = string.sub(block, i, i)
-		if c == "\"" or c == "'" then
-			out[#out + 1] = " "
-			i = SkipQuotedString(block, i)
-		elseif c == "[" then
-			local equals = string.match(block, "^%[(=*)%[", i)
-			if equals then
-				local token_len = #equals + 2
-				local close_pos = string.find(block, "]" .. equals .. "]", i + token_len, true)
-				if not close_pos then return false, "Unclosed long string" end
-				out[#out + 1] = " "
-				i = close_pos + token_len
+		local c = string.sub(s, i, i)
+		if c == " " or c == "\t" or c == "\r" or c == "\n" or c == "\f" or c == "\v" then
+			i = i + 1
+		elseif c == "-" and string.sub(s, i + 1, i + 1) == "-" then
+			local eq = string.match(s, "^%[(=*)%[", i + 2)
+			if eq then
+				local start_pos = i + 2 + #eq + 2
+				local close_pos = string.find(s, "]" .. eq .. "]", start_pos, true)
+				if not close_pos then st.i = i return "Unclosed long comment" end
+				i = close_pos + #eq + 2
 			else
-				out[#out + 1] = c
-				i = i + 1
+				local nl = string.find(s, "\n", i + 2, true)
+				i = nl and (nl + 1) or (len + 1)
 			end
+		elseif c == "/" and string.sub(s, i + 1, i + 1) == "*" then
+			local close_pos = string.find(s, "*/", i + 2, true)
+			if not close_pos then st.i = i return "Unclosed block comment" end
+			i = close_pos + 2
+		else
+			break
+		end
+	end
+	st.i = i
+	return nil
+end
+
+local function ParseImportLongString(st)
+	local eq = string.match(st.s, "^%[(=*)%[", st.i)
+	if not eq then return nil, "Expected long string" end
+	local open_len = #eq + 2
+	local content_start = st.i + open_len
+	local close_pos = string.find(st.s, "]" .. eq .. "]", content_start, true)
+	if not close_pos then return nil, "Unclosed long string" end
+	local text = string.sub(st.s, content_start, close_pos - 1)
+	if string.sub(text, 1, 2) == "\r\n" then
+		text = string.sub(text, 3)
+	elseif string.sub(text, 1, 1) == "\n" then
+		text = string.sub(text, 2)
+	end
+	st.i = close_pos + open_len
+	return text
+end
+
+local function ParseImportQuotedString(st)
+	local s, len = st.s, st.len
+	local quote = string.sub(s, st.i, st.i)
+	local i = st.i + 1
+	local out = {}
+	while i <= len do
+		local c = string.sub(s, i, i)
+		if c == quote then
+			st.i = i + 1
+			return table.concat(out)
+		elseif c == "\\" then
+			local nxt = string.sub(s, i + 1, i + 1)
+			if nxt == "" then return nil, "Unclosed escape sequence" end
+			if IMPORT_ESCAPES[nxt] then
+				out[#out + 1] = IMPORT_ESCAPES[nxt]
+				i = i + 2
+			elseif nxt == "\r" then
+				out[#out + 1] = "\n"
+				i = i + (string.sub(s, i + 2, i + 2) == "\n" and 3 or 2)
+			elseif nxt == "x" then
+				local hex = string.match(s, "^(%x%x)", i + 2)
+				if not hex then return nil, "Invalid hex escape" end
+				out[#out + 1] = string.char(tonumber(hex, 16))
+				i = i + 4
+			elseif string.match(nxt, "%d") then
+				local dec = string.match(s, "^(%d%d?%d?)", i + 1)
+				local code = tonumber(dec)
+				if not code or code > 255 then return nil, "Invalid decimal escape" end
+				out[#out + 1] = string.char(code)
+				i = i + 1 + #dec
+			elseif nxt == "z" then
+				i = i + 2
+				while i <= len and string.match(string.sub(s, i, i), "%s") do i = i + 1 end
+			else
+				return nil, "Invalid escape sequence: \\" .. nxt
+			end
+		elseif c == "\n" or c == "\r" then
+			return nil, "Unclosed string literal"
 		else
 			out[#out + 1] = c
 			i = i + 1
 		end
 	end
-
-	local code = table.concat(out)
-
-	if string.find(code, "[:;]") then
-		return false, "Forbidden token (method call or statement separator)"
-	end
-
-	for word in string.gmatch(code, "[%a_][%w_]*") do
-		if import_forbidden_keywords[word] then
-			return false, "Forbidden keyword: " .. word
-		end
-	end
-
-	local pos = 1
-	while true do
-		local paren = string.find(code, "(", pos, true)
-		if not paren then break end
-		local prefix = string.sub(code, 1, paren - 1)
-		local ident = string.match(prefix, "([%a_][%w_]*)%s*$")
-		local dot_prefix = string.match(prefix, "([%w_]+%s*%.%s*[%a_][%w_]*)%s*$")
-		if not ident or not import_allowed_ctors[ident] or dot_prefix then
-			return false, "Forbidden function call"
-		end
-		pos = paren + 1
-	end
-
-	return true
+	return nil, "Unclosed string literal"
 end
 
--- ==== ParsePastedElementCode - 从粘贴文本解析并净化 V/W 元素表 ====
+local function ParseImportNumber(st)
+	local rest = string.sub(st.s, st.i)
+	local token = string.match(rest, "^[+-]?0[xX]%x+")
+	if not token then
+		token = string.match(rest, "^[+-]?%d+%.?%d*[eE][+-]?%d+")
+	end
+	if not token then
+		token = string.match(rest, "^[+-]?%.%d+[eE][+-]?%d+")
+	end
+	if not token then
+		token = string.match(rest, "^[+-]?%d+%.?%d*")
+	end
+	if not token then
+		token = string.match(rest, "^[+-]?%.%d+")
+	end
+	if not token then return nil, "Invalid number literal" end
+	local num = tonumber(token)
+	if not IsImportFinite(num) then return nil, "Non-finite or invalid number: " .. token end
+	st.i = st.i + #token
+	return num
+end
+
+local ParseImportValue
+
+local function ParseImportCtorArgs(st, name, min_args, max_args)
+	local err = SkipWSAndComments(st)
+	if err then return nil, err end
+	if string.sub(st.s, st.i, st.i) ~= "(" then
+		return nil, "Expected '(' after " .. name
+	end
+	st.i = st.i + 1
+	local args = {}
+	while true do
+		err = SkipWSAndComments(st)
+		if err then return nil, err end
+		local c = string.sub(st.s, st.i, st.i)
+		if c == ")" then
+			st.i = st.i + 1
+			break
+		end
+		if #args >= max_args then
+			return nil, "Too many arguments to " .. name
+		end
+		local val
+		val, err = ParseImportValue(st)
+		if err then return nil, err end
+		if not IsImportFinite(val) then
+			return nil, "Non-numeric argument to " .. name
+		end
+		args[#args + 1] = val
+		err = SkipWSAndComments(st)
+		if err then return nil, err end
+		local sep = string.sub(st.s, st.i, st.i)
+		if sep == "," then
+			st.i = st.i + 1
+		elseif sep == ")" then
+			st.i = st.i + 1
+			break
+		else
+			return nil, "Expected ',' or ')' in " .. name .. "()"
+		end
+	end
+	if #args < min_args then
+		return nil, "Too few arguments to " .. name
+	end
+	return args
+end
+
+local function ParseImportTable(st)
+	st.depth = st.depth + 1
+	if st.depth > IMPORT_MAX_DEPTH then
+		return nil, "Nesting depth exceeded (" .. IMPORT_MAX_DEPTH .. ")"
+	end
+	st.i = st.i + 1 -- skip '{'
+	local tbl = {}
+	local array_idx = 1
+
+	while true do
+		local err = SkipWSAndComments(st)
+		if err then return nil, err end
+		local c = string.sub(st.s, st.i, st.i)
+		if c == "" then return nil, "Unclosed table literal" end
+		if c == "}" then
+			st.i = st.i + 1
+			st.depth = st.depth - 1
+			return tbl
+		end
+
+		if c == "[" then
+			local peek = string.sub(st.s, st.i + 1, st.i + 1)
+			if peek == "[" or peek == "=" then
+				local val
+				val, err = ParseImportValue(st)
+				if err then return nil, err end
+				tbl[array_idx] = val
+				array_idx = array_idx + 1
+			else
+				st.i = st.i + 1
+				local key
+				key, err = ParseImportValue(st)
+				if err then return nil, err end
+				if key == nil or (isnumber(key) and not IsImportFinite(key)) then
+					return nil, "Invalid table key"
+				end
+				err = SkipWSAndComments(st)
+				if err then return nil, err end
+				if string.sub(st.s, st.i, st.i) ~= "]" then
+					return nil, "Expected ']' after table key"
+				end
+				st.i = st.i + 1
+				err = SkipWSAndComments(st)
+				if err then return nil, err end
+				if string.sub(st.s, st.i, st.i) ~= "=" then
+					return nil, "Expected '=' after table key"
+				end
+				st.i = st.i + 1
+				local val
+				val, err = ParseImportValue(st)
+				if err then return nil, err end
+				if val ~= nil then tbl[key] = val end
+			end
+		elseif string.match(c, "[%a_]") then
+			local save_i = st.i
+			local ident = string.match(st.s, "^([%a_][%w_]*)", st.i)
+			st.i = st.i + #ident
+			err = SkipWSAndComments(st)
+			if err then return nil, err end
+			if string.sub(st.s, st.i, st.i) == "=" and string.sub(st.s, st.i + 1, st.i + 1) ~= "=" then
+				st.i = st.i + 1
+				local val
+				val, err = ParseImportValue(st)
+				if err then return nil, err end
+				if val ~= nil then tbl[ident] = val end
+			else
+				st.i = save_i
+				local val
+				val, err = ParseImportValue(st)
+				if err then return nil, err end
+				tbl[array_idx] = val
+				array_idx = array_idx + 1
+			end
+		else
+			local val
+			val, err = ParseImportValue(st)
+			if err then return nil, err end
+			tbl[array_idx] = val
+			array_idx = array_idx + 1
+		end
+
+		err = SkipWSAndComments(st)
+		if err then return nil, err end
+		local sep = string.sub(st.s, st.i, st.i)
+		if sep == "," or sep == ";" then
+			st.i = st.i + 1
+		elseif sep == "}" then
+			-- handled on next iteration
+		else
+			return nil, "Expected ',' or '}' in table literal"
+		end
+	end
+end
+
+ParseImportValue = function(st)
+	local err = SkipWSAndComments(st)
+	if err then return nil, err end
+	st.nodes = st.nodes + 1
+	if st.nodes > IMPORT_MAX_NODES then
+		return nil, "Node limit exceeded (" .. IMPORT_MAX_NODES .. ")"
+	end
+	local c = string.sub(st.s, st.i, st.i)
+	if c == "" then return nil, "Unexpected end of input" end
+	if c == "{" then
+		return ParseImportTable(st)
+	elseif c == "\"" or c == "'" then
+		return ParseImportQuotedString(st)
+	elseif c == "[" then
+		return ParseImportLongString(st)
+	elseif string.match(c, "%d") or c == "-" or c == "+" or c == "." then
+		return ParseImportNumber(st)
+	elseif string.match(c, "[%a_]") then
+		local ident = string.match(st.s, "^([%a_][%w_]*)", st.i)
+		st.i = st.i + #ident
+		if ident == "true" then return true end
+		if ident == "false" then return false end
+		if ident == "nil" then return nil end
+		if ident == "Vector" then
+			local args
+			args, err = ParseImportCtorArgs(st, "Vector", 0, 3)
+			if err then return nil, err end
+			return Vector(args[1] or 0, args[2] or 0, args[3] or 0)
+		elseif ident == "Angle" then
+			local args
+			args, err = ParseImportCtorArgs(st, "Angle", 0, 3)
+			if err then return nil, err end
+			return Angle(args[1] or 0, args[2] or 0, args[3] or 0)
+		elseif ident == "Color" then
+			local args
+			args, err = ParseImportCtorArgs(st, "Color", 3, 4)
+			if err then return nil, err end
+			return Color(args[1], args[2], args[3], args[4] or 255)
+		end
+		return nil, "Forbidden identifier or expression: " .. ident
+	end
+	return nil, "Unexpected token: " .. c
+end
+
+local function ParseDataTableBlock(block)
+	local st = { s = block, i = 1, len = #block, nodes = 0, depth = 0 }
+	local err = SkipWSAndComments(st)
+	if err then return nil, err end
+	if string.sub(st.s, st.i, st.i) ~= "{" then
+		return nil, "Expected '{'"
+	end
+	local tbl
+	tbl, err = ParseImportTable(st)
+	if err then return nil, err end
+	err = SkipWSAndComments(st)
+	if err then return nil, err end
+	if st.i <= st.len then
+		return nil, "Unexpected trailing input"
+	end
+	return tbl
+end
+
+-- ==== ParsePastedElementCode - 从粘贴文本纯数据解析并净化 V/W 元素表 ====
 -- 失败返回 nil + 错误信息；成功返回 { v = {[名字]=元素数据}, w = {[名字]=元素数据} }
 local function ParsePastedElementCode(text)
 	if not isstring(text) or string.Trim(text) == "" then
 		return nil, "Paste is empty!"
+	end
+
+	if #text > IMPORT_MAX_BYTES then
+		return nil, "Paste too large (max 512 KB)!"
 	end
 
 	local stripped = StripLuaComments(text)
@@ -2910,47 +3172,22 @@ local function ParsePastedElementCode(text)
 		return nil, "No SWEP.VElements or SWEP.WElements block found!"
 	end
 
+	local result = {}
+
 	if v_block then
-		local ok_safe, safe_err = IsSafeImportBlock(v_block)
-		if not ok_safe then return nil, "Blocked unsafe VElements: " .. safe_err end
+		local tbl, err = ParseDataTableBlock(v_block)
+		if err or not istable(tbl) then
+			return nil, "VElements parse error: " .. tostring(err or "invalid table")
+		end
+		result.VElements = tbl
 	end
 
 	if w_block then
-		local ok_safe, safe_err = IsSafeImportBlock(w_block)
-		if not ok_safe then return nil, "Blocked unsafe WElements: " .. safe_err end
-	end
-
-	-- 只把提取出的表代码包进隔离片段执行，避免粘贴文件中的其他语句产生副作用
-	local chunks = {}
-	chunks[#chunks + 1] = "local __SCK_IMPORT = {}"
-
-	if v_block then
-		chunks[#chunks + 1] = "__SCK_IMPORT.VElements = " .. v_block
-	end
-
-	if w_block then
-		chunks[#chunks + 1] = "__SCK_IMPORT.WElements = " .. w_block
-	end
-
-	chunks[#chunks + 1] = "return __SCK_IMPORT"
-
-	local ok_compile, func, compile_err = pcall(CompileString, table.concat(chunks, "\n"), "SCKPasteImport", false)
-
-	if not ok_compile or not isfunction(func) then
-		return nil, "Code syntax error: " .. tostring(compile_err or func)
-	end
-
-	-- 沙盒化导入执行环境：仅暴露纯数据构造器，禁止访问全局表与任意 API
-	setfenv(func, {
-		Vector = Vector,
-		Angle = Angle,
-		Color = Color,
-	})
-
-	local ok_run, result = pcall(func)
-
-	if not ok_run or not istable(result) then
-		return nil, "Code runtime error: " .. tostring(result)
+		local tbl, err = ParseDataTableBlock(w_block)
+		if err or not istable(tbl) then
+			return nil, "WElements parse error: " .. tostring(err or "invalid table")
+		end
+		result.WElements = tbl
 	end
 
 	local parsed = { v = {}, w = {} }

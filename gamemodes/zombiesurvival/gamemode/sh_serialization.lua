@@ -1,158 +1,306 @@
 -- ============================================================================
--- sh_serialization.lua - 通用序列化工具（SRL 格式）
+-- sh_serialization.lua - 通用序列化工具（SRL 格式，纯 Lua 递归下降解析）
 -- 负责：将 Lua table 序列化为可存储/传输的字符串（Serialize），
---       以及将 "SRL={...}" 格式字符串反序列化回 table（Deserialize）；
---       支持 string/number/boolean/Vector/Angle/嵌套 table，
---       带循环引用保护与沙盒执行环境，防止反序列化时执行恶意代码。
---       地图配置、玩家档案等持久化数据均使用本格式（见 profiler_premade/ 等）。
+--       以及将 "SRL={...}" 格式字符串安全反序列化回 table（Deserialize）；
+--       支持 string/number/boolean/nil/Vector/Angle/嵌套 table，
+--       彻底不使用 CompileString / RunString / loadstring / setfenv。
 -- ============================================================================
--- 本文件提供了将Lua table（表）序列化为字符串以及从字符串反序列化回table的功能，主要用于数据存储或网络传输。
 
--- Deserialize 将一个序列化后的字符串转换回Lua table
--- Serialize 将一个Lua table转换为序列化字符串
-
--- 沙盒环境，限制反序列化时只能使用 Vector 和 Angle 两种特殊类型，防止恶意代码执行
-local sandbox_env = {Vector = Vector, Angle = Angle}
-
--- 反序列化白名单词法校验：仅允许 SRL={...} 数据字面量及 Vector/Angle 构造，
--- 杜绝语句分隔符、注释、长括号、函数定义、循环及字符串元表方法调用
 local SRL_MAX_LEN = 8 * 1024 * 1024
 local SRL_MAX_DEPTH = 64
-local SRL_ALLOWED_IDENTS = {Vector = true, Angle = true, ["true"] = true, ["false"] = true}
+local SRL_MAX_NODES = 200000
 
-local function IsValidSRLSyntax(sIn)
+local ESCAPE_MAP = {
+	a = "\a",
+	b = "\b",
+	f = "\f",
+	n = "\n",
+	r = "\r",
+	t = "\t",
+	v = "\v",
+	["\\"] = "\\",
+	["\""] = "\"",
+	["'"] = "'",
+	["\n"] = "\n",
+}
+
+local function ParseSRL(sIn)
+	if type(sIn) ~= "string" then return nil, "not a string" end
 	local len = #sIn
-	if len > SRL_MAX_LEN then return false end
+	if len == 0 then return {}, nil end
+	if len > SRL_MAX_LEN then return nil, "payload exceeds max length" end
 
-	local i = 5 -- sIn 已确保以 "SRL={" 开头
-	local depth = 0
-	local lastIdent = nil
+	local pos = 1
+	local nodes = 0
 
-	while i <= len do
-		local b = string.byte(sIn, i)
-		if b == 32 or b == 9 or b == 10 or b == 13 then -- 空白字符
-			i = i + 1
-		elseif b == 34 then -- 双引号字符串 "..."
-			lastIdent = nil
-			i = i + 1
-			local closed = false
-			while i <= len do
-				local c = string.byte(sIn, i)
-				if c == 92 then -- 转义字符 \x
-					i = i + 2
-				elseif c == 34 then
-					closed = true
-					i = i + 1
-					break
-				else
-					i = i + 1
-				end
+	local function skipWS()
+		while pos <= len do
+			local b = string.byte(sIn, pos)
+			if b == 32 or b == 9 or b == 10 or b == 13 then
+				pos = pos + 1
+			else
+				break
 			end
-			if not closed then return false end
-		elseif b == 123 then -- '{'
-			lastIdent = nil
-			depth = depth + 1
-			if depth > SRL_MAX_DEPTH then return false end
-			i = i + 1
-		elseif b == 125 then -- '}'
-			lastIdent = nil
-			depth = depth - 1
-			if depth < 0 then return false end
-			i = i + 1
-			if depth == 0 then
-				-- 根表闭合后只允许尾部空白
-				while i <= len do
-					local ws = string.byte(sIn, i)
-					if ws ~= 32 and ws ~= 9 and ws ~= 10 and ws ~= 13 then return false end
-					i = i + 1
-				end
-				return true
-			end
-		elseif b == 91 then -- '['（禁止长字符串 [[ 或 [=）
-			lastIdent = nil
-			local nextb = string.byte(sIn, i + 1)
-			if nextb == 91 or nextb == 61 then return false end
-			i = i + 1
-		elseif b == 40 then -- '(' 仅允许紧跟 Vector 或 Angle
-			if lastIdent ~= "Vector" and lastIdent ~= "Angle" then return false end
-			lastIdent = nil
-			i = i + 1
-		elseif b == 93 or b == 41 or b == 44 or b == 61 or b == 43 then -- ] ) , = +
-			lastIdent = nil
-			i = i + 1
-		elseif b == 45 then -- '-'（禁止注释 --）
-			lastIdent = nil
-			if string.byte(sIn, i + 1) == 45 then return false end
-			i = i + 1
-		elseif (b >= 48 and b <= 57) or b == 46 then -- 数字 / 小数点（禁止 .. 与孤立 '.'）
-			lastIdent = nil
-			if b == 46 and string.byte(sIn, i + 1) == 46 then return false end
-			local s, e = string.find(sIn, "^%d*%.?%d+[eE][+-]?%d+", i)
-			if not s then
-				s, e = string.find(sIn, "^%d+%.%d*", i)
-			end
-			if not s then
-				s, e = string.find(sIn, "^%.%d+", i)
-			end
-			if not s then
-				s, e = string.find(sIn, "^%d+", i)
-			end
-			if not s then return false end
-			i = e + 1
-		elseif (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 then -- 标识符
-			local _, e = string.find(sIn, "^[A-Za-z_][A-Za-z0-9_]*", i)
-			if not e then return false end
-			local word = string.sub(sIn, i, e)
-			if not SRL_ALLOWED_IDENTS[word] then return false end
-			lastIdent = word
-			i = e + 1
-		else
-			return false
 		end
 	end
 
-	return false
+	local function bumpNode()
+		nodes = nodes + 1
+		if nodes > SRL_MAX_NODES then
+			error("node limit exceeded", 0)
+		end
+	end
+
+	local function parseString()
+		pos = pos + 1 -- skip opening '"'
+		local parts = {}
+		local segStart = pos
+		while pos <= len do
+			local b = string.byte(sIn, pos)
+			if b == 34 then -- '"'
+				if pos > segStart then
+					parts[#parts + 1] = string.sub(sIn, segStart, pos - 1)
+				end
+				pos = pos + 1
+				return table.concat(parts)
+			elseif b == 92 then -- '\'
+				if pos > segStart then
+					parts[#parts + 1] = string.sub(sIn, segStart, pos - 1)
+				end
+				pos = pos + 1
+				if pos > len then error("unterminated escape", 0) end
+				local ch = string.sub(sIn, pos, pos)
+				if ch >= "0" and ch <= "9" then
+					local dStart = pos
+					local count = 1
+					pos = pos + 1
+					while count < 3 and pos <= len do
+						local nb = string.byte(sIn, pos)
+						if nb >= 48 and nb <= 57 then
+							pos = pos + 1
+							count = count + 1
+						else
+							break
+						end
+					end
+					local code = tonumber(string.sub(sIn, dStart, pos - 1))
+					if not code or code > 255 then error("invalid decimal escape", 0) end
+					parts[#parts + 1] = string.char(code)
+				else
+					if ch == "\r" then
+						if string.byte(sIn, pos + 1) == 10 then pos = pos + 1 end
+						parts[#parts + 1] = "\n"
+					else
+						local mapped = ESCAPE_MAP[ch]
+						if not mapped then error("invalid escape: \\" .. ch, 0) end
+						parts[#parts + 1] = mapped
+					end
+					pos = pos + 1
+				end
+				segStart = pos
+			else
+				pos = pos + 1
+			end
+		end
+		error("unterminated string", 0)
+	end
+
+	local function parseNumber()
+		local s, e = string.find(sIn, "^[+-]?%d+%.%d*[eE][+-]?%d+", pos)
+		if not s then s, e = string.find(sIn, "^[+-]?%.%d+[eE][+-]?%d+", pos) end
+		if not s then s, e = string.find(sIn, "^[+-]?%d+[eE][+-]?%d+", pos) end
+		if not s then s, e = string.find(sIn, "^[+-]?%d+%.%d*", pos) end
+		if not s then s, e = string.find(sIn, "^[+-]?%.%d+", pos) end
+		if not s then s, e = string.find(sIn, "^[+-]?%d+", pos) end
+		if not s then error("invalid number at pos " .. pos, 0) end
+
+		local raw = string.sub(sIn, s, e)
+		local num = tonumber(raw)
+		if not num or num ~= num or num == math.huge or num == -math.huge then
+			error("non-finite number: " .. raw, 0)
+		end
+		pos = e + 1
+		-- Reject malformed adjacent dot/identifier like 1..2 or 1abc
+		local nb = string.byte(sIn, pos)
+		if nb == 46 or (nb and ((nb >= 65 and nb <= 90) or (nb >= 97 and nb <= 122) or nb == 95)) then
+			error("malformed number near pos " .. pos, 0)
+		end
+		return num
+	end
+
+	local function parseVecOrAng(isVector)
+		skipWS()
+		if string.byte(sIn, pos) ~= 40 then error("expected '('", 0) end
+		pos = pos + 1
+		local args = {}
+		for idx = 1, 3 do
+			skipWS()
+			args[idx] = parseNumber()
+			skipWS()
+			if idx < 3 then
+				if string.byte(sIn, pos) ~= 44 then error("expected ','", 0) end
+				pos = pos + 1
+			end
+		end
+		if string.byte(sIn, pos) ~= 41 then error("expected ')'", 0) end
+		pos = pos + 1
+		bumpNode()
+		if isVector then
+			return Vector(args[1], args[2], args[3])
+		end
+		return Angle(args[1], args[2], args[3])
+	end
+
+	local parseValue
+
+	local function parseTable(depth)
+		if depth > SRL_MAX_DEPTH then error("nesting depth exceeded", 0) end
+		if string.byte(sIn, pos) ~= 123 then error("expected '{'", 0) end
+		pos = pos + 1
+		bumpNode()
+
+		local out = {}
+		local arrIdx = 1
+
+		while true do
+			skipWS()
+			if pos > len then error("unterminated table", 0) end
+			local b = string.byte(sIn, pos)
+			if b == 125 then -- '}'
+				pos = pos + 1
+				return out
+			end
+
+			if b == 91 then -- '[' key ']' '=' value
+				local nb = string.byte(sIn, pos + 1)
+				if nb == 91 or nb == 61 then error("long bracket disallowed", 0) end
+				pos = pos + 1
+				skipWS()
+				local kb = string.byte(sIn, pos)
+				local key
+				if kb == 34 then
+					key = parseString()
+				elseif kb == 45 or kb == 43 or kb == 46 or (kb and kb >= 48 and kb <= 57) then
+					key = parseNumber()
+				elseif string.sub(sIn, pos, pos + 3) == "true" then
+					local after = string.byte(sIn, pos + 4)
+					if after and ((after >= 65 and after <= 90) or (after >= 97 and after <= 122) or (after >= 48 and after <= 57) or after == 95) then
+						error("invalid key identifier", 0)
+					end
+					key = true
+					pos = pos + 4
+				elseif string.sub(sIn, pos, pos + 4) == "false" then
+					local after = string.byte(sIn, pos + 5)
+					if after and ((after >= 65 and after <= 90) or (after >= 97 and after <= 122) or (after >= 48 and after <= 57) or after == 95) then
+						error("invalid key identifier", 0)
+					end
+					key = false
+					pos = pos + 5
+				else
+					error("invalid table key at pos " .. pos, 0)
+				end
+
+				skipWS()
+				if string.byte(sIn, pos) ~= 93 then error("expected ']'", 0) end
+				pos = pos + 1
+				skipWS()
+				if string.byte(sIn, pos) ~= 61 then error("expected '='", 0) end
+				pos = pos + 1
+				skipWS()
+				local val = parseValue(depth + 1)
+				bumpNode()
+				out[key] = val
+			else
+				local val = parseValue(depth + 1)
+				bumpNode()
+				out[arrIdx] = val
+				arrIdx = arrIdx + 1
+			end
+
+			skipWS()
+			local sep = string.byte(sIn, pos)
+			if sep == 44 then -- ','
+				pos = pos + 1
+			elseif sep == 125 then -- '}'
+				pos = pos + 1
+				return out
+			else
+				error("expected ',' or '}' at pos " .. pos, 0)
+			end
+		end
+	end
+
+	parseValue = function(depth)
+		skipWS()
+		if pos > len then error("unexpected end of input", 0) end
+		local b = string.byte(sIn, pos)
+		if b == 123 then
+			return parseTable(depth)
+		elseif b == 34 then
+			bumpNode()
+			return parseString()
+		elseif b == 45 or b == 43 or b == 46 or (b >= 48 and b <= 57) then
+			bumpNode()
+			return parseNumber()
+		elseif (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95 then
+			local _, e = string.find(sIn, "^[A-Za-z_][A-Za-z0-9_]*", pos)
+			local word = string.sub(sIn, pos, e)
+			pos = e + 1
+			if word == "true" then
+				bumpNode()
+				return true
+			elseif word == "false" then
+				bumpNode()
+				return false
+			elseif word == "nil" then
+				bumpNode()
+				return nil
+			elseif word == "Vector" then
+				return parseVecOrAng(true)
+			elseif word == "Angle" then
+				return parseVecOrAng(false)
+			else
+				error("disallowed identifier: " .. word, 0)
+			end
+		else
+			error("unexpected character at pos " .. pos, 0)
+		end
+	end
+
+	skipWS()
+	if string.sub(sIn, pos, pos + 3) == "SRL=" then
+		pos = pos + 4
+		skipWS()
+	end
+	if string.byte(sIn, pos) ~= 123 then
+		return nil, "expected root table '{'"
+	end
+
+	local ok, res = pcall(parseTable, 1)
+	if not ok then
+		return nil, tostring(res)
+	end
+
+	skipWS()
+	if pos <= len then
+		return nil, "trailing data at pos " .. pos
+	end
+
+	return res, nil
 end
 
--- 反序列化函数：将序列化字符串转换回 Lua table
+-- 反序列化函数：将序列化字符串转换回 Lua table（纯 Lua 解析，无动态代码执行）
 -- @param sIn 输入的序列化字符串
 -- @return 反序列化后得到的 table
 function Deserialize(sIn)
-	local out = {}
+	if type(sIn) ~= "string" or #sIn == 0 then return {} end
 
-	-- 类型与非空校验，避免 file.Read 返回 nil 时报错
-	if type(sIn) ~= "string" or #sIn == 0 or string.sub(sIn, -1) ~= "}" then return out end
-
-	-- 如果字符串开头不是 "SRL="，则手动补上该前缀
-	if string.sub(sIn, 1, 4) ~= "SRL=" then sIn = "SRL="..sIn end
-
-	-- 如果前缀后的第一个字符不是 "{"，说明格式错误，返回空表
-	if string.sub(sIn, 5, 5) ~= "{" then return out end
-
-	-- 严格词法校验，防止绕过前缀/后缀执行任意循环、异常或元表方法调用
-	if not IsValidSRLSyntax(sIn) then
-		print("Deserialization error: rejected invalid SRL payload")
-		return out
+	local res, err = ParseSRL(sIn)
+	if err then
+		print("Deserialization error: " .. err)
+		return {}
 	end
-
-	-- 拼接 " return SRL" 以构成合法的 Lua 返回语句，用于 CompileString 编译执行
-	sIn = sIn.." return SRL"
-	local func = CompileString(sIn, "deserialize", false)
-	-- 如果编译返回的是字符串（错误信息），则打印错误
-	if type(func) == "string" then
-		print("Deserialization error: "..func)
-	else
-		-- 设置函数的沙盒环境，并用 pcall 执行保护
-		setfenv(func, sandbox_env)
-		local ok, res = pcall(func)
-		if ok and type(res) == "table" then
-			out = res
-		elseif not ok then
-			print("Deserialization error: "..tostring(res))
-		end
-	end
-
-	return out
+	return type(res) == "table" and res or {}
 end
 
 -- 定义允许进行序列化的数据类型表

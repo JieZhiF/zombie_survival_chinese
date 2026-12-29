@@ -388,10 +388,16 @@ do
 end
 
 -- ============================================================================
--- 2. swep_construction_kit/menu/models.lua (ParsePastedElementCode 沙盒)
+-- 2. swep_construction_kit/menu/models.lua (纯 Lua 递归下降解析器，零动态执行)
 -- ============================================================================
 do
 	local src = readFile(WEPDIR .. "/swep_construction_kit/menu/models.lua")
+	check(not src:find("%f[%w_]CompileString%f[^%w_]")
+		and not src:find("%f[%w_]RunString%f[^%w_]")
+		and not src:find("%f[%w_]loadstring%f[^%w_]")
+		and not src:find("%f[%w_]setfenv%f[^%w_]"),
+		"2.0 models.lua contains zero CompileString/RunString/loadstring/setfenv")
+
 	local startIdx = src:find("local import_valid_types", 1, true)
 	local endIdx = src:find("-- ==== InjectImportedElements", 1, true)
 	assert(startIdx and endIdx, "could not slice SCK import block")
@@ -402,17 +408,38 @@ do
 
 	local validText = [[
 SWEP.VElements = {
-	["can"] = { type = "Model", model = "models/props_junk/PopCan01a.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "", pos = Vector(1, -2, 3), angle = Angle(0, 90, 0), size = Vector(0.5, 0.5, 0.5), color = Color(255, 128, 0, 200), surpresslightning = false, bodygroup = { [0] = 1 } },
+	-- 单行注释测试
+	["can"] = {
+		type = "Model",
+		model = "models/props_junk/PopCan01a.mdl",
+		bone = "ValveBiped.Bip01_R_Hand",
+		rel = "",
+		pos = Vector(1.5, -2.25e1, .5),
+		angle = Angle(0, +90, -0.5e-1),
+		size = Vector(0.5, 0.5, 0.5),
+		color = Color(255, 128, 0, 200),
+		surpresslightning = false,
+		bodygroup = { [0] = 1, [2] = 3, }, -- 尾逗号
+		/* legacy block comment */
+		material = "mat\"escaped\nline\\end",
+	},
 }
 SWEP.WElements = {
-	["function_named_part"] = { type = "Model", model = "models/function_test.mdl", pos = Vector(0, 0, 0), angle = Angle(0, 0, 0), size = Vector(1, 1, 1), color = Color(255, 255, 255, 255) },
+	["function_named_part"] = { type = "Model", model = "models/function_test.mdl", pos = Vector(0, 0, 0), angle = Angle(0, 0, 0), size = Vector(1, 1, 1), color = Color(255, 255, 255), },
+	["sprite_part"] = { type = "Sprite", sprite = "sprites/glow04_noz", pos = Vector(), angle = Angle(), size = { x = 4, y = 8 }, color = Color(10, 20, 30, 40), additive = true, },
 }
 ]]
 	local parsed, perr = ParsePastedElementCode(validText)
-	check(parsed ~= nil and parsed.v.can ~= nil and parsed.v.can.pos.x == 1 and parsed.v.can.angle.y == 90 and parsed.v.can.color.g == 128,
-		"2.1 valid VElements with Vector/Angle/Color parsed", perr)
-	check(parsed ~= nil and parsed.w.function_named_part ~= nil,
-		"2.2 keyword inside quoted name/model path allowed", perr)
+	check(parsed ~= nil and parsed.v.can ~= nil
+		and parsed.v.can.pos.x == 1.5 and parsed.v.can.pos.y == -22.5 and parsed.v.can.pos.z == 0.5
+		and parsed.v.can.angle.y == 90 and parsed.v.can.color.g == 128
+		and parsed.v.can.bodygroup[0] == 1 and parsed.v.can.bodygroup[2] == 3
+		and parsed.v.can.material == "mat\"escaped\nline\\end",
+		"2.1 valid VElements with Vector/Angle/Color/escapes/sci-notation/trailing-comma parsed", perr)
+	check(parsed ~= nil and parsed.w.function_named_part ~= nil and parsed.w.sprite_part ~= nil
+		and parsed.w.sprite_part.size.x == 4 and parsed.w.sprite_part.size.y == 8
+		and parsed.w.function_named_part.color.a == 255,
+		"2.2 WElements Color 3-arg default alpha, Sprite, comments, keyword-in-string allowed", perr)
 
 	local p_g, e_g = ParsePastedElementCode([[SWEP.VElements = { ["x"] = { type = "Model", skin = _G and 1 or 0 } }]])
 	check(p_g == nil, "2.3 _G bare identifier blocked", e_g)
@@ -433,6 +460,21 @@ SWEP.WElements = {
 
 	local p_fn, e_fn = ParsePastedElementCode([[SWEP.VElements = { ["x"] = { type = "Model", skin = print(1) } }]])
 	check(p_fn == nil, "2.8 arbitrary function call blocked", e_fn)
+
+	-- 深度限制 (32) 与输入长度限制 (512KB) 与畸形输入
+	local deep = "SWEP.VElements = " .. string.rep("{", 40) .. string.rep("}", 40)
+	local p_deep, e_deep = ParsePastedElementCode(deep)
+	check(p_deep == nil, "2.9 excessive nesting depth (>32) rejected", e_deep)
+
+	local big = "SWEP.VElements = { [\"a\"] = \"" .. string.rep("x", 520 * 1024) .. "\" }"
+	local p_big, e_big = ParsePastedElementCode(big)
+	check(p_big == nil, "2.10 oversized paste (>512KB) rejected", e_big)
+
+	local p_nan, e_nan = ParsePastedElementCode([[SWEP.VElements = { ["x"] = { type = "Model", pos = Vector(1e999, 0, 0) } }]])
+	check(p_nan == nil, "2.11 non-finite number (1e999) rejected", e_nan)
+
+	local p_uncl, e_uncl = ParsePastedElementCode([[SWEP.VElements = { ["x"] = { type = "Model", model = "unterminated } }]])
+	check(p_uncl == nil, "2.12 unterminated string rejected", e_uncl)
 end
 
 -- ============================================================================
@@ -466,7 +508,20 @@ do
 	local lastScale = nil
 	local ply = {
 		_valid = true,
+		_admin = true,
 		IsValid = function(self) return self._valid end,
+		IsAdmin = function(self) return self._admin end,
+		GetViewModel = function() return vmObj end,
+		SendLua = function(self, code) sentLua[#sentLua + 1] = code end,
+		GetWeapons = function() return {} end,
+		ChatPrint = function() end,
+		SetModelScale = function(self, s) lastScale = s end,
+	}
+	local nonAdmin = {
+		_valid = true,
+		_admin = false,
+		IsValid = function(self) return self._valid end,
+		IsAdmin = function(self) return self._admin end,
 		GetViewModel = function() return vmObj end,
 		SendLua = function(self, code) sentLua[#sentLua + 1] = code end,
 		GetWeapons = function() return {} end,
@@ -477,6 +532,18 @@ do
 
 	SWEP = {}
 	loadWeaponFile("swep_construction_kit/server.lua")()
+
+	-- Non-admin must be rejected on swepck_* commands
+	lastScale = nil
+	reg.cmds["swepck_playermodelscale"](nonAdmin, "swepck_playermodelscale", { "2" })
+	reg.cmds["swepck_viewmodel"](nonAdmin, "swepck_viewmodel", { "models/weapons/c_pistol" })
+	check(lastScale == nil and #sentLua == 0, "3.0 non-admin rejected by swepck_* commands")
+
+	-- Traversal path rejected even for admin
+	sentLua = {}
+	reg.cmds["swepck_viewmodel"](ply, "swepck_viewmodel", { "models/../secret" })
+	reg.cmds["swepck_viewmodel"](ply, "swepck_viewmodel", { "sound/notamodel" })
+	check(#sentLua == 0, "3.0b traversal / non-models/ path rejected by swepck_viewmodel")
 
 	-- SendLua quoting test with quotes, backslash, newline
 	local weird = 'models/a"b\\c\nd'
@@ -1335,6 +1402,59 @@ do
 		okSkillTimer = pcall(reg3.simpleTimers[#reg3.simpleTimers].fn)
 	end
 	check(okSkill and okSkillTimer, "14.4 electrohammer UseSkill safe when viewmodel invalid")
+
+	-- electrohammer pulse < 60 must refuse cast
+	local skillSpawned = 0
+	ents.Create = function()
+		skillSpawned = skillSpawned + 1
+		return { _valid = true, IsValid = function() return true end, SetPos = function() end, SetOwner = function() end, Spawn = function() end, EmitSound = function() end }
+	end
+	eOwner.GetAmmoCount = function() return 59 end
+	eOwner.EmitSound = function() end
+	eWep:UseSkill()
+	check(skillSpawned == 0, "14.5 electrohammer refuses nanite cloud with <60 pulse ammo")
+
+	-- weapon_zs_longsword_z safe when IsBoss / SetPlayerClass missing
+	local reg4 = resetRegistries()
+	SWEP = { Primary = {}, Secondary = {} }
+	local fakeCand = {
+		_valid = true,
+		IsValid = function() return true end,
+		Team = function() return TEAM_SURVIVOR end,
+		Alive = function() return true end,
+		GetClass = function() return "player" end,
+	}
+	player = { GetAll = function() return { fakeCand } end }
+	loadWeaponFile("weapon_zs_longsword_z.lua")()
+	local lsz = setmetatable({
+		GetOwner = function() return { _valid = true, IsValid = function() return true end } end,
+	}, { __index = SWEP })
+	local okLSZ = pcall(lsz.SecondaryAttack, lsz)
+	check(okLSZ, "14.6 weapon_zs_longsword_z safe when IsBoss/SetPlayerClass undefined")
+
+	-- weapon_zs_hero_awp hook targets weapon_zs_hero_awp (not weapon_zs_stm4)
+	local reg5 = resetRegistries()
+	SWEP = { Primary = {}, Secondary = {} }
+	sound = { Add = function() end }
+	loadWeaponFile("weapon_zs_hero_awp.lua")()
+	check(reg5.hooks.EntityTakeDamage and reg5.hooks.EntityTakeDamage.HeroAWPTrackDamage ~= nil
+		and reg5.hooks.EntityTakeDamage.InfernoAUGTrackDamage == nil,
+		"14.7 weapon_zs_hero_awp registers HeroAWPTrackDamage hook")
+	local awpWep = {
+		_valid = true,
+		_called = false,
+		IsValid = function() return true end,
+		GetClass = function() return "weapon_zs_hero_awp" end,
+		EntityTakeDamage = function(self) self._called = true end,
+	}
+	local awpOwner = {
+		_valid = true,
+		IsValid = function() return true end,
+		IsPlayer = function() return true end,
+		GetActiveWeapon = function() return awpWep end,
+	}
+	reg5.hooks.EntityTakeDamage.HeroAWPTrackDamage(fakeCand, reg5.makeDmgInfo(50, awpOwner, awpWep, DMG_BULLET))
+	check(awpWep._called == true, "14.8 HeroAWPTrackDamage dispatches to weapon_zs_hero_awp")
 end
 
 -- ============================================================================

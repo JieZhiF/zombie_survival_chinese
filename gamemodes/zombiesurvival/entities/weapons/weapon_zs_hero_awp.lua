@@ -110,11 +110,11 @@ if SERVER then
 end
 
 if SERVER then
-    hook.Add("EntityTakeDamage", "InfernoAUGTrackDamage", function(target, dmginfo)
+    hook.Add("EntityTakeDamage", "HeroAWPTrackDamage", function(target, dmginfo)
         local attacker = dmginfo:GetAttacker()
         if IsValid(attacker) and attacker:IsPlayer() then
             local wep = attacker:GetActiveWeapon()
-            if IsValid(wep) and wep:GetClass() == "weapon_zs_stm4" then
+            if IsValid(wep) and wep:GetClass() == "weapon_zs_hero_awp" then
                 if wep.EntityTakeDamage then
                     wep:EntityTakeDamage(target, dmginfo)
                 end

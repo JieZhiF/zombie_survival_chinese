@@ -165,8 +165,8 @@ if SERVER then
 		local owner = self:GetOwner()
 		if not IsValid(owner) then return end
 
-		-- Verify if you have enough ammo
-		if owner:GetAmmoCount(self.Secondary.Ammo) <= 0 then
+		-- Verify if you have enough ammo (nanite cloud consumes 60 pulse ammo)
+		if owner:GetAmmoCount(self.Secondary.Ammo) < 60 then
 			owner:EmitSound("npc/scanner/combat_scan3.wav") -- Sonido de click vacío
 			self:SetNextSecondaryFire(CurTime() + 0.5) -- Pequeña penalización
 			return
@@ -274,7 +274,7 @@ if CLIENT then
 
 		local pulse = owner:GetAmmoCount(self.Secondary.Ammo)
 		local ratio = math.max(self:GetNextSecondaryFire() - CurTime(), 0) / self.Secondary.Delay
-		local isReady = (pulse > 0 and ratio <= 0)
+		local isReady = (pulse >= 60 and ratio <= 0)
 
 		local skills = {
 			{
@@ -318,11 +318,11 @@ if CLIENT then
 				Color = nailsColor
 			},
 			{
-				Text = pulse > 0 and translate.Format("electrohammer_pulse_ammo", pulse) or translate.Get("electrohammer_no_pulse"),
+				Text = pulse >= 60 and translate.Format("electrohammer_pulse_ammo", pulse) or translate.Get("electrohammer_no_pulse"),
 				Font = "GhoulishFrightAOE",
 				X = ScrW() - 180 * screenscale,
 				Y = ScrH() - 150,
-				Color = pulse > 0 and Color(100, 100, 255) or Color(255, 50, 50)
+				Color = pulse >= 60 and Color(100, 100, 255) or Color(255, 50, 50)
 			},
 			{
 				Text = ratio > 0 and translate.Format("electrohammer_skill_cooldown", math.floor(self:GetNextSecondaryFire() - CurTime())) or translate.Get("electrohammer_skill_ready"),

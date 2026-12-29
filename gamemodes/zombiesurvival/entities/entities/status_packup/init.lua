@@ -22,8 +22,11 @@ function ENT:PlayerSet(pPlayer, bExists)
 	end
 end
 
--- ==== ResolvePackTarget - 将可部署物命中箱归一化为父实体，避免绕过并发收包计数 ====
-local function ResolvePackTarget(ent)
+-- ==== ZSPackUp - 部署物打包事务单一真源（防重入、防异常锁死、命中箱归一化） ====
+ZSPackUp = ZSPackUp or {}
+
+-- 将可部署物命中箱（prop_deployablehitbox 及其子类）归一化为父实体，避免绕过并发计数
+function ZSPackUp.ResolveTarget(ent)
 	if not IsValid(ent) then return NULL end
 	local cls = ent:GetClass()
 	if cls == "prop_deployablehitbox" or scripted_ents.IsBasedOn(cls, "prop_deployablehitbox") then
@@ -31,6 +34,36 @@ local function ResolvePackTarget(ent)
 		if IsValid(parent) then return parent end
 	end
 	return ent
+end
+
+-- 判断目标实体当前是否允许进入打包事务
+function ZSPackUp.CanPack(ent)
+	if not IsValid(ent) then return false end
+	if ent.Destroyed or ent.Exploded or ent.Removing or ent.PackedUp or ent._PackInFlight then
+		return false
+	end
+	return true
+end
+
+-- 原子执行打包回调：异常回滚防永久锁死，显式返回 false 允许重试，成功置 PackedUp
+function ZSPackUp.Execute(ent, pl, fn)
+	if not ZSPackUp.CanPack(ent) or type(fn) ~= "function" then return true end
+
+	ent._PackInFlight = true
+	local ok, res = pcall(fn, ent, pl)
+	ent._PackInFlight = nil
+
+	if not ok then
+		ErrorNoHalt("[ZSPackUp] OnPackedUp failed for " .. tostring(ent) .. ": " .. tostring(res) .. "\n")
+		return true
+	end
+
+	if res == false then
+		return true
+	end
+
+	ent.PackedUp = true
+	return false
 end
 
 -- ==== Think - 每帧收包流程 ====
@@ -46,9 +79,10 @@ function ENT:Think()
 	end
 	local owner = packer
 	local pack = self:GetPackUpEntity()
+	local targetpack = ZSPackUp.ResolveTarget(pack)
 
-	-- 被收包物件仍然有效时
-	if pack:IsValid() then
+	-- 被收包物件仍然有效且允许打包时
+	if pack:IsValid() and ZSPackUp.CanPack(targetpack) then
 		local eyepos = owner:EyePos()
 		local aimvec = owner:GetAimVector()
 		local point = pack:NearestPoint(eyepos)
@@ -67,10 +101,9 @@ function ENT:Think()
 			if CurTime() >= self:GetEndTime() then
 				-- 非所有者收包：需检查该物件的并发收包数量上限（命中箱统一归一化为父实体）
 				if self:GetNotOwner() then
-					local targetpack = ResolvePackTarget(pack)
 					local count = 0
 					for _, ent in pairs(ents.FindByClass("status_packup")) do
-						if ResolvePackTarget(ent:GetPackUpEntity()) == targetpack then
+						if ZSPackUp.ResolveTarget(ent:GetPackUpEntity()) == targetpack then
 							count = count + 1
 						end
 					end

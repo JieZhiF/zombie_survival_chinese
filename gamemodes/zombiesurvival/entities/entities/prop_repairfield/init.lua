@@ -124,16 +124,15 @@ function ENT:AltUse(activator, tr)
 end
 
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon(ent.SWEP)
+		owner:GiveAmmo(1, ent.DeployableAmmo)
 
-	pl:GiveEmptyWeapon(self.SWEP)
-	pl:GiveAmmo(1, self.DeployableAmmo)
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
+		owner:GiveAmmo(ent:GetAmmo(), "pulse")
 
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-	pl:GiveAmmo(self:GetAmmo(), "pulse")
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 function ENT:Think()

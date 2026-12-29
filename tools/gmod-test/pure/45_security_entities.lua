@@ -1292,6 +1292,90 @@ do
 		check(okDraw and modColor and modColor[1] == 0,
 			shieldName .. "-5 GetMaxObjectHealth()==0 时不产生 NaN/Inf")
 	end
+
+	-- 5k. ZSPackUp 事务助手：异常回滚防锁死、显式 return false 允许重试、并发重入阻止、成功锁定
+	resetGlobals()
+	loadEntity("status_packup/init.lua", true)
+	local txPl = makePlayer()
+	local txEntErr = makeDeployable({}, "prop_gunturret")
+	local txErrRet = ZSPackUp.Execute(txEntErr, txPl, function() error("simulated pack error") end)
+	check(txErrRet == true and not txEntErr._PackInFlight and not txEntErr.PackedUp and ZSPackUp.CanPack(txEntErr),
+		"ZSPACKUP-1 回调抛错时回滚 _PackInFlight 防永久锁死")
+
+	local txEntRetry = makeDeployable({}, "prop_gunturret")
+	local attempt = 0
+	local rRetry1 = ZSPackUp.Execute(txEntRetry, txPl, function()
+		attempt = attempt + 1
+		return false
+	end)
+	local rRetry2 = ZSPackUp.Execute(txEntRetry, txPl, function(ent, owner)
+		attempt = attempt + 1
+		owner:PushPackedItem(ent._class, ent._hp)
+	end)
+	check(rRetry1 == true and rRetry2 == false and attempt == 2 and txEntRetry.PackedUp and #txPl._packedItems == 1,
+		"ZSPACKUP-2 显式返回 false 允许重试，成功置 PackedUp 且仅发物 1 次")
+
+	local txEntReent = makeDeployable({}, "prop_gunturret")
+	local innerRet = nil
+	local outerRet = ZSPackUp.Execute(txEntReent, txPl, function(ent, owner)
+		innerRet = ZSPackUp.Execute(ent, owner, function()
+			error("re-entrant call must be blocked")
+		end)
+	end)
+	check(outerRet == false and innerRet == true and txEntReent.PackedUp and not txEntReent._PackInFlight,
+		"ZSPACKUP-3 事务执行中阻止并发/递归重入")
+
+	-- 5l. status_freeze/init.lua Extend 单次步长(4s)与剩余总时长上限(10s)
+	resetGlobals()
+	local frInit = loadEntity("status_freeze/init.lua", true)
+	curTime = 100.0
+	local frOwner = makePlayer({ alive = true, team = TEAM_UNDEAD })
+	frOwner.SetNWFloat = function() end
+	local fr = attachMethods({
+		_valid = true,
+		DieTime = 102.0,
+		_startTime = 100.0,
+		_duration = 2.0,
+		GetOwner = function() return frOwner end,
+		GetStartTime = function(s) return s._startTime end,
+		SetStartTime = function(s, v) s._startTime = v end,
+		GetDuration = function(s) return s._duration end,
+		SetDuration = function(s, v) s._duration = v end,
+		GetRemaining = function(s) return math.max(0, s._startTime + s._duration - CurTime()) end,
+	}, frInit)
+	fr:Extend(-5)
+	fr:Extend(0 / 0)
+	check(fr.DieTime == 102.0 and fr._duration == 2.0, "FREEZE-1 忽略负数与 NaN 延长时长")
+	fr:Extend(50)
+	check(fr.DieTime == 106.0 and fr._duration == 6.0, "FREEZE-2 单次 Extend 步长钳制为 4s", fr.DieTime)
+	fr:Extend(4)
+	fr:Extend(4)
+	fr:Extend(4)
+	check(fr.DieTime == 110.0 and fr:GetRemaining() == 10.0, "FREEZE-3 累计剩余时长钳制为 10s", fr:GetRemaining())
+	curTime = 120.0
+	fr:Extend(20)
+	check(fr.DieTime == 124.0 and fr:GetRemaining() == 4.0, "FREEZE-4 到期后重置 StartTime 并按步长钳制")
+
+	-- 5m. prop_gunturret_pulse/init.lua 不含残留 [FREEZE-DBG] 且可正常触发 ApplyFreeze
+	resetGlobals()
+	local fpPulse = io.open(ENT_DIR .. "/prop_gunturret_pulse/init.lua", "r")
+	local pulseSrc = fpPulse:read("*a")
+	fpPulse:close()
+	check(not pulseSrc:find("FREEZE%-DBG"), "FREEZETURRET-1 已移除残留 [FREEZE-DBG] 调试输出")
+
+	local ftInit = loadEntity("prop_gunturret_pulse/init.lua", true)
+	local ftTarget = makePlayer({ alive = true, team = TEAM_UNDEAD })
+	local extended = 0
+	ftTarget.GetFreezeEffectMult = function() return 1 end
+	ftTarget.GetStatus = function() return { Extend = function(_, a) extended = extended + a end } end
+	local ftOwner = makePlayer({ alive = true, team = TEAM_HUMAN })
+	local ftEnt = makeDeployable(ftInit, "prop_gunturret_pulse", {
+		_owner = ftOwner, _ammo = 10, _nextFire = 0, FireDelay = 0.2, FreezeRate = 3, AmmoPerShot = 1,
+		GetManualControl = function() return false end,
+		GetTarget = function() return ftTarget end,
+	})
+	ftEnt:FireTurret(Vector(0, 0, 0), Vector(1, 0, 0))
+	check(math.abs(extended - 0.6) < 0.001 and ftEnt:GetAmmo() == 9, "FREEZETURRET-2 冰冻炮塔正常累加时长并扣弹")
 end
 
 print(string.format("\n45_security_entities: %d passed, %d failed", passes, failures))

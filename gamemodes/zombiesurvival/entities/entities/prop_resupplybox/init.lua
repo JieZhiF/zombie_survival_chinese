@@ -111,16 +111,15 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还补给箱武器与一格弹药 ====
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon("weapon_zs_resupplybox")
+		owner:GiveAmmo(1, "helicoptergun")
 
-	pl:GiveEmptyWeapon("weapon_zs_resupplybox")
-	pl:GiveAmmo(1, "helicoptergun")
+		-- 记录打包物品（含当前血量）供再次放置
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
 
-	-- 记录打包物品（含当前血量）供再次放置
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== Think - 每帧处理：移除已损毁的箱子并播放关闭动画 ====

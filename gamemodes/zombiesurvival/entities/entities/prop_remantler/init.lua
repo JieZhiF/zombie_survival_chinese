@@ -97,16 +97,15 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器、弹药与已存废料 ====
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon("weapon_zs_remantler")
+		owner:GiveAmmo(1, "remantler")
 
-	pl:GiveEmptyWeapon("weapon_zs_remantler")
-	pl:GiveAmmo(1, "remantler")
+		-- 记录打包物品（含剩余耐久与废料）供再次部署
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth(), ent:GetScraps())
 
-	-- 记录打包物品（含剩余耐久与废料）供再次部署
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth(), self:GetScraps())
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== Think - 已摧毁则移除自身 ====

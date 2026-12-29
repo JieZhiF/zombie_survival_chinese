@@ -315,7 +315,7 @@ gt_start_server() {
         # 实际服务端早已跑起来（2026-11-02 实测，输入 status 有响应）。
         -strictportbind -ip 0.0.0.0
         -port "$GT_PORT" +clientport "$GT_CLIENT_PORT" +tv_port "$GT_TV_PORT"
-        +sv_lan 1 -maxplayers 2 -tickrate 66
+        +sv_lan 1 +sv_hibernate_think 1 -maxplayers 2 -tickrate 66
         +gamemode zombiesurvival +map "$GT_MAP"
     )
 

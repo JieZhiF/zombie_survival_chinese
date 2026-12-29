@@ -8,21 +8,11 @@ INC_SERVER()
 -- 记录伤害事件的间隔周期（供基类跟踪最近一次命中时间，单位：秒）
 ENT.LastHitPeriod = 4
 
--- 调试日志节流（高频节拍下避免刷屏）
-local NextFreezeDbg = 0
-local function FreezeDbg(...)
-	if CurTime() < NextFreezeDbg then return end
-	NextFreezeDbg = CurTime() + 0.5
-	Msg("[FREEZE-DBG] " .. ... .. "\n")
-end
-
 -- ==== 对目标施加冰冻 ====
 -- 按抗性缩放：免疫（倍率 0）则无效，其余按 FreezeResistance/100 缩放时长
 local function ApplyFreeze(ent, amount)
 	local mult = ent:GetFreezeEffectMult()
-	FreezeDbg(ent:Name() .. " 抗性倍率=" .. tostring(mult))
 	if not mult or mult <= 0 then
-		FreezeDbg(ent:Name() .. " 免疫冰冻")
 		return
 	end
 
@@ -30,10 +20,8 @@ local function ApplyFreeze(ent, amount)
 	local cur = ent:GetStatus("freeze")
 	if cur then
 		cur:Extend(amount)
-		FreezeDbg(ent:Name() .. " 累加 +" .. amount .. "s, 剩余 " .. cur:GetRemaining() .. "s")
 	else
-		local st = ent:GiveStatus("freeze", amount)
-		FreezeDbg(ent:Name() .. " 新建状态 -> " .. (st and st:IsValid() and "OK" or "FAILED(nil)"))
+		ent:GiveStatus("freeze", amount)
 	end
 end
 

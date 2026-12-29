@@ -272,6 +272,12 @@ concommand = {
 NET_MSG = { UI_SOUND = "ui_sound", COMMISSION = "commission" }
 net = { Start = function() end, WriteUInt = function() end, WriteEntity = function() end, WriteFloat = function() end, Send = function() end }
 
+do
+	local prevServer = SERVER
+	SERVER = true
+	dofile(ROOT .. "/gamemodes/zombiesurvival/gamemode/sv_input_guard.lua")
+	SERVER = prevServer
+end
 dofile(ROOT .. "/gamemodes/zombiesurvival/gamemode/sv_concommands.lua")
 check(type(concommands.zs_pointsshopbuy) == "function", "已加载 zs_pointsshopbuy 服务端指令")
 

@@ -178,16 +178,15 @@ end
 
 -- ==== OnPackedUp - 打包完成：归还武器、部署弹药与剩余弹药 ====
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon(ent.SWEP)
+		owner:GiveAmmo(1, ent.DeployableAmmo)
 
-	pl:GiveEmptyWeapon(self.SWEP)
-	pl:GiveAmmo(1, self.DeployableAmmo)
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
+		owner:GiveAmmo(ent:GetAmmo(), ent.AmmoType)
 
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-	pl:GiveAmmo(self:GetAmmo(), self.AmmoType)
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- ==== PhysicsSimulate - 运动模拟：按键操控、限速、悬停与阻尼 ====

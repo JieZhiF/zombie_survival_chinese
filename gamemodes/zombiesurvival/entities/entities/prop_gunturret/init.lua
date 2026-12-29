@@ -274,16 +274,15 @@ end
 
 -- 打包完成时的回调：归还物品和弹药
 function ENT:OnPackedUp(pl)
-	if self.Destroyed or self.Removing or self.PackedUp then return true end
-	self.PackedUp = true
+	return ZSPackUp.Execute(self, pl, function(ent, owner)
+		owner:GiveEmptyWeapon(ent.SWEP)
+		owner:GiveAmmo(1, ent.TurretDeployableAmmo)
 
-	pl:GiveEmptyWeapon(self.SWEP)
-	pl:GiveAmmo(1, self.TurretDeployableAmmo)
+		owner:PushPackedItem(ent:GetClass(), ent:GetObjectHealth())
+		owner:GiveAmmo(ent:GetAmmo(), ent.AmmoType)
 
-	pl:PushPackedItem(self:GetClass(), self:GetObjectHealth())
-	pl:GiveAmmo(self:GetAmmo(), self.AmmoType)
-
-	self:Remove()
+		ent:Remove()
+	end)
 end
 
 -- 受伤处理

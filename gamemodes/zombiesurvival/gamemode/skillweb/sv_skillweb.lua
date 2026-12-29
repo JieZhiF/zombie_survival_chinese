@@ -7,12 +7,7 @@
 -- ============================================================
 -- 处理客户端发送的单个技能激活/停用请求
 -- ============================================================
-net.Receive(NET_MSG.SKILL_IS_DESIRED, function(length, pl)
-	if not IsValid(pl) then return end
-	local now = CurTime()
-	if now < (pl._NextSkillSingleNet or 0) then return end
-	pl._NextSkillSingleNet = now + 0.1
-
+ZSGuard.NetReceive(NET_MSG.SKILL_IS_DESIRED, { valid = true, cooldown = 0.1 }, function(length, pl)
 	local skillid = net.ReadUInt(16)
 	local desired = net.ReadBool()
 
@@ -23,11 +18,7 @@ end)
 -- 处理客户端发送的完整期望技能列表（位标记方式）
 -- 校验已解锁/未禁用/常驻技能，并走无 override 的 ApplySkills（校验存活与人类阵营）
 -- ============================================================
-net.Receive(NET_MSG.SKILLS_DESIRED, function(length, pl)
-	if not IsValid(pl) then return end
-	local now = CurTime()
-	if now < (pl._NextSkillBulkNet or 0) then return end
-	pl._NextSkillBulkNet = now + 0.15
+ZSGuard.NetReceive(NET_MSG.SKILLS_DESIRED, { valid = true, key = "skill:bulk", cooldown = 0.15 }, function(length, pl)
 
 	local allskills = GAMEMODE.Skills
 	local unlockedAssoc = table.ToAssoc(pl:GetUnlockedSkills())
@@ -47,11 +38,7 @@ end)
 -- ============================================================
 -- 处理客户端发送的"全部激活/全部停用"请求
 -- ============================================================
-net.Receive(NET_MSG.SKILLS_ALL_DESIRED, function(length, pl)
-    if not IsValid(pl) then return end
-    local now = CurTime()
-    if now < (pl._NextSkillBulkNet or 0) then return end
-    pl._NextSkillBulkNet = now + 0.15
+ZSGuard.NetReceive(NET_MSG.SKILLS_ALL_DESIRED, { valid = true, key = "skill:bulk", cooldown = 0.15 }, function(length, pl)
 
     local allskills = GAMEMODE.Skills
     local desired = {}
@@ -80,12 +67,7 @@ end)
 -- ============================================================
 -- 处理客户端发送的"加载配装"请求（固定位标记方式，避免 net.ReadTable 反序列化 DoS）
 -- ============================================================
-net.Receive(NET_MSG.SKILL_SET_DESIRED, function(length, pl)
-    if not IsValid(pl) then return end
-    local now = CurTime()
-    if now < (pl._NextSkillBulkNet or 0) then return end
-    pl._NextSkillBulkNet = now + 0.15
-
+ZSGuard.NetReceive(NET_MSG.SKILL_SET_DESIRED, { valid = true, key = "skill:bulk", cooldown = 0.15 }, function(length, pl)
     local allskills = GAMEMODE.Skills
     local unlockedAssoc = table.ToAssoc(pl:GetUnlockedSkills())
     local desired = {}
@@ -105,12 +87,7 @@ end)
 -- 处理客户端发送的技能解锁请求
 -- 检查：技能是否存在、是否已解锁、技能点是否充足、是否可解锁、是否被禁用
 -- ============================================================
-net.Receive(NET_MSG.SKILL_IS_UNLOCKED, function(length, pl)
-    if not IsValid(pl) then return end
-    local now = CurTime()
-    if now < (pl._NextSkillUnlockNet or 0) then return end
-    pl._NextSkillUnlockNet = now + 0.08
-
+ZSGuard.NetReceive(NET_MSG.SKILL_IS_UNLOCKED, { valid = true, cooldown = 0.08 }, function(length, pl)
     local skillid = net.ReadUInt(16)
     local activate = net.ReadBool()
     local skill = GAMEMODE.Skills[skillid]
@@ -130,12 +107,7 @@ end)
 -- ============================================================
 -- 处理客户端发送的转生请求
 -- ============================================================
-net.Receive(NET_MSG.SKILLS_REMORT, function(length, pl)
-    if not IsValid(pl) then return end
-    local now = CurTime()
-    if now < (pl._NextSkillActionNet or 0) then return end
-    pl._NextSkillActionNet = now + 0.25
-
+ZSGuard.NetReceive(NET_MSG.SKILLS_REMORT, { valid = true, key = "skill:action", cooldown = 0.25 }, function(length, pl)
     if pl:CanSkillsRemort() then
         pl:SkillsRemort()
     end
@@ -145,12 +117,7 @@ end)
 -- 处理客户端发送的技能重置请求
 -- 检查：等级不低于10、冷却时间是否已过
 -- ============================================================
-net.Receive(NET_MSG.SKILLS_RESET, function(length, pl)
-    if not IsValid(pl) then return end
-    local now = CurTime()
-    if now < (pl._NextSkillActionNet or 0) then return end
-    pl._NextSkillActionNet = now + 0.25
-
+ZSGuard.NetReceive(NET_MSG.SKILLS_RESET, { valid = true, key = "skill:action", cooldown = 0.25 }, function(length, pl)
     if pl:GetZSLevel() < 10 then
         pl:SkillNotify(translate.Get("must_be_level_10"))
         return
@@ -173,12 +140,7 @@ end)
 -- 处理客户端发送的"检查退款状态"请求
 -- 通知玩家是否有技能点被退还（因技能树变更）
 -- ============================================================
-net.Receive(NET_MSG.SKILLS_REFUNDED, function(length, pl)
-    if not IsValid(pl) then return end
-    local now = CurTime()
-    if now < (pl._NextSkillActionNet or 0) then return end
-    pl._NextSkillActionNet = now + 0.25
-
+ZSGuard.NetReceive(NET_MSG.SKILLS_REFUNDED, { valid = true, key = "skill:action", cooldown = 0.25 }, function(length, pl)
     if pl.SkillsRefunded then
         pl:SkillNotify(translate.Get("skill_tree_changed_refunded"))
     end
