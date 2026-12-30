@@ -12,6 +12,7 @@ if SERVER then
 			self.DieTime = 0
 		elseif fTime == -1 then
 			self.DieTime = 999999999
+			self:SetDuration(-1)
 		else
 			self.DieTime = CurTime() + fTime
 			self:SetDuration(fTime)

@@ -473,6 +473,12 @@ function GM:AddResources()
 	for _, filename in pairs(file.Find("materials/botavatar/*.vmt", "GAME")) do
 		resource.AddFile("materials/botavatar/"..filename)
 	end
+
+	-- New status icons & sound not yet included in workshop 3412399073
+	resource.AddFile("materials/zombiesurvival/invincible.png")
+	resource.AddFile("materials/zombiesurvival/nodamage.png")
+	resource.AddFile("sound/zombiesurvival/invincible_block.ogg")
+	resource.AddFile("sound/zombiesurvival/invincible_on.ogg")
 end
 
 --[[

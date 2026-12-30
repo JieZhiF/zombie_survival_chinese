@@ -9,6 +9,8 @@ AddCSLuaFile()
 ENT.Type = "anim"
 -- 继承通用状态实体基类，复用生命周期管理
 ENT.Base = "status__base"
+-- 短暂状态标记：死亡/重生时自动清除
+ENT.Ephemeral = true
 
 -- 数据表同步：持续时间（DT Float 槽 0）与起始时间（DT Float 槽 4）
 AccessorFuncDT(ENT, "Duration", "Float", 0)

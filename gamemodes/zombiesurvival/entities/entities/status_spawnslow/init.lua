@@ -14,6 +14,7 @@ function ENT:SetDie(fTime)
 	elseif fTime == -1 then
 		-- 无限持续（近乎永远）
 		self.DieTime = 999999999
+		self:SetDuration(-1)
 	else
 		-- 正常定时到期，并同步持续时间到网络变量（供客户端计算剩余强度）
 		self.DieTime = CurTime() + fTime

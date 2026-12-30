@@ -12,6 +12,7 @@ function ENT:SetDie(fTime)
 	elseif fTime == -1 then
 		-- -1：永久冻结（近似无限时长）
 		self.DieTime = 999999999
+		self:SetDuration(-1)
 	else
 		-- 普通数值：按当前时间加上给定秒数，并同步客户端总时长
 		self.DieTime = CurTime() + fTime

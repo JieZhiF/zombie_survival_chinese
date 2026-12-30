@@ -27,6 +27,7 @@ if SERVER then
 		elseif fTime == -1 then
 			-- 无限持续（近似永久）
 			self.DieTime = 999999999
+			self:SetDuration(-1)
 		else
 			-- 正常计时：记录结束时间并同步剩余时长到客户端
 			self.DieTime = CurTime() + fTime

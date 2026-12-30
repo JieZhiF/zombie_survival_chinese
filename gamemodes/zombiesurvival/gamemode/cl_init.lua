@@ -534,164 +534,188 @@ function GM:LocalPlayerFound()
 	LocalPlayer().ArmDamage = 0
 end
 
--- ==================== 恐惧计与符文绘制 ====================
-local LastSigilCorrupted = -math.huge
-local LastSigilUncorrupted = -math.huge
--- 绘制符文眼睛闪光效果
-local function DrawEyeFlash(x, y, size, islast)
-	local curtime = CurTime()
-	local bsize = size * (1 + curtime * 2 % 1)
-	surface_SetDrawColor(220, 0, 0, 240)
-	surface_DrawTexturedRectRotated(x, y, bsize, bsize, 0)
-
-	if islast then
-		local dt = (curtime - LastSigilCorrupted) / 3
-		if dt < 1 then
-			local idt = 1 - dt
-			surface_SetDrawColor(idt ^ 0.5 * 255, 0, 0, 255)
-			surface_DrawTexturedRectRotated(x, y, size * dt * 150, size, dt * 10)
-			surface_DrawTexturedRectRotated(x, y, size, size * dt * 150, dt * 10)
-		else
-			dt = (curtime - LastSigilUncorrupted) / 3
-			if dt < 1 then
-				local idt = 1 - dt
-				surface_SetDrawColor(0, dt ^ 0.5 * 255, 0, 255)
-				surface_DrawTexturedRectRotated(x, y, size * idt * 150, size, idt * 10)
-				surface_DrawTexturedRectRotated(x, y, size, size * idt * 150, idt * 10)
-			end
-		end
-	end
-end
-
+-- ==================== 恐惧计与符文绘制（SUNRUST 极简风格） ====================
 local currentpower = 0  -- 当前恐惧值（带平滑）
 local spawngreen = 0  -- 动态出生点绿色指示
-local matFearMeter = Material("zombiesurvival/fearometer")
-local matNeedle = Material("zombiesurvival/fearometerneedle")
-local matEyeGlow = Material("Sprites/light_glow02_add_noz")
 local matSigil = Material("zombiesurvival/sigil.png")
+local matCrossout = Material("zombiesurvival/crossout.png")
 local matArsenal = Material("zombiesurvival/arsenalcrate.png")
 local matResupply = Material("zombiesurvival/resupply.png")
 local matRemantler = Material("zombiesurvival/remantler.png")
-local matCrossout = Material("zombiesurvival/crossout.png")
 local matNest = Material("zombiesurvival/nest.png")
 local matHorderally = Material("zombiesurvival/horderally")
---local matGradientRight = Material("vgui/gradient-r")
---local matGradientLeft = CreateMaterial("gradient-l", "UnlitGeneric", {["$basetexture"] = "vgui/gradient-l", ["$vertexalpha"] = "1", ["$vertexcolor"] = "1", ["$ignorez"] = "1", ["$nomip"] = "1"})
--- 绘制恐惧计
+
+-- 预分配颜色表（热点路径零 GC）
+local colFearBG = Color(10, 12, 16, 185)
+local colFearBorder = Color(255, 255, 255, 28)
+local colFearFill = Color(86, 188, 128, 230)
+local colFearText = Color(235, 238, 242, 235)
+local colSigilLabel = Color(255, 255, 255, 240)
+local colSpawnDot = Color(80, 220, 90, 240)
+
+-- 计算恐惧值渐变色（低=青绿 / 中=琥珀 / 高=深红）
+local function UpdateFearColor(outCol, power)
+	local p = math.Clamp(power, 0, 1)
+	if p < 0.5 then
+		local t = p * 2
+		outCol.r = 86 + (230 - 86) * t
+		outCol.g = 188 + (168 - 188) * t
+		outCol.b = 128 + (56 - 128) * t
+	else
+		local t = (p - 0.5) * 2
+		outCol.r = 230 + (228 - 230) * t
+		outCol.g = 168 + (60 - 168) * t
+		outCol.b = 56 + (60 - 56) * t
+	end
+end
+
+-- 绘制底部居中的水晶（符文）行：保留原版水晶图标，无背景框与横条，字母直接居中显示在水晶内
+local function DrawSigilStatusRow(gm, centerX, bottomY, screenscale)
+	if not gm:GetUseSigils() or gm.MaxSigils <= 0 then return end
+
+	local count = gm.MaxSigils
+	local iconH = math.floor(42 * screenscale)
+	local iconW = math.floor(iconH * 0.5)
+	local gap = math.floor(14 * screenscale)
+	local totalW = count * iconW + (count - 1) * gap
+	local startX = math.floor(centerX - totalW * 0.5)
+	local iconY = bottomY - iconH
+	local curtime = CurTime()
+	local sigils = gm.CachedSigils
+
+	for i = 1, count do
+		local sigil = sigils[i]
+		local ix = startX + (i - 1) * (iconW + gap)
+		local valid = sigil and sigil:IsValid()
+		local health = 0
+		local maxhealth = 0
+		local corrupt = false
+
+		if valid then
+			health = sigil:GetSigilHealth()
+			maxhealth = sigil:GetSigilMaxHealth()
+			corrupt = sigil:GetSigilCorrupted()
+		end
+
+		local alive = valid and health > 0 and maxhealth > 0
+		local frac = alive and math.Clamp(health / maxhealth, 0, 1) or 0
+
+		surface_SetMaterial(matSigil)
+		if alive then
+			local dmgFlash = math.min((curtime - sigil:GetSigilLastDamaged()) * 2, 1) * 255
+			if corrupt then
+				surface_SetDrawColor((255 - dmgFlash) * frac, dmgFlash * frac, 0, 235)
+			else
+				surface_SetDrawColor((255 - dmgFlash) * frac, dmgFlash * frac, 220, 235)
+			end
+			surface_DrawTexturedRect(ix, iconY, iconW, iconH)
+
+			if frac < 1 then
+				local missing = 1 - frac
+				surface_SetDrawColor(40, 40, 40, 230)
+				surface_DrawTexturedRectUV(ix, iconY, iconW, iconH * missing, 0, 0, 1, missing)
+			end
+
+			if corrupt then
+				surface_SetMaterial(matCrossout)
+				surface_SetDrawColor(220, 0, 0, 220)
+				surface_DrawTexturedRect(ix, iconY, iconW, iconH)
+			end
+		else
+			surface_SetDrawColor(120, 130, 140, 60)
+			surface_DrawTexturedRect(ix, iconY, iconW, iconH)
+		end
+
+		-- 字母编号（A/B/C...）直接居中绘制在水晶内
+		colSigilLabel.a = alive and 245 or 100
+		draw_SimpleTextBlurry(string.char(64 + i), "ZSHUDFontTiny", ix + iconW * 0.5, iconY + iconH * 0.5, colSigilLabel, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	end
+end
+
+-- 绘制恐惧计（SUNRUST 极简横条 + 原版水晶行）
+---@param power number
+---@param screenscale number
 function GM:DrawFearMeter(power, screenscale)
+	local showFearBar = self:GetWave() > 0
+	local hasSigils = self:GetUseSigils() and self.MaxSigils > 0
+	if not showFearBar and not hasSigils then return end
+
+	local w, h = ScrW(), ScrH()
+	local centerX = w * 0.5
+	local bottomMargin = math.floor(16 * screenscale)
+
+	if not showFearBar then
+		DrawSigilStatusRow(self, centerX, h - bottomMargin, screenscale)
+		return
+	end
+
 	if currentpower < power then
 		currentpower = math.min(power, currentpower + FrameTime() * (math.tan(currentpower) * 2 + 0.05))
 	elseif power < currentpower then
 		currentpower = math.max(power, currentpower - FrameTime() * (math.tan(currentpower) * 2 + 0.05))
 	end
 
-	local w, h = ScrW(), ScrH()
-	local size = 192 * screenscale
-	local half_size = size / 2
-	local mx, my = w / 2 - half_size, h - size
+	local barW = math.floor(240 * screenscale)
+	local barH = math.floor(20 * screenscale)
+	local barX = math.floor(centerX - barW * 0.5)
+	local barY = h - bottomMargin - barH
 
-	surface_SetMaterial(matFearMeter)
-	surface_SetDrawColor(140, 140, 140, 240)
-	surface_DrawTexturedRect(mx, my, size, size)
-	if currentpower >= 0.75 then
-		local pulse = CurTime() % 3 - 1
-		if pulse > 0 then
-			pulse = pulse ^ 2
-			local pulsesize = pulse * screenscale * 28
-			surface_SetDrawColor(140, 140, 140, 120 - pulse * 120)
-			surface_DrawTexturedRect(mx - pulsesize, my - pulsesize, size + pulsesize * 2, size + pulsesize * 2)
-		end
+	UpdateFearColor(colFearFill, currentpower)
+
+	-- 顶部原版水晶状态行
+	if hasSigils then
+		DrawSigilStatusRow(self, centerX, barY - math.floor(8 * screenscale), screenscale)
 	end
 
-	surface_SetMaterial(matNeedle)
-	surface_SetDrawColor(160, 160, 160, 225)
-	local rot = math.Clamp((0.5 - currentpower) + math.sin(RealTime() * 10) * 0.01, -0.5, 0.5) * 300
-	surface_DrawTexturedRectRotated(w * 0.5 - math.max(0, rot * size * -0.0001), h - half_size - math.abs(rot) * size * 0.00015, size, size, rot)
+	-- 恐惧条底槽
+	surface_SetDrawColor(colFearBG)
+	surface_DrawRect(barX, barY, barW, barH)
 
+	-- 恐惧条填充
+	local fillW = math.floor((barW - 2) * math.Clamp(currentpower, 0, 1))
+	if fillW > 0 then
+		surface_SetDrawColor(colFearFill.r, colFearFill.g, colFearFill.b, 215)
+		surface_DrawRect(barX + 1, barY + 1, fillW, barH - 2)
+	end
+
+	-- 边框（高恐惧时微弱呼吸闪红）
+	if currentpower >= 0.75 then
+		local pulse = 0.5 + 0.5 * math.sin(RealTime() * 8)
+		colFearBorder.r = 255
+		colFearBorder.g = 80
+		colFearBorder.b = 80
+		colFearBorder.a = 110 + pulse * 120
+	else
+		colFearBorder.r = 255
+		colFearBorder.g = 255
+		colFearBorder.b = 255
+		colFearBorder.a = 30
+	end
+	surface_SetDrawColor(colFearBorder)
+	surface_DrawOutlinedRect(barX, barY, barW, barH)
+
+	-- 阵营附加信息
 	if P_Team(MySelf) == TEAM_UNDEAD then
+		-- 动态出生点有效状态指示点（替代原骷髅双眼）
 		if self:GetDynamicSpawning() and self:ShouldUseAlternateDynamicSpawn() then
 			local obs = MySelf:GetObserverTarget()
-			spawngreen = math.Approach(spawngreen, self:DynamicSpawnIsValid(obs and obs:IsValid() and obs:IsPlayer() and obs:Team() == TEAM_UNDEAD and obs or MySelf) and 1 or 0, FrameTime() * 4)
+			local target = obs and obs:IsValid() and obs:IsPlayer() and obs:Team() == TEAM_UNDEAD and obs or MySelf
+			spawngreen = math.Approach(spawngreen, self:DynamicSpawnIsValid(target) and 1 or 0, FrameTime() * 4)
 
-			local sy = my + size * 0.6953
-			local gsize = size * 0.085
-
-			surface_SetMaterial(matEyeGlow)
-			surface_SetDrawColor(220 * (1 - spawngreen), 220 * spawngreen, 0, 240)
-			surface_DrawTexturedRectRotated(mx + size * 0.459, sy, gsize, gsize, 0)
-			surface_DrawTexturedRectRotated(mx + size * 0.525, sy, gsize, gsize, 0)
+			local dotSize = math.max(5, math.floor(6 * screenscale))
+			colSpawnDot.r = 225 * (1 - spawngreen) + 70 * spawngreen
+			colSpawnDot.g = 65 * (1 - spawngreen) + 220 * spawngreen
+			colSpawnDot.b = 65
+			colSpawnDot.a = 245
+			surface_SetDrawColor(colSpawnDot)
+			surface_DrawRect(barX - dotSize - 6, barY + math.floor((barH - dotSize) * 0.5), dotSize, dotSize)
 		end
 
 		if currentpower > 0 and not self.ZombieEscape then
-			draw_SimpleTextBlurry(translate.Format("resist_x", math.ceil(self:GetDamageResistance(currentpower) * 100)), "ZSDamageResistance", w * 0.5, my + size * 0.75, Color(currentpower * 200, 200 - currentpower * 200, 0, 255), TEXT_ALIGN_CENTER)
+			draw_SimpleText(translate.Format("resist_x", math.ceil(self:GetDamageResistance(currentpower) * 100)), "ZSHUDFontTiny", barX + barW * 0.5, barY + barH * 0.5, colFearText, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 		end
-	end
-
-	if self:GetUseSigils() and self.MaxSigils > 0 then
-		local sigwid, sighei = screenscale * 18, screenscale * 36
-		local extrude = size * 0.25 + sighei / 2
-		local angle_current = -180
-		local angle_step = 180 / (self.MaxSigils - 1)
-		local rad, sigil, health, maxhealth, corrupt, damageflash, sigx, sigy, healthfrac
-
-		local sigils = GAMEMODE.CachedSigils
-		local corruptsigils = 0
-		for i=1, self.MaxSigils do
-			sigil = sigils[i]
-			health = 0
-			maxhealth = 0
-			corrupt = false
-			if sigil and sigil:IsValid() then
-				health = sigil:GetSigilHealth()
-				maxhealth = sigil:GetSigilMaxHealth()
-				corrupt = sigil:GetSigilCorrupted()
-				corruptsigils = corruptsigils + (corrupt and 1 or 0)
-			end
-
-			if health >= 0 then
-				rad = math.rad(angle_current)
-				sigx = mx + half_size + math.cos(rad) * extrude
-				sigy = my + half_size + math.sin(rad) * extrude
-
-				if sigil and sigil:IsValid() then
-					damageflash = math.min((CurTime() - sigil:GetSigilLastDamaged()) * 2, 1) * 255
-				else
-					damageflash = 255
-				end
-				healthfrac = health / maxhealth
-				if corrupt then
-					surface_SetDrawColor((255 - damageflash) * healthfrac, damageflash * healthfrac, 0, 220)
-				else
-					surface_SetDrawColor((255 - damageflash) * healthfrac, damageflash * healthfrac, 220, 220)
-				end
-
-				surface_SetMaterial(matSigil)
-				surface_DrawTexturedRectRotated(sigx, sigy, sigwid, sighei, angle_current + 90)
-
-				if corrupt then
-					surface_SetMaterial(matCrossout)
-					surface_SetDrawColor(220, 0, 0, 220)
-					surface_DrawTexturedRect(sigx - sigwid / 2, sigy - sighei / 2, sigwid, sighei)
-				end
-
-				angle_current = angle_current + angle_step
-			end
-		end
-
-		local des = corruptsigils / self.MaxSigils
-		if des >= 0.3333 then
-			surface_SetMaterial(matEyeGlow)
-
-			local eye_size = size * 0.125
-			local sy = my + size * 0.6953
-
-			if des >= 0.6666 then
-				DrawEyeFlash(mx + size * 0.459, sy, eye_size)
-				DrawEyeFlash(mx + size * 0.525, sy, eye_size, true)
-			else
-				DrawEyeFlash(mx + size * 0.459, sy, eye_size, true)
-			end
-		end
+	elseif currentpower > 0.01 then
+		draw_SimpleText(math.Round(currentpower * 100) .. "%", "ZSHUDFontTiny", barX + barW - 6, barY + barH * 0.5, colFearText, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 	end
 end
 
@@ -1102,9 +1126,7 @@ function GM:_HUDPaint()
 	-- DEbot Tracert 视角追踪期间隐藏恐惧计与自身人类 HUD，避免遮挡屏幕中下追踪面板
 	local tracingZombie = D3bot and D3bot.TracertUI and D3bot.TracertUI.Active
 	if not tracingZombie then
-		if self:GetWave() > 0 then
-			self:DrawFearMeter(self:CachedFearPower(), screenscale)
-		end
+		self:DrawFearMeter(self:CachedFearPower(), screenscale)
 
 		if myteam == TEAM_UNDEAD then
 			self:ZombieHUD()

@@ -43,6 +43,7 @@ function ENT:SetDie(fTime)
 		self.DieTime = 0
 	elseif fTime == -1 then
 		self.DieTime = 999999999
+		self:SetDuration(-1)
 	elseif self.DieTime < CurTime() + fTime then
 		self.DieTime = CurTime() + fTime
 		self:SetDuration(fTime)

@@ -26,6 +26,7 @@ function ENT:SetDie(fTime)
 	-- -1：永久持续（用极大值近似无限时间）
 	elseif fTime == -1 then
 		self.DieTime = 999999999
+		self:SetDuration(-1)
 	-- 正常时长：仅当新到期时间更晚时才延长，重复施放不会缩短剩余时间
 	elseif self.DieTime < CurTime() + fTime then
 		self.DieTime = CurTime() + fTime

@@ -21,12 +21,15 @@
 -- ============================================================================
 
 -- 共享函数：计算状态效果的剩余持续时间（预拼字段名，避免每帧拼接字符串）
+-- Duration == -1 表示永久状态，返回 math.huge（HUD 满条并显示 ∞）
 function statusValueFunction(statusname)
 	local statusKey = "status_" .. statusname
 	return function(self, lp)
 		local status = lp[statusKey]
 		if status and status:IsValid() and status:GetOwner() == lp then
-			return math.max(status:GetStartTime() + status:GetDuration() - CurTime(), 0)
+			local dur = status:GetDuration()
+			if dur == -1 then return math.huge end
+			return math.max(status:GetStartTime() + dur - CurTime(), 0)
 		end
 		return 0
 	end
@@ -99,7 +102,7 @@ local statusdisplays = {
 	},
 	{
 		Color = Color(120, 120, 120),
-		Name = "混乱",
+		Name = translate.Get("Status_Chaos"),
 		ValFunc = statusValueFunction("chaos"),
 		Max = 12,
 		Icon = Material("zombiesurvival/chaos.png")
@@ -141,7 +144,7 @@ local statusdisplays = {
 	},
 	{
 		Color = Color(255, 140, 50),
-		Name = "快速换弹",
+		Name = translate.Get("Status_FastReload"),
 		ValFunc = statusValueFunction("fastreload"),
 		Max = 15,
 		Icon = Material("zombiesurvival/fastreload.png")
@@ -155,10 +158,48 @@ local statusdisplays = {
 	},
 	{
 		Color = Color(255, 60, 0),
-		Name = "快速射击",
+		Name = translate.Get("Status_FastShoot"),
 		ValFunc = statusValueFunction("fastshoot"),
 		Max = 10,
 		Icon = Material("zombiesurvival/fastshoot.png")
+	},
+	{
+		Color = Color(100, 225, 255),
+		Name = translate.Get("Status_Invincible"),
+		ValFunc = statusValueFunction("invincible"),
+		Max = 10,
+		Icon = Material("zombiesurvival/invincible.png")
+	},
+	{
+		Color = Color(90, 200, 255),
+		Name = translate.Get("Status_NoDamage"),
+		ValFunc = function(self, lp)
+			local status = lp.status_nodamage
+			if status and status:IsValid() and status:GetOwner() == lp then
+				return math.max(status:GetCharges(), 0)
+			end
+			return 0
+		end,
+		FormatFunc = function(self, lp, val)
+			local status = lp.status_nodamage
+			if status and status:IsValid() and status:GetOwner() == lp then
+				local dur = status:GetDuration()
+				if dur and dur > 0 then
+					local rem = math.max(status:GetStartTime() + dur - CurTime(), 0)
+					return string.format("%d次 %.1f", math.floor(val), rem)
+				end
+			end
+			return string.format("%d次", math.floor(val))
+		end,
+		Max = 3,
+		Icon = Material("zombiesurvival/nodamage.png")
+	},
+	{
+		Color = Color(90, 195, 255),
+		Name = translate.Get("Status_Electrified"),
+		ValFunc = statusValueFunction("electrified"),
+		Max = 10,
+		Icon = Material("zombiesurvival/electricity.png")
 	},
 	{
 		Color = Color(220, 120, 110),
@@ -228,6 +269,7 @@ function PANEL:Init()
 		status:SetColor(statusdisp.Color)
 		status:SetMemberName(statusdisp.Name)
 		status.GetMemberValue = statusdisp.ValFunc
+		status.FormatValue = statusdisp.FormatFunc
 		status.MemberMaxValue = statusdisp.Max or 0
 		status.Icon = statusdisp.Icon
 		status:Dock(TOP)
@@ -407,10 +449,18 @@ function PANEL:Paint(w, h)
 		DrawTextWithOutline(name, "ZS2DFontHarmonyMiddleS", iconOffset, h / 2, textColor, outlineColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 	end
 
-	-- 剩余时间显示
+	-- 剩余时间 / 次数显示
 	if w > 40 then
-		local valueText = self.MemberMaxValue > 0 and string.format("%.1f", self.lastValue) or string.format("%f", self.lastValue)
-        local font = self.MemberMaxValue > 0 and "ZS2DFontHarmonyMiddleS" or "ZsStatusFontModern"
+		local valueText
+		local lp = LocalPlayer()
+		if self.FormatValue and lp and lp:IsValid() then
+			valueText = self:FormatValue(lp, self.lastValue)
+		elseif self.lastValue == math.huge then
+			valueText = "∞"
+		else
+			valueText = self.MemberMaxValue > 0 and string.format("%.1f", self.lastValue) or string.format("%f", self.lastValue)
+		end
+		local font = (self.FormatValue or self.MemberMaxValue > 0) and "ZS2DFontHarmonyMiddleS" or "ZsStatusFontModern"
 		DrawTextWithOutline(valueText, font, w - 8, h / 2, textColor, outlineColor, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 	end
 	

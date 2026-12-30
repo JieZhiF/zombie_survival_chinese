@@ -13,6 +13,7 @@ function ENT:SetDie(fTime)
 	-- -1：永久持续（用极大值近似无限时间）
 	elseif fTime == -1 then
 		self.DieTime = 999999999
+		self:SetDuration(-1)
 	-- 常规时长：直接覆盖旧的到期时间并记录持续时间
 	else
 		self.DieTime = CurTime() + fTime

@@ -3,6 +3,8 @@ INC_CLIENT()
 
 ENT.NextEmit = 0
 
+local vecChaosGravity = Vector(0, 0, 20)
+
 -- 追踪所有活跃的 status_chaos 实体集合，避免 GetOwner() 未同步导致引用计数失步
 local ActiveChaosEntities = {}
 
@@ -92,8 +94,9 @@ end)
 -- [[ 粒子效果绘制逻辑 ]]
 function ENT:Draw()
 	local owner = self:GetOwner()
-	if not IsValid(owner) or (owner == LocalPlayer() and not LocalPlayer():ShouldDrawLocalPlayer()) then return end
-	if owner:GetZombieClassTable() and owner:GetZombieClassTable().IgnoreTargetAssist then return end
+	if not IsValid(owner) or not owner:Alive() or (owner == LocalPlayer() and not LocalPlayer():ShouldDrawLocalPlayer()) then return end
+	local zct = owner:GetZombieClassTable()
+	if zct and zct.IgnoreTargetAssist then return end
 	if owner.SpawnProtection then return end
 
 	if CurTime() < self.NextEmit then return end
@@ -103,20 +106,23 @@ function ENT:Draw()
 	pos.z = pos.z + 24
 
 	local emitter = ParticleEmitter(pos)
+	if not emitter then return end
 	emitter:SetNearClip(16, 24)
 
 	for i = 1, 3 do
 		local particle = emitter:Add("sprites/light_glow02_add", pos + VectorRand() * 8)
-		particle:SetDieTime(math.Rand(0.6, 1.2))
-		particle:SetStartAlpha(200)
-		particle:SetEndAlpha(0)
-		particle:SetStartSize(1)
-		particle:SetEndSize(5)
-		particle:SetRoll(math.Rand(0, 360))
-		particle:SetRollDelta(math.Rand(-5, 5))
-		particle:SetGravity(Vector(0, 0, 20))
-		particle:SetAirResistance(150)
-		particle:SetColor(150, 0, 255)
+		if particle then
+			particle:SetDieTime(math.Rand(0.6, 1.2))
+			particle:SetStartAlpha(200)
+			particle:SetEndAlpha(0)
+			particle:SetStartSize(1)
+			particle:SetEndSize(5)
+			particle:SetRoll(math.Rand(0, 360))
+			particle:SetRollDelta(math.Rand(-5, 5))
+			particle:SetGravity(vecChaosGravity)
+			particle:SetAirResistance(150)
+			particle:SetColor(150, 0, 255)
+		end
 	end
 
 	emitter:Finish()
