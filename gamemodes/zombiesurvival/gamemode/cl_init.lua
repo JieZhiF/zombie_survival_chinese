@@ -30,7 +30,6 @@ include("cl_namecards.lua")  -- 名片系统（材质缓存/屏蔽开关/下拉�
 include("cl_scoreboard.lua")  -- 计分板
 include("cl_targetid.lua")  -- 目标标识
 include("cl_postprocess.lua")  -- 后处理特效
-include("cl_instinct.lua")  -- 僵尸声呐扫描/透视标记 (Instinct 移植)
 include("cl_voicesets.lua")  -- 语音集
 include("cl_tpik.lua")  -- 第三人称逆向运动学（TPIK，移植自 ARC9）
 include("cl_debugmenu.lua")  -- 调试菜单客户端（网络接收 / 取值读写 / zs_debug_dump）
@@ -2100,7 +2099,7 @@ function GM:PlayerBindPress(pl, bind, wasin)
 		end
 	elseif bind == "impulse 100" then
 		if P_Team(pl) == TEAM_UNDEAD and pl:Alive() then
-			ZSInstinctScan()
+			self:ToggleZombieVision()
 		end
 	end
 end
