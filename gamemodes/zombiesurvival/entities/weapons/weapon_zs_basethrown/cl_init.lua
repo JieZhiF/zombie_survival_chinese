@@ -47,7 +47,7 @@ function SWEP:DrawHUD()
 
 	-- 绘制半透明圆角背景与居中弹药数字（数字大时用小字体）
 	draw.RoundedBox(16, x, y, wid, hei, colBG)
-	draw.SimpleTextBlurry(clip, clip >= 100 and "ZSHUDFont" or "ZSHUDFontBig", x + wid * 0.5, y + hei * 0.5, colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry(clip, clip >= 100 and "ZSWeaponHUDFont" or "ZSWeaponHUDFontBig", x + wid * 0.5, y + hei * 0.5, colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 end
 
 -- ==== PostDrawViewModel - 视图模型绘制后在手部叠加 3D2D 弹药标签 ====

@@ -188,7 +188,14 @@ if CLIENT then
 
 				render.SetColorModulation(v.color.r/255, v.color.g/255, v.color.b/255)
 				render.SetBlend(v.color.a/255)
+				local inversed = v.size and (v.size.x * v.size.y * v.size.z < 0)
+				if inversed then
+					render.CullMode(MATERIAL_CULLMODE_CW)
+				end
 				model:DrawModel()
+				if inversed then
+					render.CullMode(MATERIAL_CULLMODE_CCW)
+				end
 				render.SetBlend(1)
 				render.SetColorModulation(1, 1, 1)
 
@@ -325,7 +332,14 @@ if CLIENT then
 
 				render.SetColorModulation(v.color.r/255, v.color.g/255, v.color.b/255)
 				render.SetBlend(v.color.a/255)
+				local inversed = v.size and (v.size.x * v.size.y * v.size.z < 0)
+				if inversed then
+					render.CullMode(MATERIAL_CULLMODE_CW)
+				end
 				model:DrawModel()
+				if inversed then
+					render.CullMode(MATERIAL_CULLMODE_CCW)
+				end
 				render.SetBlend(1)
 				render.SetColorModulation(1, 1, 1)
 

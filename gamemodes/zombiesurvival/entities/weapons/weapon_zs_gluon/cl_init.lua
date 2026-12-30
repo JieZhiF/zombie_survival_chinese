@@ -101,7 +101,7 @@ local function DrawHeatBar(self, x, y, wid, hei, is3d)
 		if ((CurTime() * 4) % 2) > 1 then
 			colWhite.a = 0
 		else
-			draw.SimpleTextBlurry("VENTING", is3d and "ZS3D2DFontSmaller" or "ZSHUDFontSmaller", x + wid/2, bary + hei * 0.15, colRed, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+			draw.SimpleTextBlurry("VENTING", is3d and "ZS3D2DFontSmaller" or "ZSWeaponHUDFontSmaller", x + wid/2, bary + hei * 0.15, colRed, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 		end
 	end
 end
@@ -122,9 +122,9 @@ function SWEP:Draw2DHUD()
 
 	-- 弹药数字框：弹药耗尽时文字变红
 	draw.RoundedBox(16, x, y, wid, hei, colBG)
-	draw.SimpleTextBlurry(spare, spare >= 1000 and "ZSHUDFont" or "ZSHUDFontBig", x + wid * 0.5, y + hei * 0.5, spare == 0 and colRed or colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry(spare, spare >= 1000 and "ZSWeaponHUDFont" or "ZSWeaponHUDFontBig", x + wid * 0.5, y + hei * 0.5, spare == 0 and colRed or colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 	-- 热量标签
-	draw.SimpleTextBlurry("Heat", "ZSHUDFont", x + wid * 0.5, yy + hei * 0.45, colRed, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry("Heat", "ZSWeaponHUDFont", x + wid * 0.5, yy + hei * 0.45, colRed, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 end
 
 -- ==== Draw3DHUD - 在枪身上绘制 3D2D HUD（同样的弹药数字与过热条） ====

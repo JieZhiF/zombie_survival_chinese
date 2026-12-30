@@ -320,14 +320,7 @@ function PANEL:PopulateOptionsData()
             { key = "zs_nofloatingscore" },
             { key = "zs_hidepacks" },
             { key = "zs_showfriends" },
-            { key = "zs_postprocessing" },
-            { key = "zs_filmgrain" },
-            { key = "zs_colormod" },
-            { key = "zs_drawpainflash" },
-            { key = "zs_fonteffects" },
-            { key = "zs_auras" },
             { key = "zs_damagefloaters" },
-            { key = "zs_movementviewroll" },
             { key = "zs_messagebeaconshow" },
             { key = "zs_filmmode" },
             { key = "zs_hideviewmodels" },
@@ -336,7 +329,6 @@ function PANEL:PopulateOptionsData()
             { key = "zs_tpik" },
             { key = "zs_interfacesize" },
             { key = "zs_ironsightzoom" },
-            { key = "zs_filmgrainopacity" },
             { key = "zs_transparencyradius" },
             { key = "zs_transparencyradius3p" },
             { key = "zs_weaponhudmode" },
@@ -412,19 +404,15 @@ function PANEL:PopulateOptionsData()
             { type = "color", label = "Option_HumanHealthIndicatorLow", r = "zs_auracolor_empty_r", g = "zs_auracolor_empty_g", b = "zs_auracolor_empty_b", noalpha = true },
         },
         Effect = {
-            { key = "mat_specular" },
-            { key = "r_eyes" },
-            { key = "r_eyemove" },
-            { key = "cl_drawownshadow" },
-            { key = "mat_reduceparticles" },
-            { key = "r_WaterDrawReflection" },
-            { key = "r_WaterDrawRefraction" },
-            { key = "violence_ablood" },
-            { key = "violence_agibs" },
-            { key = "violence_hblood" },
-            { key = "violence_hgibs" },
-            { key = "r_lod" },
             { key = "zs_weapon_fx_mode" },
+            { key = "zs_postprocessing" },
+            { key = "zs_colormod" },
+            { key = "zs_filmgrain" },
+            { key = "zs_filmgrainopacity" },
+            { key = "zs_drawpainflash" },
+            { key = "zs_auras" },
+            { key = "zs_movementviewroll" },
+            { key = "zs_fonteffects" },
         },
         Other = {
             { key = "zs_thirdpersonknockdown" },
@@ -903,10 +891,8 @@ function PANEL:AddCheckbox(parent, data)
     checkbox:SetConVar(data.convar)
 
     -- [只读同步，不写回] DCheckBox:SetValue 除了设置勾选状态，还会经 ConVarChanged
-    -- 反向 RunConsoleCommand 一次。对 mat_specular / mat_reduceparticles / r_lod /
-    -- violence_* 这类引擎自带的受保护变量，客户端写入会被拒绝并刷出
-    -- "RunConsoleCommand: Command is blocked!"，所以这里只同步勾选状态。
-    -- 玩家点击时才由 Toggle → SetValue 写回（那是引擎允许的用户操作路径）。
+    -- 反向 RunConsoleCommand 一次。初始化时只同步勾选状态，避免打开菜单就多余写回 convar。
+    -- 玩家点击时才由 Toggle → SetValue 写回。
     local cv = GetConVar(data.convar)
     if cv then
         checkbox:SetChecked(cv:GetBool())

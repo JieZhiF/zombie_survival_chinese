@@ -87,12 +87,12 @@ function SWEP:Draw2DHUD()
 
 	local player = self:GetSeekedPlayer()
 	local screenscale = BetterScreenScale()
-	surface.SetFont("ZSHUDFont")
+	surface.SetFont("ZSWeaponHUDFont")
 	local text = player:IsValidLivingHuman() and player:Name() or "No Target"
 	local _, nTEXH = surface.GetTextSize(text)
 
 	-- 有目标时显示绿色名字，无目标时显示红色"No Target"
-	draw.SimpleTextBlurry(text, "ZSHUDFont", ScrW() - 218 * screenscale, ScrH() - nTEXH * 3.5, text ~= "No Target" and COLOR_LIMEGREEN or COLOR_RED, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry(text, "ZSWeaponHUDFont", ScrW() - 218 * screenscale, ScrH() - nTEXH * 3.5, text ~= "No Target" and COLOR_LIMEGREEN or COLOR_RED, TEXT_ALIGN_CENTER)
 end
 
 -- ==== Draw3DHUD - 在瞄准镜中绘制锁定目标名 ====

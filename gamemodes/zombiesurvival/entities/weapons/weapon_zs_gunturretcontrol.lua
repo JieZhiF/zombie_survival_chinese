@@ -298,10 +298,10 @@ if CLIENT then
         local turret = self:GetTurret()
         local turretName = IsValid(turret) and "编号: "..turret:EntIndex() or "无"
         
-        draw.SimpleText("扫描显示模式: "..modeName.." (按R切换)", "ZSHUDFontSmallest", ScrW() * 0.85, ScrH() * 0.85, COLOR_WHITE, TEXT_ALIGN_CENTER)
-        draw.SimpleText("控制目标: "..turretName.." (左键切换)".."弹药类型：" .. name, "ZSHUDFontSmallest", ScrW() * 0.85, ScrH() * 0.88, COLOR_WHITE, TEXT_ALIGN_CENTER)
+        draw.SimpleText("扫描显示模式: "..modeName.." (按R切换)", "ZSWeaponHUDFontSmallest", ScrW() * 0.85, ScrH() * 0.85, COLOR_WHITE, TEXT_ALIGN_CENTER)
+        draw.SimpleText("控制目标: "..turretName.." (左键切换)".."弹药类型：" .. name, "ZSWeaponHUDFontSmallest", ScrW() * 0.85, ScrH() * 0.88, COLOR_WHITE, TEXT_ALIGN_CENTER)
  
         -- 提示右键可以进入手动模式
-        draw.SimpleText("右键进入手动控制", "ZSHUDFontSmallest", ScrW() * 0.85, ScrH() * 0.91, Color(100, 255, 100, 255), TEXT_ALIGN_CENTER)
+        draw.SimpleText("右键进入手动控制", "ZSWeaponHUDFontSmallest", ScrW() * 0.85, ScrH() * 0.91, Color(100, 255, 100, 255), TEXT_ALIGN_CENTER)
     end
 end

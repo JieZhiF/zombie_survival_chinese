@@ -22,7 +22,7 @@ export const OUTPUT_PATHS = [
   path.join(DOCS_DIR, '.vitepress/data/gamedata.json'),
   path.join(DOCS_DIR, 'public/data/gamedata.json')
 ]
-export const DEFAULT_INTERVAL_HOURS = 24
+export const DEFAULT_INTERVAL_HOURS = 72
 
 const toPosix = (p) => p.split(path.sep).join('/')
 const relRepo = (p) => toPosix(path.relative(REPO_ROOT, p))

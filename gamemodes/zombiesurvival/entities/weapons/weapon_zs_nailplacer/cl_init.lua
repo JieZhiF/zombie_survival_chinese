@@ -872,8 +872,8 @@ function SWEP:DrawHUD()
 	local screenscale = BetterScreenScale()
 
 	local text = translate.Get("nailplacer_help")
-	local texh = draw.GetFontHeight("ZSHUDFontSmall")
-	draw.SimpleTextBlurry(text, "ZSHUDFontSmall", ScrW() * 0.5, ScrH() - texh - 8 * screenscale, COLOR_LIMEGREEN, TEXT_ALIGN_CENTER)
+	local texh = draw.GetFontHeight("ZSWeaponHUDFontSmall")
+	draw.SimpleTextBlurry(text, "ZSWeaponHUDFontSmall", ScrW() * 0.5, ScrH() - texh - 8 * screenscale, COLOR_LIMEGREEN, TEXT_ALIGN_CENTER)
 
 	if GetConVar("crosshair"):GetInt() ~= 1 then return end
 
@@ -1003,7 +1003,7 @@ hook.Add("HUDPaint", "ZS_NailPlacer_LevelInfo", function()
 	local level = GetNailLevelForCount(count)
 	local text = translate.Format("nailplacer_hud_info", count, level, level)
 
-	draw.SimpleTextBlurry(text, "ZSHUDFontSmall", ScrW() * 0.5, ScrH() * 0.4, COLOR_LIMEGREEN, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry(text, "ZSWeaponHUDFontSmall", ScrW() * 0.5, ScrH() * 0.4, COLOR_LIMEGREEN, TEXT_ALIGN_CENTER)
 end)
 
 -- ============================================================================
@@ -1111,7 +1111,7 @@ hook.Add("HUDPaint", "ZS_NailPlacer_GhostLevels", function()
 			local scale = math.Clamp(1000 / dist, 0.5, 1.25)
 
 			local col = (mode == 1 and g.level > currentLevel) and Color(255, 80, 80) or Color(255, 255, 255)
-			draw.SimpleText(translate.Format("nailplacer_ghost_level", g.level), "ZSHUDFontSmall", scr.x, scr.y, col, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, scale)
+			draw.SimpleText(translate.Format("nailplacer_ghost_level", g.level), "ZSWeaponHUDFontSmall", scr.x, scr.y, col, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, scale)
 		end
 		::ghostlevelskip::
 	end

@@ -479,6 +479,24 @@ function GM:AddResources()
 	resource.AddFile("materials/zombiesurvival/nodamage.png")
 	resource.AddFile("sound/zombiesurvival/invincible_block.ogg")
 	resource.AddFile("sound/zombiesurvival/invincible_on.ogg")
+
+	-- Ported zs_weapons killicons & sounds
+	resource.AddFile("materials/zombiesurvival/killicons/weapon_zsw_spectreandviper.png")
+	resource.AddFile("materials/zombiesurvival/killicons/weapon_zsw_flarepistol.png")
+	resource.AddFile("materials/zombiesurvival/killicons/weapon_zsw_annihilator.png")
+	resource.AddFile("materials/zombiesurvival/killicons/weapon_zsw_grenadelocknload.png")
+	resource.AddFile("sound/weapons/weapon_zs_annihilator/stickybomblauncher_charge_up.wav")
+	resource.AddFile("sound/weapons/weapon_zs_annihilator/stickybomblauncher_det.wav")
+	resource.AddFile("sound/weapons/weapon_zs_annihilator/stickybomblauncher_shoot.wav")
+	resource.AddFile("sound/weapons/weapon_zs_annihilator/stickybomblauncher_worldreload.wav")
+	resource.AddFile("sound/weapons/weapon_zs_flaregun/flare_detonator_explode_world.wav")
+	resource.AddFile("sound/weapons/weapon_zs_flaregun/flaregun_boltback.wav")
+	resource.AddFile("sound/weapons/weapon_zs_flaregun/flaregun_boltforward.wav")
+	resource.AddFile("sound/weapons/weapon_zs_flaregun/flaregun_shoot.wav")
+	resource.AddFile("sound/weapons/weapon_zs_flaregun/flaregun_tube_closefinish.wav")
+	resource.AddFile("sound/weapons/weapon_zs_flaregun/flaregun_tube_closestart.wav")
+	resource.AddFile("sound/weapons/weapon_zs_lochnload/loch_n_load_shoot.wav")
+	resource.AddFile("sound/weapons/weapon_zs_z9000/energy_disintegrate5.wav")
 end
 
 --[[
@@ -3150,23 +3168,13 @@ function GM:RemoveDuplicateAmmo(pl)--初始菜单的武器给予弹药
 	end
 end
 
--- 超时回调：初始菜单超时后给予随机装备
-local function TimedOut(pl)
-	if pl:IsValid() and pl:Team() == TEAM_HUMAN and pl:Alive() and not GAMEMODE.CheckedOut[pl:SteamID64()] then
-		gamemode.Call("GiveRandomEquipment", pl)
-	end
-end
-
--- 给予默认或随机初始装备
+-- 给予默认或随机初始装备（不再超时强发随机装备，允许回合开始后随时从 Worth 菜单购买）
 function GM:GiveDefaultOrRandomEquipment(pl)
 	if not self.CheckedOut[pl:SteamID64()] and not self.ZombieEscape then
 		if self.StartingLoadout then
 			self:GiveStartingLoadout(pl)
 		else
 			pl:SendLua("GAMEMODE:RequestedDefaultCart()")
-			if self.StartingWorth > 0 then
-				timer.Simple(4, function() TimedOut(pl) end)
-			end
 		end
 	end
 end
@@ -3185,37 +3193,126 @@ function GM:GiveStartingLoadout(pl)
 	end
 end
 
--- 从装备库随机选择一套给予玩家
-function GM:GiveRandomEquipment(pl)
+-- 按玩家实际 Worth 预算与当前已选/已拥有装备动态随机购买
+function GM:GiveRandomEquipment(pl, selectedIds)
 	if self.CheckedOut[pl:SteamID64()] or self.ZombieEscape then return end
-	self.CheckedOut[pl:SteamID64()] = true
 
 	if self.StartingLoadout then
 		self:GiveStartingLoadout(pl)
-	elseif GAMEMODE.OverrideStartingWorth then
-		pl:Give("weapon_zs_swissarmyknife")
-	elseif self.StartLoadouts and #self.StartLoadouts >= 1 then
-		for _, id in pairs(self.StartLoadouts[math.random(#self.StartLoadouts)]) do
-			local tab = FindStartingItem(id)
-			if tab then
-				if tab.Callback then
-					tab.Callback(pl)
-				elseif tab.SWEP then
-					if not pl:AddInventoryItem(tab.SWEP) then
-						pl:StripWeapon(tab.SWEP)
-						pl:Give(tab.SWEP)
-					end
+		return
+	end
 
-					GAMEMODE.StatTracking:IncreaseElementKV(STATTRACK_TYPE_WEAPON, tab.SWEP, "RandomCheckouts", 1)
+	local budget = math.max(0, (self.StartingWorth or 0) + (pl.ExtraStartingWorth or 0))
+	if budget <= 0 then return end
+
+	local remaining = budget
+	local chosen = {}
+	local toGive = {}
+	local hasGun = false
+
+	-- 辅助：检查玩家当前是否已拥有对应武器或库存物品
+	local function PlayerOwnsItem(tab)
+		if not tab.SWEP then return false end
+		return pl:HasWeapon(tab.SWEP) or (pl.HasInventoryItem and pl:HasInventoryItem(tab.SWEP))
+	end
+
+	-- 辅助：检查该物品对当前玩家是否合法可选
+	local function IsItemEligible(tab)
+		if not tab or not tab.WorthShop then return false end
+		if tab.SkillRequirement and not pl:IsSkillActive(tab.SkillRequirement) then return false end
+		if tab.NoClassicMode and self:IsClassicMode() then return false end
+		if tab.NoZombieEscape and self.ZombieEscape then return false end
+		return true
+	end
+
+	-- 辅助：通过物品表判断玩家当前是否已拥有枪械（SWEP.Category 并非 ITEMCAT_* 常量）
+	for _, tab in pairs(self.Items) do
+		if tab.Category == ITEMCAT_GUNS and PlayerOwnsItem(tab) then
+			hasGun = true
+			break
+		end
+	end
+
+	-- 第一阶段：保留并扣除玩家购物车中已选的合法物品
+	if istable(selectedIds) then
+		for _, rawId in ipairs(selectedIds) do
+			local id = tonumber(rawId) or rawId
+			local tab = FindStartingItem(id)
+			if tab and not chosen[id] and IsItemEligible(tab) and (tab.Price or 0) <= remaining then
+				chosen[id] = true
+				remaining = remaining - (tab.Price or 0)
+				toGive[#toGive + 1] = { id = id, tab = tab }
+				if tab.Category == ITEMCAT_GUNS then
+					hasGun = true
 				end
 			end
 		end
 	end
+
+	-- 第二阶段：按剩余 Worth 随机补全（跳过已有武器/库存物品与本单已选物品）
+	local candidates = {}
+	local gunCandidates = {}
+	local safety = 0
+	while remaining > 0 and safety < 64 do
+		safety = safety + 1
+		table.Empty(candidates)
+		table.Empty(gunCandidates)
+
+		for id, tab in pairs(self.Items) do
+			local price = tab.Price
+			if price and price > 0 and price <= remaining and not chosen[id] and IsItemEligible(tab) and not PlayerOwnsItem(tab) then
+				candidates[#candidates + 1] = id
+				if not hasGun and tab.Category == ITEMCAT_GUNS then
+					gunCandidates[#gunCandidates + 1] = id
+				end
+			end
+		end
+
+		if #candidates == 0 then break end
+
+		local pool = (#gunCandidates > 0) and gunCandidates or candidates
+		local pickId = pool[math.random(#pool)]
+		local pickTab = self.Items[pickId]
+
+		chosen[pickId] = true
+		remaining = remaining - pickTab.Price
+		toGive[#toGive + 1] = { id = pickId, tab = pickTab }
+		if pickTab.Category == ITEMCAT_GUNS then
+			hasGun = true
+		end
+	end
+
+	if #toGive == 0 then return end
+
+	-- 发放全部已选 + 随机补全的物品
+	local granted = 0
+	for _, entry in ipairs(toGive) do
+		local tab = entry.tab
+		if tab.Callback then
+			tab.Callback(pl)
+			granted = granted + 1
+		elseif tab.SWEP then
+			if self.ZSInventoryItemData[tab.SWEP] then
+				pl:AddInventoryItem(tab.SWEP)
+			else
+				pl:StripWeapon(tab.SWEP)
+				pl:Give(tab.SWEP)
+			end
+			self.StatTracking:IncreaseElementKV(STATTRACK_TYPE_WEAPON, tab.SWEP, "RandomCheckouts", 1)
+			granted = granted + 1
+		end
+	end
+
+	if granted > 0 then
+		self.CheckedOut[pl:SteamID64()] = true
+	end
+
+	gamemode.Call("RemoveDuplicateAmmo", pl)
 end
 
--- 检查玩家能否在初始菜单结账
+-- 检查玩家能否在初始菜单结账（允许回合开始后仍可购买，直到已结账或回合结束）
 function GM:PlayerCanCheckout(pl)
-	return pl:IsValid() and pl:Team() == TEAM_HUMAN and pl:Alive() and not self.CheckedOut[pl:SteamID64()] and not self.StartingLoadout and not self.ZombieEscape and self.StartingWorth > 0 and self:GetWave() < 2
+	return pl:IsValid() and pl:Team() == TEAM_HUMAN and pl:Alive() and not self.CheckedOut[pl:SteamID64()] and not self.StartingLoadout and not self.ZombieEscape and not self.RoundEnded and self.StartingWorth > 0
 end
 
 --[[

@@ -16,7 +16,7 @@
 -- ============================================================================
 
 -- 创建该组件使用的字体
-surface.CreateFont("dexfont_med", {font = "impact", size = 19, weight = 0, antialias = false, shadow = false, outline = true})
+surface.CreateFont("dexfont_med", {font = "HarmonyOS Sans SC", size = 19, weight = 600, extended = true, antialias = true, shadow = false, outline = true})
 
 local PANEL = {}
 

@@ -432,7 +432,7 @@ local function DrawTeleportProgressBar(progress, color, text)
 	if text then
 		draw.SimpleText(
 			text,
-			"DefaultFont",
+			"ZSWeaponDefaultFont",
 			ScrW() * 0.5,
 			y - 8,
 			Color(255, 255, 255, 235),
@@ -538,7 +538,7 @@ hook.Add("HUDPaint", "DeathTeleportDirectionIndicator", function()
 			surface.DrawCircle(screenPos.x, screenPos.y, 25, 255, 50, 50)
 				
 				-- 绘制距离文字
-				draw.SimpleText(math.Round(distance) .. "m", "DefaultFont", screenPos.x, screenPos.y + 35, Color(255, 255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+				draw.SimpleText(math.Round(distance) .. "m", "ZSWeaponDefaultFont", screenPos.x, screenPos.y + 35, Color(255, 255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 			end
 		end
 	end

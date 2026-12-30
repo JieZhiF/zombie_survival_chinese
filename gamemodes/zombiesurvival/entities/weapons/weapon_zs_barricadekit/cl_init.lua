@@ -14,15 +14,15 @@ SWEP.ViewModelFlip = false -- 不翻转第一人称模型
 function SWEP:DrawHUD()
 	local wid, hei = 384, 16
 	local x, y = ScrW() - wid - 64, ScrH() - hei - 72
-	local texty = y - 4 - draw.GetFontHeight("ZSHUDFont")
+	local texty = y - 4 - draw.GetFontHeight("ZSWeaponHUDFont")
 
 	-- 木板剩余数，耗尽时显示红色
 	local charges = self:GetPrimaryAmmoCount()
 	local chargetxt = "Boards: " .. charges
 	if charges > 0 then
-		draw.SimpleText(chargetxt, "ZSHUDFont", x + wid, texty, COLOR_GREEN, TEXT_ALIGN_RIGHT)
+		draw.SimpleText(chargetxt, "ZSWeaponHUDFont", x + wid, texty, COLOR_GREEN, TEXT_ALIGN_RIGHT)
 	else
-		draw.SimpleText(chargetxt, "ZSHUDFont", x + wid, texty, COLOR_DARKRED, TEXT_ALIGN_RIGHT)
+		draw.SimpleText(chargetxt, "ZSWeaponHUDFont", x + wid, texty, COLOR_DARKRED, TEXT_ALIGN_RIGHT)
 	end
 
 	-- 仅当游戏准星开启时绘制准星点

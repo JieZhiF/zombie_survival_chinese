@@ -98,7 +98,7 @@ function SWEP:Draw2DHUD()
 	local spare = self:GetPrimaryAmmoCount()
 
 	draw.RoundedBox(16, x, y, wid, hei, colBG)
-	draw.SimpleTextBlurry(spare, spare >= 1000 and "ZSHUDFont" or "ZSHUDFontBig", x + wid * 0.5, y + hei * 0.5, spare == 0 and colRed or colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry(spare, spare >= 1000 and "ZSWeaponHUDFont" or "ZSWeaponHUDFontBig", x + wid * 0.5, y + hei * 0.5, spare == 0 and colRed or colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
 	-- 枪管组（circle1）按蓄能等级旋转：蓄能越高转得越快，旋转速度平滑过渡
 	local rotators = self.VElements["circle1"].angle

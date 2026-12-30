@@ -422,11 +422,16 @@ ZSGuard.ConCommand("zs_upgrade", { valid = true, connected = true, human = true,
 	end
 end)
 
--- 处理玩家在游戏开始时随机获得初始装备的指令
+-- 处理玩家随机购买初始装备的指令（可携带当前已选物品，服务端按实际剩余 Worth 补全并跳过已有装备）
 concommand.Add("worthrandom", function(sender, command, arguments)
-	if sender:IsValid() and sender:IsConnected() and gamemode.Call("PlayerCanCheckout", sender) then
-		gamemode.Call("GiveRandomEquipment", sender)
+	if not (sender:IsValid() and sender:IsConnected()) then return end
+
+	if not gamemode.Call("PlayerCanCheckout", sender) then
+		sender:CenterNotify(COLOR_RED, translate.ClientGet(sender, "cant_use_worth_anymore"))
+		return
 	end
+
+	gamemode.Call("GiveRandomEquipment", sender, arguments)
 end)
 
 -- 处理玩家在游戏开始时选择并确认初始装备的指令

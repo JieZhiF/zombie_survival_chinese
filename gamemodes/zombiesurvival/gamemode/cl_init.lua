@@ -2566,7 +2566,7 @@ end
 
 -- ==================== 购物检测 ====================
 function GM:PlayerCanCheckout(pl)
-	return pl:IsValid() and P_Team(pl) == TEAM_HUMAN and pl:Alive() and self:GetWave() <= 0
+	return pl:IsValid() and P_Team(pl) == TEAM_HUMAN and pl:Alive() and not self.RoundEnded
 end
 
 -- 打开购物面板

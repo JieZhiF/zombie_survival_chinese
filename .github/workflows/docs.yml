@@ -8,7 +8,7 @@ on:
       - 'gamemodes/zombiesurvival/**'
       - '.github/workflows/docs.yml'
   schedule:
-    - cron: '0 4 * * *'
+    - cron: '0 4 */3 * *'
   workflow_dispatch:
 
 permissions:

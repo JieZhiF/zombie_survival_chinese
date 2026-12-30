@@ -71,7 +71,7 @@ SWEP.VElements = {
 		-- [挂件回调一次声明] 弹药数绘制（旧版在 Think 里每帧重写本回调，已收敛为声明；
 		-- cl_model 以武器实例为参调用 draw_func(self)，闭包不捕获实例即可一次声明）
 		draw_func = function(wep)
-			draw.SimpleText(wep:Clip1(), "DefaultFont", 0, 0, Color(127,255,0,255), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+			draw.SimpleText(wep:Clip1(), "ZSWeaponDefaultFont", 0, 0, Color(127,255,0,255), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 		end},
 	["scope quad"] = { type = "Model", model = "models/props_lab/reciever01c.mdl", bone = "v_weapon.MP5_Parent", rel = "scope", pos = Vector(0, -0.801, 2.617), angle = Angle(90, -90, 0), size = Vector(0.094, 0.094, 0.094), color = Color(123, 123, 123, 255), surpresslightning = false, material = "", skin = 0, bodygroup = {} },
 	["ironsight dots+"] = { type = "Model", model = "models/dav0r/hoverball.mdl", bone = "v_weapon.MP5_Parent", rel = "ironsight++", pos = Vector(-0.327, 1.001, 0), angle = Angle(0, 0, 0), size = Vector(0.016, 0.016, 0.016), color = Color(255, 255, 255, 255), surpresslightning = true, material = "models/debug/debugwhite", skin = 0, bodygroup = {} },

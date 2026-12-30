@@ -30,7 +30,7 @@ function SWEP:DrawHUD()
 	-- HUD 区域尺寸与位置（右下角）
 	local wid, hei = 384, 16
 	local x, y = ScrW() - wid - 128, ScrH() - hei - 128
-	local texty = y - 4 - draw.GetFontHeight("ZSHUDFont")
+	local texty = y - 4 - draw.GetFontHeight("ZSWeaponHUDFont")
 
 	-- 统计场上地雷数量（带 1 秒缓存，避免每帧遍历实体）
 	local c = 0
@@ -51,7 +51,7 @@ function SWEP:DrawHUD()
 	local charges = self:GetPrimaryAmmoCount()
 	local chargetxt = "Mines: " .. c .. " / " .. self.MaxMines
 	if charges > 0 then
-		draw.SimpleText(chargetxt, "ZSHUDFont", x + wid, texty, COLOR_CYAN, TEXT_ALIGN_RIGHT)
+		draw.SimpleText(chargetxt, "ZSWeaponHUDFont", x + wid, texty, COLOR_CYAN, TEXT_ALIGN_RIGHT)
 	end
 
 	-- 游戏模式允许时绘制 2D 武器 HUD（弹药图标等）

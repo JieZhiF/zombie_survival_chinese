@@ -98,7 +98,7 @@ for key in psrc:gmatch('{ key = "([^"]+)"') do
 	keycount = keycount + 1
 	if not ZS_OPTION_DESCRIPTORS[key] then missing[#missing + 1] = key end
 end
-check(keycount >= 90, string.format("poptions key 行齐备（%d 行）", keycount))
+check(keycount >= 80, string.format("poptions key 行齐备（%d 行）", keycount))
 check(#missing == 0, "每个 key 行都有描述符: " .. (#missing == 0 and "无悬空" or table.concat(missing, ", ")))
 
 -- ---------------------------------------------------------------------------

@@ -1595,7 +1595,7 @@ function GM:OpenArsenalMenu()
 		draw.RoundedBox(math.floor(knobSize * 0.5), knobX, padding, knobSize, knobSize, knobColor)
 	end
 
-	local quickbuylab = EasyLabel(topspace, translate.Get("Option_AlwaysQuickBuy"), "DermaDefault", Color(210, 215, 220))
+	local quickbuylab = EasyLabel(topspace, translate.Get("Option_AlwaysQuickBuy"), "DefaultFont", Color(210, 215, 220))
 	quickbuylab:SetWide(math.max(120, topspace:GetWide() * 0.28))
 	quickbuylab:SetWrap(false)
 	quickbuylab:SetPos(QuickBuyButton:GetWide() + 8 * screenscale, math.floor((topspace:GetTall() - quickbuylab:GetTall()) * 0.5))

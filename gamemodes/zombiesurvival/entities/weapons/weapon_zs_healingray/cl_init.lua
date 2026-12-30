@@ -68,7 +68,7 @@ function SWEP:Draw2DHUD()
 
 	draw.RoundedBox(16, x, y, wid, hei, colBG) -- 绘制圆角背景
 	-- 绘制能量数字（>=1000 用小字体，否则用大字体；为 0 时显示红色）
-	draw.SimpleTextBlurry(spare, spare >= 1000 and "ZSHUDFont" or "ZSHUDFontBig", x + wid * 0.5, y + hei * 0.5, spare == 0 and colRed or colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry(spare, spare >= 1000 and "ZSWeaponHUDFont" or "ZSWeaponHUDFontBig", x + wid * 0.5, y + hei * 0.5, spare == 0 and colRed or colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 end
 
 -- ==== Draw3DHUD - 在武器模型上绘制 3D 能量 HUD ====

@@ -4,7 +4,7 @@
  *
  * 用法：
  *   node scripts/gen-gamedata.mjs                       # 单次扫描并写入 JSON
- *   node scripts/gen-gamedata.mjs --watch               # 监听 Lua 与补充数据变动（防抖 600ms）+ 每 24 小时定时重扫
+ *   node scripts/gen-gamedata.mjs --watch               # 监听 Lua 与补充数据变动（防抖 600ms）+ 每 72 小时定时重扫
  *   node scripts/gen-gamedata.mjs --watch --interval-ms 2000
  *   GAMEDATA_SCAN_INTERVAL_MS=2000 node scripts/gen-gamedata.mjs --watch
  *   node scripts/gen-gamedata.mjs --watch --on-scan "echo scanned"
@@ -122,7 +122,7 @@ if (!watch) {
   process.exit(initial ? 0 : 1)
 }
 
-// 守护模式：监听 Lua 源码目录与补充 JSON，防抖 600ms，外加每 24 小时（或自定义间隔）定时重扫
+// 守护模式：监听 Lua 源码目录与补充 JSON，防抖 600ms，外加每 72 小时（或自定义间隔）定时重扫
 const watchers = []
 let debounceTimer = null
 let pendingReason = ''

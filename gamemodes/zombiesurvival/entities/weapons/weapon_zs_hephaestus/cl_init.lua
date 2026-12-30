@@ -97,7 +97,7 @@ function SWEP:Draw2DHUD()
 	local spare = self:GetPrimaryAmmoCount()
 
 	draw.RoundedBox(16, x, y, wid, hei, colBG)
-	draw.SimpleTextBlurry(spare, spare >= 1000 and "ZSHUDFont" or "ZSHUDFontBig", x + wid * 0.5, y + hei * 0.5, spare == 0 and colRed or colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry(spare, spare >= 1000 and "ZSWeaponHUDFont" or "ZSWeaponHUDFontBig", x + wid * 0.5, y + hei * 0.5, spare == 0 and colRed or colWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 
 	local rotators = self.VElements["backwheel"].angle
 	local vel = Lerp(0.03, self.LastVel, self:GetGunCharge() * FrameTime() * 130)

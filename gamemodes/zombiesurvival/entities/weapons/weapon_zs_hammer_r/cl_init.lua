@@ -14,13 +14,13 @@ function SWEP:DrawHUD()
 
 	local screenscale = BetterScreenScale() -- 屏幕缩放系数
 
-	surface.SetFont("ZSHUDFont")
+	surface.SetFont("ZSWeaponHUDFont")
 	local nails = self:GetPrimaryAmmoCount() -- 当前钉子数量
 	local text = translate.Format("nails_x", nails) -- 本地化文本
 	local nTEXW, nTEXH = surface.GetTextSize(text)
 
 	-- 右下角显示钉子数量，没钉子时显示红色
-	draw.SimpleTextBlurry(text, "ZSHUDFont", ScrW() - nTEXW * 0.75 - 32 * screenscale, ScrH() - nTEXH * 1.5, nails > 0 and COLOR_LIMEGREEN or COLOR_RED, TEXT_ALIGN_CENTER)
+	draw.SimpleTextBlurry(text, "ZSWeaponHUDFont", ScrW() - nTEXW * 0.75 - 32 * screenscale, ScrH() - nTEXH * 1.5, nails > 0 and COLOR_LIMEGREEN or COLOR_RED, TEXT_ALIGN_CENTER)
 
 	-- 恢复默认点状准星
 	self:DrawWeaponCrosshair()

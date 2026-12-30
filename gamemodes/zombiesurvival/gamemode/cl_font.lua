@@ -57,6 +57,20 @@ function surface.CreateLegacyFont(font, size, weight, antialias, additive, name,
     surface.CreateFont(name, {font = font, size = size, weight = weight, antialias = antialias, additive = additive, shadow = shadow, outline = outline, blursize = blursize})
 end
 
+-- 界面统一鸿蒙字体封装（必须启用 extended = true 避免中文回退，且开启抗锯齿）。
+local function CreateHarmonyFont(name, size, weight, shadow, outline, blursize)
+    surface.CreateFont(name, {
+        font = F_HARMONY,
+        size = size,
+        weight = weight or 500,
+        antialias = true,
+        extended = true,
+        shadow = shadow,
+        outline = outline,
+        blursize = blursize,
+    })
+end
+
 -- ============================================================================
 -- §2 玩家可自定义字体
 -- ============================================================================
@@ -243,19 +257,22 @@ end
 -- 3.3 非缩放字体（固定像素；屏幕空间，但字号不跟 BetterScreenScale）
 -- ----------------------------------------------------------------------------
 function ZSFont.CreateNonScaleFonts()
-    surface.CreateLegacyFont("tahoma", 96, 1000, true, false, "zshintfont", false, true)
+    CreateHarmonyFont("zshintfont", 96, 700, false, true)
 
-    -- GMod13 改过 Default* 的默认值，这里按旧值重建一份具名字体。
-    surface.CreateFont("DefaultFontVerySmall", {font = "tahoma", size = 10, weight = 0, antialias = false})
-    surface.CreateFont("DefaultFontSmall", {font = "tahoma", size = 11, weight = 0, antialias = false})
-    surface.CreateFont("DefaultFontSmallDropShadow", {font = "tahoma", size = 11, weight = 0, shadow = true, antialias = false})
-    surface.CreateFont("DefaultFont", {font = "tahoma", size = 13, weight = 500, antialias = false})
-    surface.CreateFont("DefaultFontAA", {font = "tahoma", size = 13, weight = 500, antialias = true})
-    surface.CreateFont("DefaultFontBold", {font = "tahoma", size = 13, weight = 1000, antialias = false})
-    surface.CreateFont("DefaultFontLarge", {font = "tahoma", size = 16, weight = 0, antialias = false})
-    surface.CreateFont("DefaultFontLargeAA", {font = "tahoma", size = 16, weight = 0, antialias = true})
-    surface.CreateFont("DefaultFontLargest", {font = "tahoma", size = 22, weight = 0, antialias = false})
-    surface.CreateFont("DefaultFontLargestAA", {font = "tahoma", size = 22, weight = 0, antialias = true})
+    -- 武器专用原版 DefaultFont 副本（保持武器 2D/3D 显示不变）
+    surface.CreateFont("ZSWeaponDefaultFont", {font = "tahoma", size = 13, weight = 500, antialias = false})
+
+    -- GMod13 改过 Default* 的默认值，这里统一使用鸿蒙字体。
+    CreateHarmonyFont("DefaultFontVerySmall", 10, 400)
+    CreateHarmonyFont("DefaultFontSmall", 11, 400)
+    CreateHarmonyFont("DefaultFontSmallDropShadow", 11, 400, true)
+    CreateHarmonyFont("DefaultFont", 13, 500)
+    CreateHarmonyFont("DefaultFontAA", 13, 500)
+    CreateHarmonyFont("DefaultFontBold", 13, 700)
+    CreateHarmonyFont("DefaultFontLarge", 16, 400)
+    CreateHarmonyFont("DefaultFontLargeAA", 16, 400)
+    CreateHarmonyFont("DefaultFontLargest", 22, 400)
+    CreateHarmonyFont("DefaultFontLargestAA", 22, 400)
 
     surface.CreateFont("ZSA_HUD_Name", {font = "Trebuchet24", size = 24, weight = 500, extended = true})
     surface.CreateFont("ZSA_HUD_Clip", {font = "Trebuchet24", size = 32, weight = 500, extended = true})
@@ -297,64 +314,69 @@ function ZSFont.CreateScalingFonts()
     surface.CreateLegacyFont("csd", screenscale * 72, 100, true, false, "zsdeathnoticecspa", false, false)
     surface.CreateLegacyFont("HL2MP", screenscale * 72, 100, true, false, "zsdeathnoticepa", false, false)
 
-    -- HUD 主字号（Ghoulish）
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (16 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontTiny", fontshadow, fontoutline)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (20 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontSmallest", fontshadow, fontoutline)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (22 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontSmaller", fontshadow, fontoutline)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (28 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontSmall", fontshadow, fontoutline)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (42 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFont", fontshadow, fontoutline)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (72 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontBig", fontshadow, fontoutline)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (16 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontTinyBlur", false, false, 8)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (22 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontSmallerBlur", false, false, 8)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (28 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontSmallBlur", false, false, 8)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (42 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontBlur", false, false, 8)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (72 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontBigBlur", false, false, 8)
+    -- 武器专用原版 Ghoulish 2D HUD 字体（与界面字体分离，保持武器显示不变）
+    surface.CreateLegacyFont(F_GHOULISH, screenscale * (20 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSWeaponHUDFontSmallest", fontshadow, fontoutline)
+    surface.CreateLegacyFont(F_GHOULISH, screenscale * (22 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSWeaponHUDFontSmaller", fontshadow, fontoutline)
+    surface.CreateLegacyFont(F_GHOULISH, screenscale * (28 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSWeaponHUDFontSmall", fontshadow, fontoutline)
+    surface.CreateLegacyFont(F_GHOULISH, screenscale * (42 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSWeaponHUDFont", fontshadow, fontoutline)
+    surface.CreateLegacyFont(F_GHOULISH, screenscale * (72 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSWeaponHUDFontBig", fontshadow, fontoutline)
+
+    -- 界面 HUD 主字号（统一鸿蒙字体）
+    CreateHarmonyFont("ZSHUDFontTiny", screenscale * (16 + SIZE_ADD), 500, fontshadow, fontoutline)
+    CreateHarmonyFont("ZSHUDFontSmallest", screenscale * (20 + SIZE_ADD), 500, fontshadow, fontoutline)
+    CreateHarmonyFont("ZSHUDFontSmaller", screenscale * (22 + SIZE_ADD), 500, fontshadow, fontoutline)
+    CreateHarmonyFont("ZSHUDFontSmall", screenscale * (28 + SIZE_ADD), 500, fontshadow, fontoutline)
+    CreateHarmonyFont("ZSHUDFont", screenscale * (42 + SIZE_ADD), 500, fontshadow, fontoutline)
+    CreateHarmonyFont("ZSHUDFontBig", screenscale * (72 + SIZE_ADD), 500, fontshadow, fontoutline)
+    CreateHarmonyFont("ZSHUDFontTinyBlur", screenscale * (16 + SIZE_ADD), 500, false, false, 8)
+    CreateHarmonyFont("ZSHUDFontSmallerBlur", screenscale * (22 + SIZE_ADD), 500, false, false, 8)
+    CreateHarmonyFont("ZSHUDFontSmallBlur", screenscale * (28 + SIZE_ADD), 500, false, false, 8)
+    CreateHarmonyFont("ZSHUDFontBlur", screenscale * (42 + SIZE_ADD), 500, false, false, 8)
+    CreateHarmonyFont("ZSHUDFontBigBlur", screenscale * (72 + SIZE_ADD), 500, false, false, 8)
 
     surface.CreateLegacyFont(F_GHOULISH, screenscale * (20 + SIZE_ADD / 2), 0, fontaa, false, "ZSAmmoName", false, false)
 
-    -- 武器 HUD 右下角：大字体弹匣数字 / 小字体备弹数字（备弹叠在弹匣数字下方）
+    -- 武器 HUD 右下角：大字体弹匣数字 / 小字体备弹数字（备弹叠在弹匣数字下方，保持原字体）
     surface.CreateFont("ZSWeaponHUDClip", {font = "Tahoma", size = math.max(34, screenscale * 62), weight = 700, antialias = true, outline = true, extended = true})
     surface.CreateFont("ZSWeaponHUDReserve", {font = "Tahoma", size = math.max(20, screenscale * 36), weight = 500, antialias = true, outline = true, extended = true})
 
     -- 计分板字体与布局统一走同一个 BetterScreenScale，避免布局和字号使用不同的下限
     local liscreenscale = BetterScreenScale()
 
-    surface.CreateLegacyFont(F_GHOULISH, liscreenscale * (32 + SIZE_ADD), WEIGHT_BASE, true, false, "ZSScoreBoardTitle", false, true)
-    surface.CreateLegacyFont(F_GHOULISH, liscreenscale * (22 + SIZE_ADD), WEIGHT_BASE, true, false, "ZSScoreBoardSubTitle", false, true)
-    surface.CreateLegacyFont(F_GHOULISH, liscreenscale * (16 + SIZE_ADD), WEIGHT_BASE, true, false, "ZSScoreBoardPlayer", false, true)
-    surface.CreateLegacyFont(F_GHOULISH, liscreenscale * (24 + SIZE_ADD), WEIGHT_BASE, true, false, "ZSScoreBoardHeading", false, false)
-    surface.CreateLegacyFont("arial", 18 * liscreenscale, 0, true, false, "ZSScoreBoardPlayerSmall", false, true)
-    surface.CreateLegacyFont("arial", 15 * liscreenscale, 0, true, false, "ZSScoreBoardPlayerSmaller", false, true)
-    surface.CreateLegacyFont("tahoma", 11 * liscreenscale, 0, true, false, "ZSScoreBoardPing")
+    CreateHarmonyFont("ZSScoreBoardTitle", liscreenscale * (32 + SIZE_ADD), 600, false, true)
+    CreateHarmonyFont("ZSScoreBoardSubTitle", liscreenscale * (22 + SIZE_ADD), 500, false, true)
+    CreateHarmonyFont("ZSScoreBoardPlayer", liscreenscale * (16 + SIZE_ADD), 500, false, true)
+    CreateHarmonyFont("ZSScoreBoardHeading", liscreenscale * (24 + SIZE_ADD), 600, false, false)
+    CreateHarmonyFont("ZSScoreBoardPlayerSmall", 18 * liscreenscale, 500, false, true)
+    CreateHarmonyFont("ZSScoreBoardPlayerSmaller", 15 * liscreenscale, 500, false, true)
+    CreateHarmonyFont("ZSScoreBoardPing", 11 * liscreenscale, 500)
 
     -- 无阴影版 HUD 字号（NS = No Shadow）
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (16 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontTinyNS", false, false)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (20 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontSmallestNS", false, false)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (22 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontSmallerNS", false, false)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (28 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontSmallNS", false, false)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (42 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontNS", false, false)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (72 + SIZE_ADD), WEIGHT_BASE, fontaa, false, "ZSHUDFontBigNS", false, false)
+    CreateHarmonyFont("ZSHUDFontTinyNS", screenscale * (16 + SIZE_ADD), 500, false, false)
+    CreateHarmonyFont("ZSHUDFontSmallestNS", screenscale * (20 + SIZE_ADD), 500, false, false)
+    CreateHarmonyFont("ZSHUDFontSmallerNS", screenscale * (22 + SIZE_ADD), 500, false, false)
+    CreateHarmonyFont("ZSHUDFontSmallNS", screenscale * (28 + SIZE_ADD), 500, false, false)
+    CreateHarmonyFont("ZSHUDFontNS", screenscale * (42 + SIZE_ADD), 500, false, false)
+    CreateHarmonyFont("ZSHUDFontBigNS", screenscale * (72 + SIZE_ADD), 500, false, false)
 
-    -- 正文（Remington）
-    surface.CreateLegacyFont(F_REMINGTON, screenscale * 13, WEIGHT_BASE, fontaa, false, "ZSBodyTextFontSmall", fontshadow)
-    surface.CreateLegacyFont(F_REMINGTON, screenscale * 15, WEIGHT_BASE, fontaa, false, "ZSBodyTextFont", fontshadow, fontoutline)
-    surface.CreateLegacyFont(F_REMINGTON, screenscale * 20, WEIGHT_BASE, fontaa, false, "ZSBodyTextFontBig", fontshadow, fontoutline)
+    -- 正文（统一鸿蒙字体）
+    CreateHarmonyFont("ZSBodyTextFontSmall", screenscale * 13, 500, fontshadow)
+    CreateHarmonyFont("ZSBodyTextFont", screenscale * 15, 500, fontshadow, fontoutline)
+    CreateHarmonyFont("ZSBodyTextFontBig", screenscale * 20, 500, fontshadow, fontoutline)
 
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (20 + SIZE_ADD), 0, true, false, "ZSDamageResistance", false, true)
-    surface.CreateLegacyFont(F_GHOULISH, screenscale * (20 + SIZE_ADD), 0, true, false, "ZSDamageResistanceBlur", false, true)
+    CreateHarmonyFont("ZSDamageResistance", screenscale * (20 + SIZE_ADD), 500, false, true)
+    CreateHarmonyFont("ZSDamageResistanceBlur", screenscale * (20 + SIZE_ADD), 500, false, true)
 
-    surface.CreateFont("ZSXPBar", {font = "tahoma", size = screenscale * 14, weight = 500, antialias = false, shadow = true})
+    CreateHarmonyFont("ZSXPBar", screenscale * 14, 500, true)
 
     -- 非缩放字体族的缩放副本：原 ZS2DFontHarmony* 等写死字号，仅供按 BetterScreenScale
-    -- 布局的面板使用（poptions / 计分板悬停卡 / 状态 HUD / Instinct HUD）。
+    -- 布局的面板使用（poptions / 计分板悬停卡 / 状态 HUD）。
     -- 3D2D 世界空间文字不要用这些，仍用原始固定字号版本。
     surface.CreateFont("ZS2DFontHarmonySmallS", {font = F_HARMONY, size = math.max(10, screenscale * 24), weight = 500, extended = true, antialias = true})
     surface.CreateFont("ZS2DFontHarmonyS", {font = F_HARMONY, size = math.max(12, screenscale * 28), weight = 500, extended = true, antialias = true})
     surface.CreateFont("ZS2DFontHarmonyMiddleS", {font = F_HARMONY, size = math.max(14, screenscale * 34), weight = 500, extended = true, antialias = true})
-    surface.CreateFont("ZsStatusFontModern", {font = "Roboto", size = math.max(12, screenscale * 26), weight = 500, extended = true, antialias = true})
-    surface.CreateFont("ZSInstinctName", {font = "Trebuchet MS", size = math.max(12, screenscale * 24), weight = 500, extended = true, antialias = true})
-    surface.CreateFont("ZSInstinctStat", {font = "Trebuchet MS", size = math.max(10, screenscale * 18), weight = 500, extended = true, antialias = true})
-    surface.CreateFont("ZSDefaultFontSmall", {font = "tahoma", size = math.max(8, screenscale * 13), weight = 500, antialias = false})
+    CreateHarmonyFont("ZsStatusFontModern", math.max(12, screenscale * 26), 500)
+    CreateHarmonyFont("ZSDefaultFontSmall", math.max(8, screenscale * 13), 500)
 end
 
 -- ============================================================================

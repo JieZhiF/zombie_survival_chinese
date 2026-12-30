@@ -8,11 +8,11 @@
 | --- | --- |
 | [`docs/.vitepress/config.mts`][cfg] | 顶栏、侧边栏（`memory/` 按日期倒序自动扫描）、中文二元组分词搜索、Mermaid 属性编码 |
 | [`docs/.vitepress/plugins/gamedata-scanner.ts`][plugin] | VitePress 构建期游戏数据扫描插件 |
-| [`docs/scripts/gen-gamedata.mjs`][gen_gd] | 游戏数据扫描守护入口（文件改动 600ms 防抖 + 每 24h 重扫，产出双份 `gamedata.json`） |
+| [`docs/scripts/gen-gamedata.mjs`][gen_gd] | 游戏数据扫描守护入口（文件改动 600ms 防抖 + 每 72h 重扫，产出双份 `gamedata.json`） |
 | [`docs/scripts/gen-filemap.mjs`][gen_fm] | 扫描源码生成 `docs/reference/filemap.md` |
 | `docs/public/reports/` | 静态直出 HTML 归档目录（构建时原样拷入产物） |
 | [`tools/deploy-docs.sh`][deploy_sh] | 一键构建 → 打包 → `scp` 上传 → `docker cp` 解包至 1Panel 容器 → HTTP 探活 |
-| [`.github/workflows/docs.yml`][ci_yml] | `push main`（改动 `docs/**`、`gamemodes/zombiesurvival/**` 或 workflow）及每日 `04:00 UTC` 自动构建部署 GitHub Pages |
+| [`.github/workflows/docs.yml`][ci_yml] | `push main`（改动 `docs/**`、`gamemodes/zombiesurvival/**` 或 workflow）及每 3 天（72h）`04:00 UTC` 自动构建部署 GitHub Pages |
 
 ## 常用命令
 
@@ -44,7 +44,7 @@ tools/deploy-docs.sh               # 构建 + 上传 + 容器解包 + HTTP 200 �
 | `DOCS_REPO` | 回退 `GITHUB_REPOSITORY` 或 `JieZhiF/zombie_survival_chinese` | 源码外链（文件地图与开发者版数据索引）目标仓库 |
 | `DOCS_BRANCH` | `main` | 源码外链目标分支 |
 | `GITHUB_REPOSITORY` | `JieZhiF/zombie_survival_chinese` | CI 自动注入，fork 后无需改代码 |
-| `GAMEDATA_SCAN_INTERVAL_MS` | 24h | `gen-gamedata.mjs` 守护模式定时重扫间隔 |
+| `GAMEDATA_SCAN_INTERVAL_MS` | 72h | `gen-gamedata.mjs` 守护模式定时重扫间隔 |
 
 ### 自托管部署脚本（`tools/deploy-docs.sh`）
 

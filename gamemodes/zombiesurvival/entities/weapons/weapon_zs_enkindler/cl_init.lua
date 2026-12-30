@@ -66,7 +66,7 @@ SWEP.WElements = {
 function SWEP:DrawHUD()
 	local wid, hei = 384, 16
 	local x, y = ScrW() - wid - 128, ScrH() - hei - 128
-	local texty = y - 4 - draw.GetFontHeight("ZSHUDFont")
+	local texty = y - 4 - draw.GetFontHeight("ZSWeaponHUDFont")
 
 	-- 统计场内属于本玩家的存活地雷数（带 1 秒缓存）
 	local c = 0
@@ -87,7 +87,7 @@ function SWEP:DrawHUD()
 	local charges = self:GetPrimaryAmmoCount()
 	local chargetxt = "Mines: " .. c .. " / " .. self.MaxMines
 	if charges > 0 then
-		draw.SimpleText(chargetxt, "ZSHUDFont", x + wid, texty, COLOR_CYAN, TEXT_ALIGN_RIGHT)
+		draw.SimpleText(chargetxt, "ZSWeaponHUDFont", x + wid, texty, COLOR_CYAN, TEXT_ALIGN_RIGHT)
 	end
 
 	-- 绘制武器自身的 2D HUD

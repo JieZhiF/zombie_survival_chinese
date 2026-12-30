@@ -268,7 +268,8 @@ GM:AddStartingItem("tossr",				ITEMCAT_GUNS,			40,				"weapon_zs_tosser")       
 GM:AddStartingItem("stbbr",				ITEMCAT_GUNS,			40,				"weapon_zs_stubber")        -- 短管枪
 GM:AddStartingItem("crklr",				ITEMCAT_GUNS,			40,				"weapon_zs_enderp")       -- 末影 等离子无托步枪（原爆裂者位置）
 --GM:AddStartingItem("sling",			ITEMCAT_GUNS,			40,				"weapon_zs_slinger")       -- 投石索（已禁用）
-GM:AddStartingItem("handgrenade",		ITEMCAT_GUNS,			60,				"weapon_zs_handgrenade")    -- 手榴弹发射器
+--GM:AddStartingItem("handgrenade",		ITEMCAT_GUNS,			60,				"weapon_zs_handgrenade")    -- 手榴弹发射器（已由 flarepistol 替代）
+GM:AddStartingItem("flarepistol",		ITEMCAT_GUNS,			60,				"weapon_zs_flarepistol")    -- 红色信号枪（替代手榴弹发射器）
 
 -- 特殊枪械（价格 40-70）
 GM:AddStartingItem("z9000",				ITEMCAT_GUNS,			40,				"weapon_zs_z9000")          -- Z9000
@@ -491,7 +492,8 @@ GM:AddPointShopItem("crklr",			ITEMCAT_GUNS,			15,				"weapon_zs_enderp", nil, n
 --GM:AddPointShopItem("sling",			ITEMCAT_GUNS,			15,				"weapon_zs_slinger", nil, nil, nil, function(pl) pl:GiveEmptyWeapon("weapon_zs_slinger") end) -- 投石索（已禁用）
 
 GM:AddPointShopItem("z9000",			ITEMCAT_GUNS,			15,				"weapon_zs_z9000", nil, nil, nil, function(pl) pl:GiveEmptyWeapon("weapon_zs_z9000") end)                   -- Z9000
-GM:AddPointShopItem("handgrenade",		ITEMCAT_GUNS,			20,				"weapon_zs_handgrenade")                                                                                      -- 手榴弹发射器
+--GM:AddPointShopItem("handgrenade",		ITEMCAT_GUNS,			20,				"weapon_zs_handgrenade")                                                                                      -- 手榴弹发射器（已由 flarepistol 替代）
+GM:AddPointShopItem("flarepistol",		ITEMCAT_GUNS,			20,				"weapon_zs_flarepistol")                                                                                      -- 红色信号枪（替代手榴弹发射器）
 GM:AddPointShopItem("minelayer",		ITEMCAT_GUNS,			20,				"weapon_zs_minelayer", nil, nil, nil, function(pl) pl:GiveEmptyWeapon("weapon_zs_minelayer") end)            -- 布雷器
 
 -- Tier 2：二级武器（价格 35）
@@ -522,10 +524,12 @@ GM:AddPointShopItem("akbar",			ITEMCAT_GUNS,			70,				"weapon_zs_akbar")        
 GM:AddPointShopItem("oberon",			ITEMCAT_GUNS,			70,				"weapon_zs_oberon")                                                                                           -- 奥伯龙
 GM:AddPointShopItem("hyena",			ITEMCAT_GUNS,			70,				"weapon_zs_hyena")                                                                                            -- 鬣狗
 GM:AddPointShopItem("pollutor",			ITEMCAT_GUNS,			70,				"weapon_zs_pollutor")                                                                                         -- 污染者
+GM:AddPointShopItem("grenadelocknload",	ITEMCAT_GUNS,			70,				"weapon_zs_grenadelocknload")                                                                                 -- 尼斯湖双管榴弹发射器
 
 -- Tier 4：四级武器（价格 125）
 GM:AddPointShopItem("longarm",			ITEMCAT_GUNS,			125,			"weapon_zs_longarm")                                                                                          -- 长臂步枪
-GM:AddPointShopItem("dag",		    	ITEMCAT_GUNS,			125,			"weapon_zs_dag")                                                                                              -- DAG 步枪
+--GM:AddPointShopItem("dag",		    	ITEMCAT_GUNS,			125,			"weapon_zs_dag")                                                                                              -- 大卫与歌利亚双能量手枪（已移出商店）
+GM:AddPointShopItem("specterviper",		ITEMCAT_GUNS,			125,			"weapon_zs_specterviper")                                                                                     -- 幽灵与毒蛇双枪
 GM:AddPointShopItem("sweeper",			ITEMCAT_GUNS,			125,			"weapon_zs_sweepershotgun")                                                                                   -- 清扫者霰弹枪
 GM:AddPointShopItem("jackhammer",		ITEMCAT_GUNS,			125,			"weapon_zs_jackhammer")                                                                                       --  jackhammer 霰弹枪
 GM:AddPointShopItem("epsilon",		    ITEMCAT_GUNS,			125,			"weapon_zs_epsilon_shotgun")                                                                                  -- Epsilon 霰弹枪
@@ -542,6 +546,7 @@ GM:AddPointShopItem("quasar",			ITEMCAT_GUNS,			125,			"weapon_zs_quasar")      
 GM:AddPointShopItem("gluon",			ITEMCAT_GUNS,			125,			"weapon_zs_gluon")                                                                                            -- 胶子枪
 GM:AddPointShopItem("barrage",			ITEMCAT_GUNS,			125,			"weapon_zs_barrage")                                                                                          -- 弹幕
 GM:AddPointShopItem("famass",			ITEMCAT_GUNS,			125,			"weapon_zs_famas_s")                                                                                          -- FAMAS
+GM:AddPointShopItem("annihilator",		ITEMCAT_GUNS,			125,			"weapon_zs_annihilator")                                                                                      -- 歼灭者黏雷发射器
 
 -- Tier 5：五级武器（价格 200，游戏中最强力的武器）
 GM:AddPointShopItem("novacolt",			ITEMCAT_GUNS,			200,			"weapon_zs_novacolt")                                                                                         -- 新星左轮

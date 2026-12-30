@@ -57,16 +57,7 @@ function InitialWorthMenu()
 	end)
 end
 
--- 第一波开始时关闭价值菜单
-hook.Add("SetWave", "CloseWorthOnWave1", function(wave)
-	if wave > 0 then
-		if pWorth and pWorth:IsValid() then
-			pWorth:Close()
-		end
-
-		hook.Remove("SetWave", "CloseWorthOnWave1")
-	end
-end)
+-- 回合开始后仍保留价值菜单与购买能力（仅在 PlayerCanCheckout 中校验存活/人类/未结账）
 
 -- 额外起始价值（由服务器网络设置）
 local ExtraStartingWorth = 0
@@ -147,13 +138,28 @@ local function CheckoutDoClick(self)
 	end
 end
 
+-- 切换到点数商店
+local function arsenalmenuDoClick()
+	if pWorth and pWorth:IsValid() then
+		pWorth:Close()
+	end
+	GAMEMODE:OpenArsenalMenu()
+end
+
 -- ============================================================================
--- RandDoClick - 随机装备按钮
+-- RandDoClick - 随机装备按钮（携带当前已选物品，由服务端按实际剩余 Worth 补全并购买）
 -- ============================================================================
 local function RandDoClick(self)
 	gamemode.Call("SuppressArsenalUpgrades", 1)
 
-	RunConsoleCommand("worthrandom")
+	local selected = {}
+	for _, btn in pairs(WorthButtons) do
+		if btn and btn.On and btn.ID then
+			table.insert(selected, btn.ID)
+		end
+	end
+
+	RunConsoleCommand("worthrandom", unpack(selected))
 
 	if pWorth and pWorth:IsValid() then
 		pWorth:Close()
@@ -344,9 +350,9 @@ function MakepWorth()
 	topspace:SetWide(wid * 0.75)
 	topspace:SetPaintBackground(false)
 
-	local title = EasyLabel(topspace, translate.Get("Worth_MenuTitle"), "DermaLarge", COLOR_WHITE)
+	local title = EasyLabel(topspace, translate.Get("Worth_MenuTitle"), "ZS2DFontHarmonyMiddle", COLOR_WHITE)
 	title:CenterHorizontal()
-	local subtitle = EasyLabel(topspace, translate.Get("Worth_MenuSubtitle"), "DermaDefault", COLOR_WHITE)
+	local subtitle = EasyLabel(topspace, translate.Get("Worth_MenuSubtitle"), "DefaultFont", COLOR_WHITE)
 	subtitle:CenterHorizontal()
 	subtitle:MoveBelow(title, 4)
 
@@ -354,6 +360,27 @@ function MakepWorth()
 	topspace:SetTall(math.max(1, (y + subtitle:GetTall() + 4) * 0.85))
 	topspace:AlignTop(8)
 	topspace:CenterHorizontal()
+
+	-- 右上角切换到点数商店按钮（与 parsenal.lua 的 Worth 按钮样式保持一致）
+	local shopbtn = vgui.Create("DButton", topspace)
+	shopbtn:SetText("")
+	shopbtn:SetFont("ZS2DFontHarmonySmallS")
+	shopbtn.LabelText = translate.Get("worth_PointsShop")
+	surface.SetFont("ZS2DFontHarmonySmallS")
+	local shopTextW, shopTextH = surface.GetTextSize(shopbtn.LabelText)
+	shopbtn:SetSize(shopTextW + 22 * screenscale, math.max(28 * screenscale, shopTextH + 8 * screenscale))
+	shopbtn:AlignRight(math.max(12, 12 * screenscale))
+	shopbtn:SetPos(select(1, shopbtn:GetPos()), math.floor((topspace:GetTall() - shopbtn:GetTall()) * 0.5))
+	shopbtn.DoClick = arsenalmenuDoClick
+	shopbtn.Paint = function(me, w, h)
+		local col = me.Depressed and colBGOn or (me.Hovered and Color(45, 48, 54, 220) or colBG)
+		draw.RoundedBox(4, 0, 0, w, h, col)
+		if me.Hovered then
+			draw.RoundedBox(4, 1, 1, w - 2, h - 2, Color(255, 255, 255, 18))
+		end
+		draw.SimpleText(me.LabelText, me:GetFont(), w * 0.5, h * 0.5, COLOR_WHITE, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		return true
+	end
 
 	-- 底部空间
 	local bottomspace = vgui.Create("DPanel", frame)
@@ -717,7 +744,7 @@ function MakepWorth()
 	end
 
 	-- 底部操作栏：剩余价值、结账、随机、清空
-	local worthlab = EasyLabel(frame, translate.Get("Worth_Label")..tostring(remainingworth), "DermaLarge", COLOR_YELLOW)
+	local worthlab = EasyLabel(frame, translate.Get("Worth_Label")..tostring(remainingworth), "ZS2DFontHarmonyMiddle", COLOR_YELLOW)
 	worthlab:SetPos(8, frame:GetTall() - worthlab:GetTall() - 16)
 	frame.WorthLab = worthlab
 
@@ -742,7 +769,7 @@ function MakepWorth()
 	local randombutton = vgui.Create("DButton", frame)
 	randombutton:SetFont("ZSHUDFontTiny")
 	randombutton:SetText(translate.Get("Random"))
-	randombutton:SetSize(64 * screenscale, 16 * screenscale)
+	randombutton:SetSize(72 * screenscale, 26 * screenscale)
 	randombutton:AlignBottom(8)
 	randombutton:AlignRight(8)
 	randombutton.DoClick = RandDoClick
@@ -750,7 +777,7 @@ function MakepWorth()
 	local clearbutton = vgui.Create("DButton", frame)
 	clearbutton:SetFont("ZSHUDFontTiny")
 	clearbutton:SetText(translate.Get("Clear"))
-	clearbutton:SetSize(64 * screenscale, 16 * screenscale)
+	clearbutton:SetSize(72 * screenscale, 26 * screenscale)
 	clearbutton:AlignBottom(8)
 	clearbutton:MoveLeftOf(randombutton, 8)
 	clearbutton.DoClick = ClearCartDoClick

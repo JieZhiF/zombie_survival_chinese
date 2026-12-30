@@ -186,36 +186,12 @@ ZS_OPTION_DESCRIPTORS = {
 		kind = "slider", label = "Option_CS2XH_SplitRatio", min = 0, max = 1, decimals = 2 },
 	["zs_xh_sniper_width"] = {
 		kind = "slider", label = "Option_CS2XH_SniperWidth", min = 0, max = 20, decimals = 0 },
-	["mat_specular"] = {
-		kind = "checkbox", label = "Option_ReflectObjects" },
-	["r_eyes"] = {
-		kind = "checkbox", label = "Option_CharacterEyes" },
-	["r_eyemove"] = {
-		kind = "checkbox", label = "Option_FixCharacterEyes" },
-	["cl_drawownshadow"] = {
-		kind = "checkbox", label = "Option_ShowOwnShadow" },
-	["mat_reduceparticles"] = {
-		kind = "checkbox", label = "Option_ReduceEffects" },
 	["zs_weapon_fx_mode"] = {
 		kind = "combo", label = "Option_WeaponFXMode", choices = {
 			{ text = "Option_WeaponFXMode_ARC9", value = 0 },
 			{ text = "Option_WeaponFXMode_Vanilla", value = 1 },
 			{ text = "Option_WeaponFXMode_Disabled", value = 2 },
 		} },
-	["r_WaterDrawReflection"] = {
-		kind = "checkbox", label = "Option_ShowWaterReflection" },
-	["r_WaterDrawRefraction"] = {
-		kind = "checkbox", label = "Option_ShowWaterRefraction" },
-	["violence_ablood"] = {
-		kind = "checkbox", label = "Option_ShowZombieBlood" },
-	["violence_agibs"] = {
-		kind = "checkbox", label = "Option_ShowZombieSkull" },
-	["violence_hblood"] = {
-		kind = "checkbox", label = "Option_ShowHumanBlood" },
-	["violence_hgibs"] = {
-		kind = "checkbox", label = "Option_ShowHumanSkull" },
-	["r_lod"] = {
-		kind = "slider", label = "Option_ModelDetailLevel", min = -1, max = 2, decimals = 0 },
 	["zs_thirdpersonknockdown"] = {
 		kind = "checkbox", label = "Option_ThirdPersonKnockdown" },
 	["zs_alwaysvolunteer"] = {
