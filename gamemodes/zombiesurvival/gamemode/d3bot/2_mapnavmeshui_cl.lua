@@ -865,16 +865,24 @@ return function(lib)
 					end
 				end
 
-				-- Compute top-left anchor: 30px below GAMEMODE.XPHUD (experience bar) so it never overlaps ZS HUD
+				-- Compute top-left anchor below GAMEMODE.XPHUD and any stacked resupply / BLV badges
 				local anchorY = UI(180)
 				if istable(GAMEMODE) then
+					local extraOffset = 10
+					local lp = MySelf or (LocalPlayer and LocalPlayer())
+					if IsValid(lp) and lp:Team() == TEAM_HUMAN and lp.IsSkillActive and lp:IsSkillActive(SKILL_STOWAGE) then
+						extraOffset = extraOffset + 44
+					end
+					if GAMEMODE.GetWave and GAMEMODE.GetWaveActive and GAMEMODE:GetWave() == 0 and not GAMEMODE:GetWaveActive() then
+						extraOffset = extraOffset + 30
+					end
 					local xpHud = GAMEMODE.XPHUD
 					if IsValid(xpHud) and xpHud:IsVisible() then
 						local _, xy = xpHud:GetPos()
-						anchorY = xy + xpHud:GetTall() + UI(30)
+						anchorY = xy + xpHud:GetTall() + UI(extraOffset)
 					elseif IsValid(GAMEMODE.GameStatePanel) then
 						local _, gy = GAMEMODE.GameStatePanel:GetPos()
-						anchorY = gy + GAMEMODE.GameStatePanel:GetTall() + UI(68)
+						anchorY = gy + GAMEMODE.GameStatePanel:GetTall() + UI(38 + extraOffset)
 					end
 				end
 
@@ -894,7 +902,7 @@ return function(lib)
 						draw.RoundedBoxEx(6, boxX, anchorY, UI(3), pillH, Color(86, 156, 214), true, false, true, false)
 						draw.SimpleText(string.format("DEbot 高级模式 · [%d] %s", editmodeid, curModeName),
 							fontSection, boxX + UI(12), anchorY + UI(16), Color(235, 240, 248), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-						draw.SimpleText("按 G 切回简洁模式 · 按 R 切换面板标签  |  吸附:" .. snapTxt,
+						draw.SimpleText("按 G/F7 切回简洁模式 · 按 R 切换面板标签  |  吸附:" .. snapTxt,
 							fontSmall, boxX + UI(12), anchorY + UI(38), Color(115, 200, 255), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 					else
 						-- 简洁模式（默认）：纯文字 HUD + 3D 编图，不强制弹出侧边栏
@@ -918,7 +926,7 @@ return function(lib)
 							st.draftNodes or 0, st.draftLinks or 0, st.liveNodes or 0, st.liveLinks or 0,
 							st.undoCount or 0, st.redoCount or 0, #(st.selectedIds or {})),
 							fontSmall, boxX + UI(12), anchorY + UI(41), Color(225, 232, 242), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-						draw.SimpleText("按 G 切高级模式 · R 切工具/清选  |  吸附:" .. snapTxt,
+						draw.SimpleText("按 G/F7 切高级模式 · R 切工具/清选  |  吸附:" .. snapTxt,
 							fontSmall, boxX + UI(12), anchorY + UI(64), Color(156, 165, 180), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
 						if st.subType == "edit" then

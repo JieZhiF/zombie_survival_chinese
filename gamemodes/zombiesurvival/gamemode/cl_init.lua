@@ -198,6 +198,7 @@ local render_GetFogMode = render.GetFogMode
 local draw_SimpleText = draw.SimpleText
 local draw_SimpleTextBlurry = draw.SimpleTextBlurry
 local draw_SimpleTextBlur = draw.SimpleTextBlur
+local matResupplyKillIcon
 local draw_GetFontHeight = draw.GetFontHeight
 
 -- ==================== MetaTable缓存 ====================
@@ -1082,13 +1083,41 @@ function GM:HumanHUD(screenscale)
 		end
 	end
 	local stowage = MySelf:IsSkillActive(SKILL_STOWAGE)
-	-- 当拥有技能时，从本地玩家对象获取缓存值
+	-- 当拥有技能时，在经验条下方用补给箱 killicon 显示剩余次数（为 0 时图标与文字变红）
 	if stowage then
-        -- 如果MySelf.StowageCaches还没有被网络消息设置，默认显示0
 		local caches = MySelf.StowageCaches or 0
-		local txth = draw_GetFontHeight("ZSHUDFontSmall")
-		draw_SimpleText(translate.Format("resupply_box_left",caches), "ZSHUDFontSmaller", w * 0.05, h * 0.11 + txth, COLOR_GRAY, TEXT_ALIGN_CENTER)
-		--draw_SimpleText(translate.Format("resupply_box_left",caches), "ZSHUDFontSmall", w * 0.02, h * 0.2, COLOR_GRAY, TEXT_ALIGN_CENTER)
+		if not matResupplyKillIcon then
+			local icondata = killicon.GetIcon("weapon_zs_resupplybox")
+			matResupplyKillIcon = Material(icondata and icondata[1] or "zombiesurvival/killicons/weapon_zs_resupplybox")
+		end
+
+		local isEmpty = caches <= 0
+		local iconCol = isEmpty and COLOR_RED or COLOR_WHITE
+		local textCol = isEmpty and COLOR_RED or COLOR_GRAY
+
+		local iconSize = 32 * screenscale
+		local padX = 8 * screenscale
+		local padY = 4 * screenscale
+		local rowH = iconSize + padY * 2
+		local baseY = h * 0.11 + draw_GetFontHeight("ZSHUDFontSmall")
+		local xpHud = self.XPHUD
+		if IsValid(xpHud) then
+			local _, xy = xpHud:GetPos()
+			baseY = xy + xpHud:GetTall() + 4 * screenscale
+		end
+
+		local text = ": " .. caches
+		surface.SetFont("ZSHUDFontSmaller")
+		local tw = surface.GetTextSize(text)
+		local boxW = padX + iconSize + 4 * screenscale + tw + padX
+
+		surface_SetDrawColor(0, 0, 0, 140)
+		surface_DrawRect(0, baseY, boxW, rowH)
+
+		surface_SetMaterial(matResupplyKillIcon)
+		surface_SetDrawColor(iconCol.r, iconCol.g, iconCol.b, iconCol.a)
+		surface_DrawTexturedRect(padX, baseY + padY, iconSize, iconSize)
+		draw_SimpleText(text, "ZSHUDFontSmaller", padX + iconSize + 4 * screenscale, baseY + rowH * 0.5, textCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 	end
 	local lockon = self.HumanMenuLockOn
 	if lockon and self:ValidMenuLockOnTarget(MySelf, lockon) then

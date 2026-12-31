@@ -25,6 +25,7 @@
         -- 只加载 level ≤ L 的防线（高等级自动包含所有更低等级）。
         -- =====================================================================
         local MAX_LEVEL = 5
+        local MAPDATA_VERSION = 2
 
         -- =====================================================================
         -- 数据目录：全部收纳到 zs_nailplacer 下，分地图数据与配置数据
@@ -297,10 +298,8 @@
             return true
         end
 
-        -- 管理员命令：把 data/zs/ 下的旧文件搬到 data/zs_nailplacer/
-        concommand.Add("zs_nailplacer_migrate", function(ply, cmd, args, strArg)
-            if IsValid(ply) and not ply:IsAdmin() then return end
-
+        -- 迁移全部旧版数据（data/zs/ → data/zs_nailplacer/），并刷新缓存
+        local function MigrateOldData()
             local ok = true
             ok = MigrateFile(OLD_LEVELCFG_PATH, CONFIG_DIR .. "nail_levels.json") and ok
             ok = MigrateFile(OLD_NAMECACHE_PATH, CONFIG_DIR .. "player_names.json") and ok
@@ -322,7 +321,85 @@
                 LogMsg("nailplacer_console_migrate_failed", "Migration failed, check DATA directory permissions")
                 PrintTranslatedMessage(HUD_PRINTTALK, "nailplacer_migrate_failed")
             end
+            return ok
+        end
+
+        -- 管理员命令：把 data/zs/ 下的旧文件搬到 data/zs_nailplacer/
+        concommand.Add("zs_nailplacer_migrate", function(ply, cmd, args, strArg)
+            if IsValid(ply) and not ply:IsAdmin() then return end
+            MigrateOldData()
         end)
+
+        -- 升级旧版地图存档 JSON（缺 version / breakable / level / scale / color 等字段时自动补齐并写回覆盖）
+        local function UpgradeMapData(data, datapath)
+            if not (type(data) == "table" and type(data.enthash) == "table") then return false end
+            local changed = false
+
+            if (tonumber(data.version) or 0) < MAPDATA_VERSION then
+                data.version = MAPDATA_VERSION
+                changed = true
+            end
+
+            for _, info in pairs(data.enthash) do
+                if type(info) == "table" then
+                    if info.isworld == nil then
+                        info.isworld = false
+                        changed = true
+                    end
+                    if info.hammerid == nil then
+                        info.hammerid = 0
+                        changed = true
+                    end
+                    if info.ismapentity == nil then
+                        info.ismapentity = (tonumber(info.hammerid) or 0) > 0
+                        changed = true
+                    end
+                    if info.isnew == nil then
+                        info.isnew = not info.isworld and not info.ismapentity
+                        changed = true
+                    end
+                    if info.level == nil then
+                        info.level = 1
+                        changed = true
+                    else
+                        local clamped = math.Clamp(math.floor(tonumber(info.level) or 1), 1, MAX_LEVEL)
+                        if clamped ~= info.level then
+                            info.level = clamped
+                            changed = true
+                        end
+                    end
+                    if info.scale == nil then
+                        info.scale = 1
+                        changed = true
+                    end
+                    if info.skin == nil then
+                        info.skin = 0
+                        changed = true
+                    end
+                    if info.bodygroups == nil then
+                        info.bodygroups = ""
+                        changed = true
+                    end
+                    if type(info.color) ~= "table" then
+                        info.color = {r = 255, g = 255, b = 255, a = 255}
+                        changed = true
+                    end
+                    if not info.isworld and info.breakable == nil then
+                        info.breakable = true
+                        changed = true
+                    end
+                end
+            end
+
+            if changed and datapath and datapath ~= "" then
+                file.CreateDir(MAPDATA_DIR)
+                file.Write(datapath, util.TableToJSON(data, true))
+                cachedGhostData = nil
+                cachedGhostPath = nil
+                LogMsg("nailplacer_console_upgraded", "Upgraded legacy map data %s to v%d", datapath, MAPDATA_VERSION)
+            end
+            return changed
+        end
 
         -- =====================================================================
         -- 保存钉子（zs_savenails）
@@ -360,7 +437,10 @@
             ---@field scale number @实体缩放
             ---@field color table @实体颜色
             ---@field level int @防线等级（缺省为 1）
-            local data = {enthash = {}, nails = {}} ---@type {enthash:table<string, ZS_NAILEDENTITYINFO>, nails:ZS_NAILINFO[]}
+            ---@field breakable boolean @是否启用可破坏属性（PropHealth / TotalHealth）
+            ---@field propHealth number|nil @自定义/保存的脆弱道具当前血量
+            ---@field totalHealth number|nil @自定义/保存的脆弱道具最大血量
+            local data = {version = MAPDATA_VERSION, enthash = {}, nails = {}} ---@type {version:int, enthash:table<string, ZS_NAILEDENTITYINFO>, nails:ZS_NAILINFO[]}
             local enthash = data.enthash
             local nails = data.nails
 
@@ -368,6 +448,9 @@
             local function addentity(ent)
                 local id = tostring(ent:EntIndex())
                 local hammerid = ent:GetKeyValues()["hammerid"] or 0
+                local isworld = ent:IsWorld()
+                local propHP = (not isworld and isnumber(ent.PropHealth) and ent.PropHealth > 0) and ent.PropHealth or nil
+                local totalHP = (not isworld and isnumber(ent.TotalHealth) and ent.TotalHealth > 0) and ent.TotalHealth or nil
                 enthash[id] = enthash[id] or {
                     pos = ent:GetPos();
                     ang = ent:GetAngles();
@@ -384,8 +467,11 @@
                     };
 
                     level = ent.NailPlacerLevel or 1;
+                    breakable = not isworld;
+                    propHealth = propHP;
+                    totalHealth = totalHP;
 
-                    isworld = ent:IsWorld();
+                    isworld = isworld;
                     ismapentity = hammerid > 0;
                     hammerid  = hammerid;
                     isnew = hammerid <= 0;
@@ -432,6 +518,7 @@
             local raw = file.Read(datapath, "DATA") or ""
             local data = util.JSONToTable(raw)
             if not (data and data.enthash and data.nails) then return 0, nil end
+            UpgradeMapData(data, datapath)
 
             local enthash = data.enthash    ---@type table<string, ZS_NAILEDENTITYINFO>
             local nails   = data.nails      ---@type ZS_NAILINFO[]
@@ -444,6 +531,23 @@
                 if hid then
                     hammeridhash[hid] = ent
                 end
+            end
+
+            -- 为道具写入 ZSObjectHealth 可破坏分支所需的 PropHealth / TotalHealth
+            -- 注意：必须与 weapon_zs_nailplacer/init.lua 一致，ZSObjectHealth 只认 ent.PropHealth ~= nil
+            local function initBreakablePropHealth(ent, info)
+                if not IsValidENT(ent) then return end
+                if info and info.breakable == false then return end
+                local total = info and tonumber(info.totalHealth)
+                local cur = info and tonumber(info.propHealth)
+                if total and total > 0 and cur and cur > 0 then
+                    ent.TotalHealth = total
+                    ent.PropHealth = math.min(cur, total)
+                    return
+                end
+                local health = ent:GetDefaultBarricadeHealth()
+                ent.PropHealth = health
+                ent.TotalHealth = health
             end
 
             -- 解析存档中的实体条目：地图实体按复制模式决定复用/新建，新道具按等级过滤后重建
@@ -460,8 +564,9 @@
                         local prop = ents.Create("prop_physics")
                         if not IsValidENT(prop) then return nil end
                         prop:SetModel(info.model or orig:GetModel() or "models/error.mdl")
-                        prop:SetMaxHealth(1000)
-                        prop:SetHealth(1000)
+                        if info.scale and info.scale ~= 1 then
+                            prop:SetModelScale(info.scale, 0)
+                        end
                         prop.NoNails = false
                         prop.NoVolumeCarryCheck = true
                         prop.NailPlacerSpawned = true
@@ -469,10 +574,15 @@
                         prop:Spawn()
                         prop.ExpertProtection = nil
                         prop:Activate()
+                        initBreakablePropHealth(prop, info)
                         prop.NailPlacerLevel = math.Clamp(info.level or 1, 1, MAX_LEVEL)
                         return prop
                     end
 
+                    -- 复用地图实体时，仅在未设置 PropHealth 且非 invul 实体时补齐可破坏血量
+                    if orig.PropHealth == nil and orig:GetKeyValues().damagefilter ~= "invul" then
+                        initBreakablePropHealth(orig, info)
+                    end
                     return orig
                 end
 
@@ -481,6 +591,10 @@
                     local prop = ents.Create("prop_physics")
                     if not IsValidENT(prop) then return nil end
                     prop:SetModel(info.model or "models/error.mdl")
+                    -- 缩放在 Spawn 前应用，确保物理碰撞盒与 GetDefaultBarricadeHealth() 按缩放后尺寸计算
+                    if info.scale and info.scale ~= 1 then
+                        prop:SetModelScale(info.scale, 0)
+                    end
 
                     if info.color then
                         prop:SetColor(Color(
@@ -495,8 +609,6 @@
                         end
                     end
 
-                    prop:SetMaxHealth(1000)
-                    prop:SetHealth(1000)
                     prop.NoNails = false
                     prop.NoVolumeCarryCheck = true
                     prop.NailPlacerSpawned = true
@@ -512,9 +624,7 @@
                     end
                     prop.ExpertProtection = nil
                     prop:Activate()
-                    if info.scale and info.scale ~= 1 then
-                        prop:SetModelScale(info.scale, 0)
-                    end
+                    initBreakablePropHealth(prop, info)
 
                     -- 恢复等级标记，保证再次保存时等级不丢
                     prop.NailPlacerLevel = math.Clamp(info.level or 1, 1, MAX_LEVEL)
@@ -609,6 +719,7 @@
                 cachedGhostData = {}
                 return cachedGhostData
             end
+            UpgradeMapData(data, datapath)
 
             local out = {}
             for _, info in pairs(data.enthash) do
@@ -697,8 +808,12 @@
 
         -- 地图实体就绪后准备幽灵预显数据（客户端本地渲染，替代旧的服务端 prop 幽灵）
         hook.Add("InitPostEntity", "ZS_NailSave_Init", function()
-            OLD_CFG_NOTIFIED = false -- 每张地图重置，旧数据存在时重新提醒
-            if HasOldConfig() then WarnOldConfig() end
+            OLD_CFG_NOTIFIED = false -- 每张地图重置，旧数据存在时自动迁移替换
+            if HasOldConfig() then
+                if not MigrateOldData() then
+                    WarnOldConfig()
+                end
+            end
 
             if GAMEMODE and GAMEMODE:GetWave() == 0 and not GAMEMODE:GetWaveActive() then
                 SendGhostData()

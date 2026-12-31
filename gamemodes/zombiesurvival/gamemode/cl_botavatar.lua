@@ -1,11 +1,10 @@
 --[[
     机器人头像解析模块（按名字末尾拼音码匹配专属头像 + 稳定哈希兜底）
 
-    游戏内位置：TAB 计分板、悬停卡片、回合结算面板、击杀/提示列表、Instinct 透视名牌中的机器人头像
+    游戏内位置：TAB 计分板、悬停卡片、回合结算面板、击杀/提示列表中的机器人头像
     文件位置：
         本文件    gamemode/cl_botavatar.lua                拼音码提取、大小写不敏感匹配、稳定兜底分配
         关联      gamemode/cl_scoreboard.lua               计分板行与悬停卡片（调用本模块）
-                  gamemode/cl_instinct.lua                 扫描名牌头像（调用本模块）
                   gamemode/vgui/pendboard.lua              回合结算面板头像（调用本模块）
                   gamemode/vgui/dexnotificationslist.lua   提示列表头像（调用本模块）
                   gamemode/d3bot/names/zs_chinese.lua      中文机器人名字与拼音码表

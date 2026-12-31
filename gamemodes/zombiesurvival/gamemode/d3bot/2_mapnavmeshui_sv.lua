@@ -957,7 +957,7 @@ return function(lib)
 		pl:SetEyeAngles(curAng)
 	end
 
-	local function enterEntityCamera(pl)
+	local function enterEntityCamera(pl, keepWeapons)
 		local camPos = pl:GetPos()
 		local camAng = pl:EyeAngles()
 		if pl.m_FakeDeadRoam then
@@ -972,7 +972,9 @@ return function(lib)
 		end
 		pl:UnSpectate()
 		pl:Spawn()
-		pl:StripWeapons()
+		if not keepWeapons then
+			pl:StripWeapons()
+		end
 		pl:SetPos(camPos)
 		pl:SetEyeAngles(camAng)
 		pl.m_Spectate = nil
@@ -992,21 +994,32 @@ return function(lib)
 			local navMesh = subscriptionTypeOrNil == "edit" and lib.GetDraftMapNavMesh() or lib.GetLiveMapNavMesh()
 			lib.UploadMapNavMesh(pl, navMesh)
 
-			savePreEditOrigin(pl)
-			pl:StripWeapons()
+			-- viewmode 保留武器与退出位置，仅开启 FL_NOTARGET；editmode 仍保存现场并收起武器
+			if subscriptionTypeOrNil == "edit" then
+				savePreEditOrigin(pl)
+				pl:StripWeapons()
+			end
 
 			if wantSpectator then
 				enterRoamCamera(pl)
 			end
 		elseif subscriptionTypeOrNil == nil then
 			table.RemoveByValue(subscribers, pl)
-			restorePreEditOrigin(pl)
+			if pl.m_EditOriginSaved then
+				restorePreEditOrigin(pl)
+			elseif pl.m_Spectate then
+				enterEntityCamera(pl, true)
+			end
 		else
 			-- Transition between view <-> edit or roam <-> entity while remaining subscribed.
+			if formerSubscriptionTypeOrNil ~= "edit" and subscriptionTypeOrNil == "edit" then
+				savePreEditOrigin(pl)
+				pl:StripWeapons()
+			end
 			if wantSpectator and not wasSpectator then
 				enterRoamCamera(pl)
 			elseif not wantSpectator and wasSpectator then
-				enterEntityCamera(pl)
+				enterEntityCamera(pl, subscriptionTypeOrNil == "view")
 			end
 		end
 
@@ -1016,16 +1029,16 @@ return function(lib)
 			lastChainNodeIdByPl[pl] = nil
 			ctrlHeldByPl[pl] = nil
 			advancedUiByPl[pl] = nil
+		end
+		if subscriptionTypeOrNil == nil then
 			if pl.m_D3botNoTarget then
 				pl:RemoveFlags(FL_NOTARGET)
 				pl.m_D3botNoTarget = nil
 			end
-		end
-		if subscriptionTypeOrNil == "edit" and formerSubscriptionTypeOrNil ~= "edit" then
-			editModeByPl[pl] = 1
-			pl:AddFlags(FL_NOTARGET)
-			pl.m_D3botNoTarget = true
-		elseif subscriptionTypeOrNil == "edit" and not wantSpectator then
+		else
+			if subscriptionTypeOrNil == "edit" and formerSubscriptionTypeOrNil ~= "edit" then
+				editModeByPl[pl] = 1
+			end
 			pl:AddFlags(FL_NOTARGET)
 			pl.m_D3botNoTarget = true
 		end
@@ -1334,6 +1347,10 @@ return function(lib)
 			ctrlHeldByPl[pl] = true
 			return
 		end
+		if (key == KEY_G or key == KEY_F7) and (not pl.IsTyping or not pl:IsTyping()) then
+			pl:ConCommand("d3bot_meshing_menu")
+			return
+		end
 		if ctrlHeldByPl[pl] then
 			if key == KEY_Z then
 				performUndo(pl)
@@ -1529,7 +1546,9 @@ return function(lib)
 		local cur = subscriptionTypeOrNilByPl[pl]
 		if arg == "off" or arg == "0" or arg == "hide" or (arg == "" and cur ~= nil) then
 			lib.SetMapNavMeshUiSubscription(pl, nil)
-			notifyPlayer(pl, "[DEbot] 已退出路径编辑器（已还原位置与武器）。")
+			notifyPlayer(pl, cur == "view"
+				and "[DEbot] 已退出路径预览模式。"
+				or "[DEbot] 已退出路径编辑器（已还原位置与武器）。")
 			return
 		end
 		if arg == "view" then

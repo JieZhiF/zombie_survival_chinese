@@ -1001,9 +1001,31 @@ hook.Add("HUDPaint", "ZS_NailPlacer_LevelInfo", function()
 	local count = GetHumanPlayerCount()
 	if count == 0 then return end
 	local level = GetNailLevelForCount(count)
-	local text = translate.Format("nailplacer_hud_info", count, level, level)
+	local text = translate.Format("nailplacer_hud_info", level)
 
-	draw.SimpleTextBlurry(text, "ZSWeaponHUDFontSmall", ScrW() * 0.5, ScrH() * 0.4, COLOR_LIMEGREEN, TEXT_ALIGN_CENTER)
+	local screenscale = BetterScreenScale()
+	local rowH = 26 * screenscale
+	local resupplyRowH = (32 + 4 * 2) * screenscale
+	local padX = 8 * screenscale
+	local baseY = ScrH() * 0.11 + draw.GetFontHeight("ZSHUDFontSmall")
+	local xpHud = GAMEMODE.XPHUD
+	if IsValid(xpHud) then
+		local _, xy = xpHud:GetPos()
+		baseY = xy + xpHud:GetTall() + 4 * screenscale
+	end
+
+	-- 人类激活补给箱技能时垂直排在补给箱计数下方，避免重叠
+	local lp = MySelf
+	if IsValid(lp) and lp:Team() == TEAM_HUMAN and lp:IsSkillActive(SKILL_STOWAGE) then
+		baseY = baseY + resupplyRowH + 4 * screenscale
+	end
+
+	surface.SetFont("ZSHUDFontSmaller")
+	local tw = surface.GetTextSize(text)
+	surface.SetDrawColor(0, 0, 0, 140)
+	surface.DrawRect(0, baseY, tw + padX * 2, rowH)
+
+	draw.SimpleText(text, "ZSHUDFontSmaller", padX, baseY + rowH * 0.5, COLOR_WHITE, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 end)
 
 -- ============================================================================

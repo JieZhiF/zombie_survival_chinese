@@ -468,8 +468,11 @@ end
 local panelFocused = false
 local clickerOwnedByEditor = false
 local wasDownG = false
+local wasDownF7 = false
 local wasDownR = false
 local wasDownEsc = false
+local lastToggleKeyAt = -1
+local lastCycleTabAt = -1
 
 function D3bot.IsAdvancedNavEditorOpen()
 	return IsValid(D3bot.MeshingWindow)
@@ -526,16 +529,53 @@ local function isUserTypingText()
 	if IsValid(pl) and pl.IsTyping and pl:IsTyping() then return true end
 	local kb = vgui and vgui.GetKeyboardFocus and vgui.GetKeyboardFocus()
 	if IsValid(kb) then
+		if kb.IsVisible and not kb:IsVisible() then return false end
 		local cls = kb.GetClassName and kb:GetClassName() or ""
 		if cls == "TextEntry" then return true end
 	end
 	return false
 end
 
+local function toggleNavEditorByKey()
+	local now = RealTime and RealTime() or CurTime()
+	if now - lastToggleKeyAt < 0.25 then return end
+	lastToggleKeyAt = now
+	D3bot.ToggleNavEditorMode()
+end
+
+local function cycleTabByKey()
+	local now = RealTime and RealTime() or CurTime()
+	if now - lastCycleTabAt < 0.2 then return end
+	lastCycleTabAt = now
+	D3bot.CycleAdvancedNavEditorTab()
+end
+
 -- Remove legacy hooks if hot-reloaded
 hook.Remove("OnContextMenuOpen", "D3bot_NavMeshUI_ContextOpen")
 hook.Remove("OnContextMenuClose", "D3bot_NavMeshUI_ContextClose")
 hook.Remove("PlayerButtonDown", "D3bot_NavMeshUI_ToggleFocusG")
+
+-- Event-driven listener alongside Think polling: covers Chinese IME & rapid single-frame taps.
+-- F7 is also bound as an IME-safe fallback because Windows Pinyin IME can swallow KEY_G (VK_PROCESSKEY).
+hook.Add("PlayerButtonDown", "D3bot_NavMeshUI_ToggleAdvanced", function(pl, key)
+	if IsFirstTimePredicted and not IsFirstTimePredicted() then return end
+	if IsValid(LocalPlayer and LocalPlayer()) and pl ~= LocalPlayer() then return end
+	local st = D3bot.NavEditorState
+	local inEdit = st and st.subType == "edit"
+	local winValid = IsValid(D3bot.MeshingWindow)
+	if not inEdit and not winValid then return end
+	if gui and gui.IsGameUIVisible and gui.IsGameUIVisible() then return end
+	if isUserTypingText() then return end
+
+	if key == KEY_G or key == KEY_F7 then
+		toggleNavEditorByKey()
+	elseif key == KEY_ESCAPE and winValid then
+		D3bot.MeshingWindow:Remove()
+		D3bot.MeshingWindow = nil
+	elseif key == KEY_R and winValid then
+		cycleTabByKey()
+	end
+end)
 
 hook.Add("Think", "D3bot_NavMeshUI_InputPoll", function()
 	local st = D3bot.NavEditorState
@@ -552,6 +592,7 @@ hook.Add("Think", "D3bot_NavMeshUI_InputPoll", function()
 
 	if not inEdit and not winValid then
 		wasDownG = false
+		wasDownF7 = false
 		wasDownR = false
 		wasDownEsc = false
 		return
@@ -561,21 +602,23 @@ hook.Add("Think", "D3bot_NavMeshUI_InputPoll", function()
 
 	local typing = isUserTypingText()
 	local downG = input and input.IsKeyDown and input.IsKeyDown(KEY_G) or false
+	local downF7 = input and input.IsKeyDown and input.IsKeyDown(KEY_F7) or false
 	local downR = input and input.IsKeyDown and input.IsKeyDown(KEY_R) or false
 	local downEsc = input and input.IsKeyDown and input.IsKeyDown(KEY_ESCAPE) or false
 
 	if not typing then
-		if downG and not wasDownG then
-			D3bot.ToggleNavEditorMode()
+		if (downG and not wasDownG) or (downF7 and not wasDownF7) then
+			toggleNavEditorByKey()
 		elseif downEsc and not wasDownEsc and winValid then
 			D3bot.MeshingWindow:Remove()
 			D3bot.MeshingWindow = nil
 		elseif downR and not wasDownR and winValid then
-			D3bot.CycleAdvancedNavEditorTab()
+			cycleTabByKey()
 		end
 	end
 
 	wasDownG = downG
+	wasDownF7 = downF7
 	wasDownR = downR
 	wasDownEsc = downEsc
 end)
@@ -889,5 +932,5 @@ function D3bot.OpenMeshingWindow()
 end
 
 concommand.Add("d3bot_meshing_menu", function()
-	D3bot.ToggleNavEditorMode()
+	toggleNavEditorByKey()
 end)
