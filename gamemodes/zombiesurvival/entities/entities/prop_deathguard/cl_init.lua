@@ -58,7 +58,7 @@ function ENT:DrawIronBands()
 	end
 
 	local matH = Matrix()
-	matH:Scale(Vector(0.68, 0.08, 0.09))
+	matH:Scale(Vector(0.42, 0.06, 0.07))
 	bandH:EnableMatrix("RenderMultiply", matH)
 	bandH:SetPos(shieldPos)
 	bandH:SetAngles(ang)
@@ -66,7 +66,7 @@ function ENT:DrawIronBands()
 	bandH:DrawModel()
 
 	local matV = Matrix()
-	matV:Scale(Vector(0.08, 0.09, 0.68))
+	matV:Scale(Vector(0.06, 0.07, 0.42))
 	bandV:EnableMatrix("RenderMultiply", matV)
 	bandV:SetPos(shieldPos)
 	bandV:SetAngles(ang)

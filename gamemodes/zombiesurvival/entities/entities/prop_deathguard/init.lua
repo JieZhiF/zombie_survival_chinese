@@ -92,10 +92,11 @@ function ENT:AttachGear()
 
 	-- 铁包木头：公开资料里的 heater 盾是木芯外包窄铁边/铁箍，盾高约及膝、宽约肩宽。
 	-- 木板做主体，略大的铁板垫后露出铁边；横竖铁箍由客户端补画。剑按单手剑比例略放大。
-	self.Shield = self:MakeGear(shieldModel, "ValveBiped.Bip01_L_Hand", Vector(3.2, 2.1, 0), Angle(0, 90, 90), 0.68, Color(132, 92, 48))
-	self.ShieldRim = self:MakeGear(ironModel, "ValveBiped.Bip01_L_Hand", Vector(2.7, 2.1, 0), Angle(0, 90, 90), 0.78, Color(112, 112, 120))
-	self.Sword = self:MakeGear(swordModel, "ValveBiped.Bip01_R_Hand", Vector(3, 1, -2), Angle(0, 90, -90), 1.4, Color(200, 200, 210))
-	self.Armor = self:MakeGear(armorModel, "ValveBiped.Bip01_Spine2", Vector(4, 0, 0), Angle(0, 90, 90), 0.32, Color(130, 130, 140))
+	-- 预览里原先盾/甲过大、离手太远，这里收小并贴近手骨
+	self.Shield = self:MakeGear(shieldModel, "ValveBiped.Bip01_L_Hand", Vector(2.4, 1.2, 0), Angle(0, 80, 90), 0.42, Color(132, 92, 48))
+	self.ShieldRim = self:MakeGear(ironModel, "ValveBiped.Bip01_L_Hand", Vector(2.1, 1.2, 0), Angle(0, 80, 90), 0.48, Color(112, 112, 120))
+	self.Sword = self:MakeGear(swordModel, "ValveBiped.Bip01_R_Hand", Vector(2.6, 0.6, -1.2), Angle(0, 90, -80), 1.25, Color(200, 200, 210))
+	self.Armor = self:MakeGear(armorModel, "ValveBiped.Bip01_Spine2", Vector(3.2, 0, 0), Angle(0, 90, 90), 0.20, Color(130, 130, 140))
 end
 
 function ENT:MakeGear(model, boneName, pos, ang, scale, color)
