@@ -8,29 +8,73 @@
                   entities/weapons/swep_construction_kit/client.lua       OpenMenu 默认进入本工作台
                   gamemode/sck/cl_util.lua                                保存时带上 TPIK 姿态
     常改：
-        停靠尺寸        LEFT_W / RIGHT_W / BOTTOM_H    布局常量
+        主题            ZSSCKStudioUI.Theme            颜色、间距、字号
         快捷键          PANEL:OnKeyCodePressed
     区域：
-        1 主题与文案   2 数据应用   3 视口
+        1 主题与控件   2 数据应用   3 视口
         4 层级与检查器 5 导入浏览器 6 TPIK 面板
         7 窗口与快捷键
 ]]
 
 ZSSCKStudioUI = ZSSCKStudioUI or {}
 
-local COL_BG = Color(28, 30, 34, 255)
-local COL_PANEL = Color(36, 39, 45, 255)
-local COL_PANEL2 = Color(44, 48, 56, 255)
-local COL_LINE = Color(62, 68, 78, 255)
-local COL_TEXT = Color(226, 230, 236, 255)
-local COL_MUTED = Color(150, 158, 170, 255)
-local COL_ACCENT = Color(86, 156, 214, 255)
-local COL_HI = Color(232, 168, 72, 255)
+-- 中性灰编辑器主题。强调色只有一处，圆角保持很小。
+ZSSCKStudioUI.Theme = {
+	bg = Color(24, 25, 28, 255),
+	panel = Color(32, 34, 38, 255),
+	panelAlt = Color(38, 40, 45, 255),
+	header = Color(28, 30, 34, 255),
+	line = Color(52, 55, 62, 255),
+	text = Color(220, 222, 226, 255),
+	muted = Color(148, 152, 160, 255),
+	accent = Color(76, 141, 196, 255),
+	accentDim = Color(76, 141, 196, 48),
+	hover = Color(46, 49, 55, 255),
+	pressed = Color(40, 43, 48, 255),
+	selected = Color(42, 58, 74, 255),
+	disabled = Color(110, 114, 120, 255),
+	field = Color(22, 23, 26, 255),
+	danger = Color(176, 92, 84, 255),
+	left = 268,
+	right = 336,
+	bottom = 196,
+	top = 40,
+	status = 22,
+	pad = 8,
+	row = 24,
+	radius = 2,
+	anim = 0.12,
+}
 
-local LEFT_W = 250
-local RIGHT_W = 320
-local BOTTOM_H = 168
-local TOP_H = 34
+local Theme = ZSSCKStudioUI.Theme
+local COL_BG = Theme.bg
+local COL_PANEL = Theme.panel
+local COL_LINE = Theme.line
+local COL_TEXT = Theme.text
+local COL_MUTED = Theme.muted
+local COL_ACCENT = Theme.accent
+
+local FONT_TITLE = "ZSSCKStudioTitle"
+local FONT_BODY = "ZSSCKStudioBody"
+local FONT_SMALL = "ZSSCKStudioSmall"
+local FONT_HEAD = "ZSSCKStudioHead"
+
+local function ensure_fonts()
+	local family = (ZSFont and ZSFont.Family and ZSFont.Family.HARMONY) or "HarmonyOS Sans SC"
+	local function mk(name, size, weight)
+		surface.CreateFont(name, {
+			font = family,
+			size = size,
+			weight = weight,
+			extended = true,
+			antialias = true,
+		})
+	end
+	mk(FONT_TITLE, 15, 600)
+	mk(FONT_HEAD, 13, 600)
+	mk(FONT_BODY, 14, 500)
+	mk(FONT_SMALL, 12, 400)
+end
 
 local function T(key, fallback)
 	if translate and translate.Get then
@@ -42,34 +86,219 @@ local function T(key, fallback)
 	return fallback or key
 end
 
-local function paint_panel(_, w, h)
-	surface.SetDrawColor(COL_PANEL)
-	surface.DrawRect(0, 0, w, h)
-	surface.SetDrawColor(COL_LINE)
-	surface.DrawOutlinedRect(0, 0, w, h)
+local function lerp_color(a, b, t)
+	return Color(
+		Lerp(t, a.r, b.r),
+		Lerp(t, a.g, b.g),
+		Lerp(t, a.b, b.b),
+		Lerp(t, a.a or 255, b.a or 255)
+	)
 end
 
-local function label(parent, text)
-	local lab = vgui.Create("DLabel", parent)
-	lab:SetText(text)
-	lab:SetTextColor(COL_TEXT)
-	lab:Dock(TOP)
-	lab:DockMargin(6, 4, 6, 2)
-	return lab
+local function paint_panel(_, w, h)
+	surface.SetDrawColor(Theme.panel)
+	surface.DrawRect(0, 0, w, h)
+	surface.SetDrawColor(Theme.line)
+	surface.DrawLine(0, 0, 0, h)
+	surface.DrawLine(w - 1, 0, w - 1, h)
+end
+
+local function header(parent, text)
+	local bar = vgui.Create("DPanel", parent)
+	bar:Dock(TOP)
+	bar:SetTall(28)
+	bar.Paint = function(_, w, h)
+		surface.SetDrawColor(Theme.header)
+		surface.DrawRect(0, 0, w, h)
+		surface.SetDrawColor(Theme.line)
+		surface.DrawLine(0, h - 1, w, h - 1)
+		draw.SimpleText(text, FONT_HEAD, Theme.pad, h * 0.5, Theme.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+	end
+	return bar
+end
+
+local function style_label(lab, font, color)
+	lab:SetFont(font or FONT_BODY)
+	lab:SetTextColor(color or Theme.text)
+end
+
+local function style_entry(entry)
+	entry:SetFont(FONT_BODY)
+	entry:SetTextColor(Theme.text)
+	entry:SetCursorColor(Theme.text)
+	entry:SetHighlightColor(Theme.accent)
+	entry:SetDrawLanguageID(false)
+	entry.Paint = function(self, w, h)
+		surface.SetDrawColor(Theme.field)
+		surface.DrawRect(0, 0, w, h)
+		local focus = self:HasFocus()
+		surface.SetDrawColor(focus and Theme.accent or Theme.line)
+		surface.DrawOutlinedRect(0, 0, w, h)
+		self:DrawTextEntryText(Theme.text, Theme.accent, Theme.text)
+	end
+end
+
+local function style_scroll(panel)
+	local bar = panel.GetVBar and panel:GetVBar()
+	if not IsValid(bar) then
+		return
+	end
+	bar:SetWide(8)
+	bar.Paint = function(_, w, h)
+		surface.SetDrawColor(Theme.header)
+		surface.DrawRect(0, 0, w, h)
+	end
+	bar.btnUp.Paint = function() end
+	bar.btnDown.Paint = function() end
+	bar.btnGrip.Paint = function(self, w, h)
+		surface.SetDrawColor(self:IsHovered() and Theme.muted or Theme.line)
+		surface.DrawRect(2, 0, w - 4, h)
+	end
 end
 
 local function button(parent, text, click)
 	local btn = vgui.Create("DButton", parent)
-	btn:SetText(text)
-	btn:SetTextColor(COL_TEXT)
+	btn:SetText("")
+	btn:SetFont(FONT_BODY)
+	btn.Label = text
+	btn.HoverFrac = 0
 	btn.Paint = function(self, w, h)
-		surface.SetDrawColor(self:IsHovered() and COL_PANEL2 or COL_PANEL)
+		local disabled = not self:IsEnabled()
+		local base = Theme.panelAlt
+		if self.Active then
+			base = Theme.selected
+		end
+		local col = lerp_color(base, Theme.hover, self.HoverFrac or 0)
+		if self:IsDown() and not disabled then
+			col = Theme.pressed
+		end
+		surface.SetDrawColor(col)
 		surface.DrawRect(0, 0, w, h)
-		surface.SetDrawColor(COL_LINE)
+		surface.SetDrawColor(self.Active and Theme.accent or Theme.line)
 		surface.DrawOutlinedRect(0, 0, w, h)
+		if self.Icon then
+			surface.SetMaterial(self.Icon)
+			surface.SetDrawColor(255, 255, 255, disabled and 90 or 230)
+			surface.DrawTexturedRect(6, math.floor((h - 16) * 0.5), 16, 16)
+		end
+		local tx = self.Icon and 26 or w * 0.5
+		local align = self.Icon and TEXT_ALIGN_LEFT or TEXT_ALIGN_CENTER
+		draw.SimpleText(self.Label or "", FONT_SMALL, tx, h * 0.5, disabled and Theme.disabled or Theme.text, align, TEXT_ALIGN_CENTER)
+	end
+	btn.Think = function(self)
+		local target = (self:IsHovered() and self:IsEnabled()) and 1 or 0
+		local cur = self.HoverFrac or 0
+		if math.abs(cur - target) < 0.01 then
+			self.HoverFrac = target
+			return
+		end
+		self.HoverFrac = Lerp(math.min(1, FrameTime() / Theme.anim), cur, target)
 	end
 	btn.DoClick = click
 	return btn
+end
+
+local function set_icon(btn, path)
+	btn.Icon = Material(path)
+end
+
+local function style_combo(box)
+	box:SetFont(FONT_BODY)
+	box:SetTextColor(Theme.text)
+	box.Paint = function(self, w, h)
+		surface.SetDrawColor(Theme.field)
+		surface.DrawRect(0, 0, w, h)
+		surface.SetDrawColor(self:IsHovered() and Theme.accent or Theme.line)
+		surface.DrawOutlinedRect(0, 0, w, h)
+	end
+end
+
+local function style_sheet(sheet)
+	sheet.Paint = function(_, w, h)
+		surface.SetDrawColor(Theme.panel)
+		surface.DrawRect(0, 0, w, h)
+	end
+	sheet.OnActiveTabChanged = function(_, _, new)
+		if IsValid(new) and IsValid(new.Tab) then
+			new.Tab:SetFont(FONT_HEAD)
+		end
+	end
+	for _, item in pairs(sheet.Items or {}) do
+		if IsValid(item.Tab) then
+			item.Tab:SetFont(FONT_HEAD)
+			item.Tab:SetTextColor(Theme.text)
+			item.Tab.Paint = function(self, w, h)
+				local active = sheet:GetActiveTab() == self
+				surface.SetDrawColor(active and Theme.panelAlt or Theme.header)
+				surface.DrawRect(0, 0, w, h)
+				if active then
+					surface.SetDrawColor(Theme.accent)
+					surface.DrawRect(0, h - 2, w, 2)
+				end
+			end
+		end
+	end
+end
+
+local function style_list_line(line, selected)
+	line.Paint = function(self, w, h)
+		local on = selected and selected() or self:IsSelected()
+		if on then
+			surface.SetDrawColor(Theme.selected)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(Theme.accent)
+			surface.DrawRect(0, 0, 2, h)
+		elseif self:IsHovered() then
+			surface.SetDrawColor(Theme.hover)
+			surface.DrawRect(0, 0, w, h)
+		end
+	end
+	for _, col in pairs(line.Columns or {}) do
+		if col.SetFont then
+			col:SetFont(FONT_BODY)
+		end
+		if col.SetTextColor then
+			col:SetTextColor(Theme.text)
+		end
+	end
+end
+
+local function style_tree_node(node, is_selected)
+	if not IsValid(node) then
+		return
+	end
+	node.Paint = function(self, w, h)
+		if is_selected(self) then
+			surface.SetDrawColor(Theme.selected)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(Theme.accent)
+			surface.DrawRect(0, 0, 2, h)
+		elseif self:IsHovered() then
+			surface.SetDrawColor(Theme.hover)
+			surface.DrawRect(0, 0, w, h)
+		end
+	end
+	if node.Label then
+		node.Label:SetFont(FONT_BODY)
+		node.Label:SetTextColor(Theme.text)
+	end
+	for _, child in pairs(node:GetChildNodes() or {}) do
+		style_tree_node(child, is_selected)
+	end
+end
+
+local function style_dialog(pnl)
+	if not IsValid(pnl) then
+		return
+	end
+	pnl.Paint = function(_, w, h)
+		surface.SetDrawColor(Theme.panel)
+		surface.DrawRect(0, 0, w, h)
+		surface.SetDrawColor(Theme.line)
+		surface.DrawOutlinedRect(0, 0, w, h)
+		surface.SetDrawColor(Theme.header)
+		surface.DrawRect(0, 0, w, 28)
+	end
 end
 
 -- ============================================================================
@@ -380,18 +609,21 @@ function VIEW:PostDrawModel(ent)
 end
 
 function VIEW:Paint(w, h)
-	surface.SetDrawColor(22, 24, 28, 255)
+	surface.SetDrawColor(Theme.bg)
 	surface.DrawRect(0, 0, w, h)
 	-- 地面网格，方便判断比例
-	surface.SetDrawColor(48, 54, 62, 255)
+	surface.SetDrawColor(Theme.line)
 	for i = 0, 16 do
 		local x = i * (w / 16)
 		surface.DrawLine(x, h * 0.62, w * 0.5 + (x - w * 0.5) * 0.15, h)
 	end
 	DModelPanel.Paint(self, w, h)
-	surface.SetDrawColor(COL_LINE)
+	surface.SetDrawColor(self.Selected and Theme.accent or Theme.line)
 	surface.DrawOutlinedRect(0, 0, w, h)
-	draw.SimpleText(self.ModeLabel or "", "DermaDefault", 8, 8, COL_MUTED, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+	draw.SimpleText(self.ModeLabel or "", FONT_SMALL, Theme.pad, Theme.pad, Theme.muted, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+	if self.Selected then
+		draw.SimpleText(self.Selected, FONT_BODY, Theme.pad, h - Theme.pad, Theme.accent, TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
+	end
 end
 
 function VIEW:OnRemove()
@@ -452,6 +684,7 @@ function ZSSCKStudioUI.Open(wep, preset)
 	end
 
 	close_frame()
+	ensure_fonts()
 
 	local undo = ZSSCKStudio.NewUndo()
 	local selected, realm = nil, "v"
@@ -486,24 +719,36 @@ function ZSSCKStudioUI.Open(wep, preset)
 	-- 顶栏
 	local top = vgui.Create("DPanel", frame)
 	top:Dock(TOP)
-	top:SetTall(TOP_H)
+	top:SetTall(Theme.top)
 	top.Paint = function(_, w, h)
-		surface.SetDrawColor(COL_PANEL)
+		surface.SetDrawColor(Theme.header)
 		surface.DrawRect(0, 0, w, h)
+		surface.SetDrawColor(Theme.line)
+		surface.DrawLine(0, h - 1, w, h - 1)
 	end
 
 	local title = vgui.Create("DLabel", top)
 	title:SetText(T("sck_studio_title", "SCK 工作台"))
-	title:SetTextColor(COL_HI)
+	style_label(title, FONT_TITLE, Theme.text)
 	title:Dock(LEFT)
-	title:DockMargin(10, 8, 12, 0)
+	title:DockMargin(12, 10, 12, 0)
 	title:SizeToContents()
 
-	local function add_top(text, fn)
+	local function add_top(text, fn, tip, icon)
 		local btn = button(top, text, fn)
 		btn:Dock(LEFT)
-		btn:DockMargin(4, 5, 0, 5)
-		btn:SetWide(86)
+		btn:DockMargin(4, 8, 0, 8)
+		local chars = 0
+		for _ in string.gmatch(text, "[%z\1-\127\194-\244][\128-\191]*") do
+			chars = chars + 1
+		end
+		btn:SetWide(math.max(48, chars * 13 + (icon and 28 or 16)))
+		if tip then
+			btn:SetTooltip(tip)
+		end
+		if icon then
+			set_icon(btn, icon)
+		end
 		return btn
 	end
 
@@ -514,17 +759,17 @@ function ZSSCKStudioUI.Open(wep, preset)
 
 	local left = vgui.Create("DPanel", body)
 	left:Dock(LEFT)
-	left:SetWide(LEFT_W)
+	left:SetWide(Theme.left)
 	left.Paint = paint_panel
 
 	local right = vgui.Create("DPanel", body)
 	right:Dock(RIGHT)
-	right:SetWide(RIGHT_W)
+	right:SetWide(Theme.right)
 	right.Paint = paint_panel
 
 	local bottom = vgui.Create("DPanel", frame)
 	bottom:Dock(BOTTOM)
-	bottom:SetTall(BOTTOM_H)
+	bottom:SetTall(Theme.bottom)
 	bottom.Paint = paint_panel
 
 	local view = vgui.Create("ZSSCKStudioView", body)
@@ -537,20 +782,37 @@ function ZSSCKStudioUI.Open(wep, preset)
 	end
 
 	-- 左侧层级
-	label(left, T("sck_studio_hierarchy", "层级"))
+	header(left, T("sck_studio_hierarchy", "层级"))
 	local search = vgui.Create("DTextEntry", left)
 	search:Dock(TOP)
-	search:DockMargin(6, 2, 6, 4)
+	search:SetTall(Theme.row)
+	search:DockMargin(Theme.pad, 6, Theme.pad, 6)
 	search:SetPlaceholderText(T("sck_studio_search", "搜索元素"))
+	style_entry(search)
+
+	local empty_tree = vgui.Create("DLabel", left)
+	empty_tree:Dock(TOP)
+	empty_tree:SetTall(22)
+	empty_tree:DockMargin(Theme.pad, 0, Theme.pad, 4)
+	style_label(empty_tree, FONT_SMALL, Theme.muted)
+	empty_tree:SetText(T("sck_studio_empty_tree", "还没有挂件。导入武器，或在经典面板里添加。"))
+	empty_tree:SetVisible(false)
 
 	local tree = vgui.Create("DTree", left)
 	tree:Dock(FILL)
 	tree:DockMargin(4, 0, 4, 4)
+	tree.Paint = function(_, w, h)
+		surface.SetDrawColor(Theme.panel)
+		surface.DrawRect(0, 0, w, h)
+	end
 
 	-- 右侧检查器
 	local sheet = vgui.Create("DPropertySheet", right)
 	sheet:Dock(FILL)
 	sheet:DockMargin(4, 4, 4, 4)
+	style_sheet(sheet)
+	style_scroll(insp)
+	style_scroll(tpik)
 
 	local insp = vgui.Create("DScrollPanel", sheet)
 	local tpik = vgui.Create("DScrollPanel", sheet)
@@ -563,29 +825,68 @@ function ZSSCKStudioUI.Open(wep, preset)
 	insp_body.Paint = function() end
 
 	-- 底部资源 / 导入
-	label(bottom, T("sck_studio_assets", "武器与资源"))
+	local asset_head = header(bottom, T("sck_studio_assets", "武器与资源"))
+	local collapse = button(asset_head, T("sck_studio_collapse", "收起"), function() end)
+	collapse:Dock(RIGHT)
+	collapse:SetWide(56)
+	collapse:DockMargin(0, 4, 8, 4)
+	local bottom_open = true
+	collapse.DoClick = function()
+		bottom_open = not bottom_open
+		collapse.Label = bottom_open and T("sck_studio_collapse", "收起") or T("sck_studio_expand", "展开")
+	end
+	bottom.Think = function(self)
+		local target = bottom_open and Theme.bottom or 28
+		local cur = self:GetTall()
+		if math.abs(cur - target) < 0.5 then
+			self:SetTall(target)
+			return
+		end
+		self:SetTall(Lerp(math.min(1, FrameTime() / Theme.anim), cur, target))
+	end
+
 	local filter = vgui.Create("DTextEntry", bottom)
 	filter:Dock(TOP)
-	filter:DockMargin(6, 0, 6, 4)
+	filter:SetTall(Theme.row)
+	filter:DockMargin(Theme.pad, 6, Theme.pad, 6)
 	filter:SetPlaceholderText(T("sck_studio_filter", "过滤 weapon_zs_m4"))
+	style_entry(filter)
 
 	local list = vgui.Create("DListView", bottom)
 	list:Dock(FILL)
-	list:DockMargin(6, 0, 6, 4)
+	list:DockMargin(Theme.pad, 0, Theme.pad, 6)
 	list:AddColumn(T("sck_studio_col_file", "文件"))
 	list:AddColumn(T("sck_studio_col_kind", "来源"))
 	list:SetMultiSelect(false)
+	list:SetDataHeight(22)
+	list.Paint = function(_, w, h)
+		surface.SetDrawColor(Theme.field)
+		surface.DrawRect(0, 0, w, h)
+		surface.SetDrawColor(Theme.line)
+		surface.DrawOutlinedRect(0, 0, w, h)
+	end
+
+	local empty_list = vgui.Create("DLabel", bottom)
+	empty_list:Dock(BOTTOM)
+	empty_list:SetTall(20)
+	style_label(empty_list, FONT_SMALL, Theme.muted)
+	empty_list:SetText(T("sck_studio_empty_list", "没有匹配的武器文件"))
+	empty_list:SetVisible(false)
 
 	local rows = scan_weapons()
 	local function refill(query)
 		list:Clear()
 		query = string.lower(query or "")
+		local shown = 0
 		for _, row in ipairs(rows) do
 			if query == "" or string.find(string.lower(row.class), query, 1, true) or string.find(string.lower(row.path), query, 1, true) then
 				local line = list:AddLine(row.path, row.kind == "zs" and T("sck_studio_kind_zs", "本模式") or T("sck_studio_kind_other", "第三方"))
 				line.Class = row.class
+				style_list_line(line)
+				shown = shown + 1
 			end
 		end
+		empty_list:SetVisible(shown == 0)
 	end
 	refill("")
 	filter.OnChange = function(self)
@@ -623,6 +924,7 @@ function ZSSCKStudioUI.Open(wep, preset)
 	end
 	list.OnRowRightClick = function(_, _, line)
 		local menu = DermaMenu()
+		style_dialog(menu)
 		menu:AddOption(T("sck_studio_replace", "替换导入"), function()
 			import_mode = "replace"
 			do_import(line.Class)
@@ -639,16 +941,17 @@ function ZSSCKStudioUI.Open(wep, preset)
 	local function add_field(name, getter, setter)
 		local row = vgui.Create("DPanel", insp_body)
 		row:Dock(TOP)
-		row:SetTall(22)
-		row:DockMargin(6, 2, 6, 0)
+		row:SetTall(Theme.row)
+		row:DockMargin(Theme.pad, 4, Theme.pad, 0)
 		row.Paint = function() end
 		local lab = vgui.Create("DLabel", row)
 		lab:SetText(name)
-		lab:SetTextColor(COL_MUTED)
+		style_label(lab, FONT_SMALL, Theme.muted)
 		lab:Dock(LEFT)
-		lab:SetWide(54)
+		lab:SetWide(56)
 		local entry = vgui.Create("DTextEntry", row)
 		entry:Dock(FILL)
+		style_entry(entry)
 		entry.OnEnter = function(self)
 			push_undo()
 			setter(self:GetValue())
@@ -725,8 +1028,10 @@ function ZSSCKStudioUI.Open(wep, preset)
 		end)
 	end)
 	model_btn:Dock(TOP)
-	model_btn:DockMargin(6, 8, 6, 2)
-	model_btn:SetTall(22)
+	model_btn:DockMargin(Theme.pad, 8, Theme.pad, 4)
+	model_btn:SetTall(Theme.row)
+	set_icon(model_btn, "icon16/brick.png")
+	model_btn:SetTooltip(T("sck_studio_pick_model", "选择模型"))
 
 	local mat_btn = button(insp_body, T("sck_studio_pick_material", "选择材质"), function()
 		local e = selected_elem()
@@ -740,8 +1045,10 @@ function ZSSCKStudioUI.Open(wep, preset)
 		end)
 	end)
 	mat_btn:Dock(TOP)
-	mat_btn:DockMargin(6, 2, 6, 2)
-	mat_btn:SetTall(22)
+	mat_btn:DockMargin(Theme.pad, 2, Theme.pad, 4)
+	mat_btn:SetTall(Theme.row)
+	set_icon(mat_btn, "icon16/picture.png")
+	mat_btn:SetTooltip(T("sck_studio_pick_material", "选择材质"))
 
 	-- TPIK 面板
 	local pose_state = "idle"
@@ -756,16 +1063,17 @@ function ZSSCKStudioUI.Open(wep, preset)
 	local function add_tpik_field(parent, name, getter, setter)
 		local row = vgui.Create("DPanel", parent)
 		row:Dock(TOP)
-		row:SetTall(22)
-		row:DockMargin(6, 2, 6, 0)
+		row:SetTall(Theme.row)
+		row:DockMargin(Theme.pad, 4, Theme.pad, 0)
 		row.Paint = function() end
 		local lab = vgui.Create("DLabel", row)
 		lab:SetText(name)
-		lab:SetTextColor(COL_MUTED)
+		style_label(lab, FONT_SMALL, Theme.muted)
 		lab:Dock(LEFT)
-		lab:SetWide(78)
+		lab:SetWide(72)
 		local entry = vgui.Create("DTextEntry", row)
 		entry:Dock(FILL)
+		style_entry(entry)
 		entry.OnEnter = function(self)
 			push_undo()
 			setter(tonumber(self:GetValue()) or 0)
@@ -777,7 +1085,9 @@ function ZSSCKStudioUI.Open(wep, preset)
 
 	local state_box = vgui.Create("DComboBox", tpik)
 	state_box:Dock(TOP)
-	state_box:DockMargin(6, 6, 6, 4)
+	state_box:DockMargin(Theme.pad, 8, Theme.pad, 4)
+	state_box:SetTall(Theme.row)
+	style_combo(state_box)
 	state_box:AddChoice(T("sck_studio_state_idle", "待机"), "idle")
 	state_box:AddChoice(T("sck_studio_state_sight", "开镜"), "ironsights")
 	state_box:AddChoice(T("sck_studio_state_reload", "换弹"), "reload")
@@ -789,7 +1099,9 @@ function ZSSCKStudioUI.Open(wep, preset)
 
 	local hold = vgui.Create("DComboBox", tpik)
 	hold:Dock(TOP)
-	hold:DockMargin(6, 2, 6, 4)
+	hold:DockMargin(Theme.pad, 4, Theme.pad, 4)
+	hold:SetTall(Theme.row)
+	style_combo(hold)
 	hold:SetValue(T("sck_studio_holdtype", "持枪姿势覆盖"))
 	for _, ht in ipairs(wep.HoldTypes or { "ar2", "smg", "pistol", "shotgun", "rpg", "melee2" }) do
 		hold:AddChoice(ht)
@@ -828,7 +1140,9 @@ function ZSSCKStudioUI.Open(wep, preset)
 
 	local bone_box = vgui.Create("DComboBox", tpik)
 	bone_box:Dock(TOP)
-	bone_box:DockMargin(6, 6, 6, 2)
+	bone_box:DockMargin(Theme.pad, 8, Theme.pad, 4)
+	bone_box:SetTall(Theme.row)
+	style_combo(bone_box)
 	for _, bone in ipairs({
 		"ValveBiped.Bip01_Spine2",
 		"ValveBiped.Bip01_Neck1",
@@ -862,9 +1176,10 @@ function ZSSCKStudioUI.Open(wep, preset)
 
 	local helper = vgui.Create("DCheckBoxLabel", tpik)
 	helper:Dock(TOP)
-	helper:DockMargin(6, 6, 6, 2)
+	helper:DockMargin(Theme.pad, 8, Theme.pad, 4)
 	helper:SetText(T("sck_studio_helpers", "修正腕部/尺骨辅助骨"))
-	helper:SetTextColor(COL_TEXT)
+	helper:SetFont(FONT_SMALL)
+	helper:SetTextColor(Theme.text)
 	helper:SetChecked(true)
 	helper.OnChange = function(_, val)
 		pose().fixHelpers = val and true or false
@@ -873,8 +1188,8 @@ function ZSSCKStudioUI.Open(wep, preset)
 	local function tpik_button(text, fn)
 		local btn = button(tpik, text, fn)
 		btn:Dock(TOP)
-		btn:DockMargin(6, 3, 6, 0)
-		btn:SetTall(22)
+		btn:DockMargin(Theme.pad, 4, Theme.pad, 0)
+		btn:SetTall(Theme.row)
 	end
 
 	tpik_button(T("sck_studio_copy", "复制姿态"), function()
@@ -903,7 +1218,7 @@ function ZSSCKStudioUI.Open(wep, preset)
 	end)
 	tpik_button(T("sck_studio_import_share", "从剪贴板导入分享串"), function()
 		-- 客户端不能直接读系统剪贴板全文，改为弹出输入框
-		Derma_StringRequest(T("sck_studio_import_share", "导入分享串"), T("sck_studio_share_hint", "粘贴 ZSTPIK1 分享串"), "", function(text)
+		local dlg = Derma_StringRequest(T("sck_studio_import_share", "导入分享串"), T("sck_studio_share_hint", "粘贴 ZSTPIK1 分享串"), "", function(text)
 			local decoded, err = ZSSCKStudio.DecodePoseShare(text)
 			if not decoded then
 				note(T("sck_studio_share_bad", "分享串无效") .. " " .. tostring(err))
@@ -914,6 +1229,7 @@ function ZSSCKStudioUI.Open(wep, preset)
 			wep.WorldModelOffset = ZSSCKStudio.PoseToWorldModelOffset(decoded)
 			refresh_all(false)
 		end)
+		style_dialog(dlg)
 	end)
 	tpik_button(T("sck_studio_save_preset", "保存 TPIK 预设"), function()
 		file.CreateDir("swep_construction_kit/tpik")
@@ -955,7 +1271,13 @@ function ZSSCKStudioUI.Open(wep, preset)
 			end
 			add_group(T("sck_studio_velements", "视模挂件"), wep.v_models, "v")
 			add_group(T("sck_studio_welements", "世界模挂件"), wep.w_models, "w")
+			local root = tree.RootNode or tree
+			style_tree_node(root, function(node)
+				return node.ElemName and node.ElemName == selected and (node.Realm or "v") == realm
+			end)
 		end
+		local empty = (not next(wep.v_models or {})) and (not next(wep.w_models or {}))
+		empty_tree:SetVisible(empty and true or false)
 
 		for _, field in ipairs(fields) do
 			if not field.entry:HasFocus() then
@@ -982,70 +1304,86 @@ function ZSSCKStudioUI.Open(wep, preset)
 	end
 
 	-- 顶栏按钮（依赖 refresh）
-	add_top("VM", function()
+	local btn_vm = add_top("VM", function()
 		view.Mode = "vm"
 		refresh_all(false)
-	end)
-	add_top("WM", function()
+	end, "1")
+	local btn_wm = add_top("WM", function()
 		view.Mode = "wm"
 		refresh_all(false)
-	end)
-	add_top("TPIK", function()
+	end, "2")
+	local btn_tpik = add_top("TPIK", function()
 		view.Mode = "tpik"
 		refresh_all(false)
-	end)
-	add_top(T("sck_studio_move", "移动"), function()
+	end, "3")
+	local btn_move = add_top(T("sck_studio_move", "移动"), function()
 		view.Gizmo = "move"
+		refresh_all(false)
 	end)
-	add_top(T("sck_studio_rotate", "旋转"), function()
+	local btn_rot = add_top(T("sck_studio_rotate", "旋转"), function()
 		view.Gizmo = "rotate"
+		refresh_all(false)
 	end)
-	add_top(T("sck_studio_scale", "缩放"), function()
+	local btn_scale = add_top(T("sck_studio_scale", "缩放"), function()
 		view.Gizmo = "scale"
+		refresh_all(false)
 	end)
-	add_top(T("sck_studio_bones", "骨骼"), function()
+	local btn_bones = add_top(T("sck_studio_bones", "骨骼"), function()
 		view.ShowBones = not view.ShowBones
-	end)
+		refresh_all(false)
+	end, nil, "icon16/chart_organisation.png")
 	add_top(T("sck_studio_undo", "撤销"), function()
 		local snap, ok = ZSSCKStudio.Undo(undo, snapshot(wep))
 		if ok then
 			apply_snapshot(wep, snap)
 			refresh_all(true)
 		end
-	end)
+	end, "Ctrl+Z", "icon16/arrow_undo.png")
 	add_top(T("sck_studio_redo", "重做"), function()
 		local snap, ok = ZSSCKStudio.Redo(undo, snapshot(wep))
 		if ok then
 			apply_snapshot(wep, snap)
 			refresh_all(true)
 		end
-	end)
+	end, "Ctrl+Y", "icon16/arrow_redo.png")
 	add_top(T("sck_studio_import", "导入"), function()
 		do_import(list.SelectedClass)
-	end)
+	end, "Enter", "icon16/folder_go.png")
 	add_top(T("sck_studio_save", "保存"), function()
 		SaveAsSCKFile(wep._importClass or "studio", wep, nil, true)
 		file.CreateDir("swep_construction_kit/tpik")
 		file.Write("swep_construction_kit/tpik/autosave.txt", ZSSCKStudio.EncodePoseShare(pose()))
 		note(T("sck_studio_saved", "已保存"))
-	end)
+	end, "Ctrl+S", "icon16/disk.png")
 	add_top(T("sck_studio_classic", "经典面板"), function()
 		frame:SetVisible(false)
 		wep.UseClassicMenu = true
 		wep:OpenClassicMenu()
 		wep.UseClassicMenu = false
-	end)
+	end, nil, "icon16/application_view_tile.png")
 	add_top(T("sck_studio_close", "关闭"), function()
 		close_frame()
-	end)
+	end, "Esc")
 
 	local status_bar = vgui.Create("DLabel", frame)
 	status_bar:Dock(BOTTOM)
-	status_bar:SetTall(20)
-	status_bar:DockMargin(8, 0, 8, 0)
-	status_bar:SetTextColor(COL_MUTED)
+	status_bar:SetTall(Theme.status)
+	status_bar:DockMargin(Theme.pad, 0, Theme.pad, 0)
+	style_label(status_bar, FONT_SMALL, Theme.muted)
 	status_bar:SetText(status)
 	frame.Status = status_bar
+
+	local old_refresh = refresh_all
+	refresh_all = function(rebuild_tree)
+		old_refresh(rebuild_tree)
+		btn_vm.Active = view.Mode == "vm"
+		btn_wm.Active = view.Mode == "wm"
+		btn_tpik.Active = view.Mode == "tpik"
+		btn_move.Active = view.Gizmo == "move"
+		btn_rot.Active = view.Gizmo == "rotate"
+		btn_scale.Active = view.Gizmo == "scale"
+		btn_bones.Active = view.ShowBones and true or false
+	end
 
 	frame.OnKeyCodePressed = function(_, key)
 		if key == KEY_ESCAPE then
