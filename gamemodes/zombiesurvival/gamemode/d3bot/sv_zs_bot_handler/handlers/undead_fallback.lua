@@ -201,12 +201,19 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 		return aimAngle, forwardSpeed, sideSpeed
 	end
 
-	-- 1. Death Boss: 1500u single-target teleport (NEVER double-tap Reload while teleporting!) + 20s skeleton summon
+	-- 1. Death Boss: 1200u single-target harvest (NEVER double-tap Reload while channeling!) + skeleton nests
 	if traits.death_boss then
 		local isTeleporting = IsValid(wep) and wep.IsTeleporting and wep:IsTeleporting()
 		actions.Reload = false
 		if isTeleporting then
-			-- Stay locked until 15s teleport completes; do NOT press Reload (cancels teleport!)
+			-- Stay locked until the harvest channel completes; do NOT press Reload (cancels it!)
+			-- Keep looking at the locked human so a last-moment LOS break is less likely from the bot turning away.
+			local locked = wep.GetTeleportTarget and wep:GetTeleportTarget()
+			if IsValid(locked) then
+				local tPos = locked:WorldSpaceCenter()
+				bot:D3bot_AngsRotateTo((tPos - shootPos):Angle(), 0.7)
+				aimAngle = mem.Angs
+			end
 			forwardSpeed = 0
 			sideSpeed = 0
 			actions.Attack = false
@@ -214,9 +221,12 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			return aimAngle, forwardSpeed, sideSpeed
 		end
 
-		local nextTele = (IsValid(wep) and wep.NextTeleport) or 0
+		local nextTele = 0
+		if IsValid(wep) then
+			nextTele = (wep.GetTeleportReady and wep:GetTeleportReady()) or wep.NextTeleport or 0
+		end
 		if nextTele <= now and (vol.NextDeathTeleTry or 0) <= now then
-			local teleTgt = findVisibleHumanInRange(bot, 260, 1450)
+			local teleTgt = findVisibleHumanInRange(bot, 220, 1150)
 			if IsValid(teleTgt) then
 				local tPos = teleTgt:WorldSpaceCenter()
 				local desiredAng = (tPos - shootPos):Angle()
@@ -229,7 +239,7 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			end
 		end
 
-		-- Summon 2 Reinforced Skeletons (Attack2, 20s CD) at medium/long range or against barricades
+		-- Throw reinforced skeleton nests (Attack2) at medium/long range or against barricades
 		if (vol.NextDeathSummon or 0) <= now then
 			local visHuman = findVisibleHumanInRange(bot, 150, 900)
 			if visHuman or IsValid(mem.BarricadeAttackEntity) then

@@ -169,7 +169,7 @@ GAMEMODE = {
 		[1] = { Index = 1, Name = "Wil O' Wisp", SWEP = "weapon_zs_special_wow", Boss = true, Speed = 240, Health = 2000, Hull = { Vector(-6,-6,0), Vector(6,6,12) } },
 		[2] = { Index = 2, Name = "Cool Wisp", SWEP = "weapon_zs_coolwisp", Boss = true, Speed = 240, Health = 1800, Hull = { Vector(-6,-6,0), Vector(6,6,12) } },
 		[3] = { Index = 3, Name = "Chem Burster", SWEP = "weapon_zs_burster", Speed = 225, Health = 350 },
-		[4] = { Index = 4, Name = "Death", SWEP = "weapon_zs_deathscythe", Boss = true, Speed = 165, Health = 4800 },
+		[4] = { Index = 4, Name = "Death", SWEP = "weapon_zs_deathscythe", Boss = true, Speed = 175, Health = 5000 },
 		[5] = { Index = 5, Name = "humantraitor", SWEP = "weapon_zs_boss_longsword", Speed = 265, Health = 1400 },
 		[6] = { Index = 6, Name = "Giga Gore Child", SWEP = "weapon_zs_gigagorechild", Speed = 230, Health = 5000, ModelScale = 1.3 },
 		[7] = { Index = 7, Name = "Charger", SWEP = "weapon_zs_lacerator_charging", Speed = 220, Health = 700 },
@@ -440,15 +440,15 @@ local bCmd = makeCmd()
 D3bot.Handlers.Undead_Fallback.UpdateBotCmdFunction(burster, bCmd)
 check(bit.band(bCmd.buttons, IN_ATTACK) == 0, "P0-CLS-02.1 Chem Burster 远距撞墙受阻绝不触发自爆")
 
--- Death 传送期间绝不再按 R 取消
+-- Death 牵引引导期间绝不再按 R 取消
 local nearHuman = makeHuman(Vector(120, 0, 0), true)
 D3bot.WorldCache._HumansCache = { nearHuman }
-local deathWep = { _valid = true, IsTeleporting = function() return true end, NextTeleport = 0 }
+local deathWep = { _valid = true, IsTeleporting = function() return true end, GetTeleportReady = function() return 0 end, GetTeleportTarget = function() return nearHuman end }
 local deathBot = makeBot(4, Vector(0, 0, 0), deathWep)
 deathBot.D3bot_Mem.TgtOrNil = nearHuman
 local dCmd = makeCmd()
 D3bot.Handlers.Undead_Fallback.UpdateBotCmdFunction(deathBot, dCmd)
-check(bit.band(dCmd.buttons, IN_RELOAD) == 0, "P0-CLS-02.2 Death 正在 15s 传送期间绝不再按 IN_RELOAD 自毁取消")
+check(bit.band(dCmd.buttons, IN_RELOAD) == 0, "P0-CLS-02.2 Death 正在牵引引导期间绝不再按 IN_RELOAD 自毁取消")
 
 -- humantraitor 远距绝不放空 120s 穿心剑
 D3bot.WorldCache._HumansCache = { farHuman }
