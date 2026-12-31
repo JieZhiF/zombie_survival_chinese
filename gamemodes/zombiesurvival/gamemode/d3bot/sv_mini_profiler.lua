@@ -273,7 +273,7 @@ local function classifySource(src, what)
 
 	local addonName = string_match(s, "addons/([^/]+)/")
 	if addonName then
-		if addonName == "zombie_survival_change" then
+		if addonName == "zombie_survival_modified_edition" or addonName == "zombie_survival_change" then
 			return "ZS Gamemode", nil
 		end
 		return "Addon: " .. addonName, nil

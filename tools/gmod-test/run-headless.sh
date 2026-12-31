@@ -279,7 +279,7 @@ if [ "$ATTACH" -eq 1 ]; then
         gt_err "常见原因：测试清单缺失（跑 tools/gmod-test/install-testharness.sh 或 gen-test-manifest.sh），"
         gt_err "          或 harness 未加载（需重启服务器让 addon 生效）。"
         gt_err "服务端报告尾部："
-        tail -8 /home/viola/serverfiles/garrysmod/data/zs_test_report.txt 2>/dev/null | sed 's/^/    /'
+        tail -8 "$GT_SRCDS_ROOT/garrysmod/data/zs_test_report.txt" 2>/dev/null | sed 's/^/    /'
         exit 1
     fi
 

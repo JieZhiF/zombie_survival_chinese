@@ -84,17 +84,16 @@ end
 -- 计算主要活动动画
 function CLASS:CalcMainActivity(pl, velocity)
 	local wep = pl:GetActiveWeapon()
-	if wep:IsValid() and wep.IsInAttackAnim then
-		if wep:IsInAttackAnim() then
+	if wep and wep:IsValid() then
+		if wep.IsInAttackAnim and wep:IsInAttackAnim() then
 			return 1, 14
 		end
-		if wep:GetHoldingRightClick() then
+		if wep.GetHoldingRightClick and wep:GetHoldingRightClick() then
 			return 1, 21
 		end
-	end
-
-	if wep.IsPouncing and wep:IsPouncing() then
-		return ACT_GLIDE, -1
+		if wep.IsPouncing and wep:IsPouncing() then
+			return ACT_GLIDE, -1
+		end
 	end
 
 	if velocity:Length2DSqr() > 1 then
@@ -107,20 +106,26 @@ end
 -- 更新动画
 function CLASS:UpdateAnimation(pl, velocity, maxseqgroundspeed)
 	local wep = pl:GetActiveWeapon()
-	if wep:IsValid() and wep.IsInAttackAnim then
-		if wep:IsInAttackAnim() then
-			pl:SetPlaybackRate(0)
-			pl:SetCycle(1 - (wep:GetAttackAnimTime() - CurTime()) / wep.Primary.Delay)
-			return true
-		elseif wep:GetHoldingRightClick() then
-			pl:SetPlaybackRate(0)
-			local delta = CurTime() - wep:GetRightClickStart()
-			if delta > 1 then
-				pl:SetCycle(0.5 + math_sin(delta * 12) * 0.05)
-			else
-				pl:SetCycle(delta / 2)
+	if wep and wep:IsValid() then
+		if wep.IsInAttackAnim and wep:IsInAttackAnim() then
+			local attackAnimTime = wep.GetAttackAnimTime and wep:GetAttackAnimTime()
+			local delay = wep.Primary and wep.Primary.Delay
+			if attackAnimTime and delay and delay > 0 then
+				pl:SetPlaybackRate(0)
+				pl:SetCycle(1 - (attackAnimTime - CurTime()) / delay)
+				return true
 			end
-			return true
+		elseif wep.GetHoldingRightClick and wep:GetHoldingRightClick() then
+			if wep.GetRightClickStart then
+				pl:SetPlaybackRate(0)
+				local delta = CurTime() - wep:GetRightClickStart()
+				if delta > 1 then
+					pl:SetCycle(0.5 + math_sin(delta * 12) * 0.05)
+				else
+					pl:SetCycle(delta / 2)
+				end
+				return true
+			end
 		end
 	end
 

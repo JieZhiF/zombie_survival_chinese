@@ -28,8 +28,8 @@ set -uo pipefail
 # ---------------------------------------------------------------------------
 # 路径常量
 # ---------------------------------------------------------------------------
-GT_SRCDS_ROOT="${GT_SRCDS_ROOT:-/home/viola/serverfiles}"
-GT_ADDON_DIR="${GT_ADDON_DIR:-$GT_SRCDS_ROOT/garrysmod/addons/zombie_survival_change}"
+GT_SRCDS_ROOT="${GT_SRCDS_ROOT:-/home/viola/gmod/serverfiles}"
+GT_ADDON_DIR="${GT_ADDON_DIR:-$GT_SRCDS_ROOT/garrysmod/addons/zombie_survival_modified_edition}"
 GT_OUT_DIR="${GT_OUT_DIR:-$GT_ADDON_DIR/tools/gmod-test/out}"
 GT_RUN_DIR="${GT_RUN_DIR:-/tmp/zs-gmod-test}"
 
