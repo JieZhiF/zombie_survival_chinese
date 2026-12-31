@@ -201,22 +201,28 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 		return aimAngle, forwardSpeed, sideSpeed
 	end
 
-	-- 1. Death Boss: 1500u single-target teleport (NEVER double-tap Reload while teleporting!) + 20s skeleton summon
+	-- 1. Death Boss: 1200u single-target pull (NEVER double-tap Reload while pulling!) + G summon guards
 	if traits.death_boss then
 		local isTeleporting = IsValid(wep) and wep.IsTeleporting and wep:IsTeleporting()
 		actions.Reload = false
 		if isTeleporting then
-			-- Stay locked until 15s teleport completes; do NOT press Reload (cancels teleport!)
-			forwardSpeed = 0
-			sideSpeed = 0
-			actions.Attack = false
+			-- Stay locked until the pull completes; do NOT press Reload (cancels it!)
+			local locked = wep.GetTeleportTarget and wep:GetTeleportTarget()
+			if IsValid(locked) then
+				local tPos = locked:WorldSpaceCenter()
+				bot:D3bot_AngsRotateTo((tPos - shootPos):Angle(), 0.7)
+				aimAngle = mem.Angs
+			end
 			actions.Attack2 = false
 			return aimAngle, forwardSpeed, sideSpeed
 		end
 
-		local nextTele = (IsValid(wep) and wep.NextTeleport) or 0
+		local nextTele = 0
+		if IsValid(wep) then
+			nextTele = (wep.GetTeleportReady and wep:GetTeleportReady()) or wep.NextTeleport or 0
+		end
 		if nextTele <= now and (vol.NextDeathTeleTry or 0) <= now then
-			local teleTgt = findVisibleHumanInRange(bot, 260, 1450)
+			local teleTgt = findVisibleHumanInRange(bot, 180, 1150)
 			if IsValid(teleTgt) then
 				local tPos = teleTgt:WorldSpaceCenter()
 				local desiredAng = (tPos - shootPos):Angle()
@@ -229,12 +235,12 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			end
 		end
 
-		-- Summon 2 Reinforced Skeletons (Attack2, 20s CD) at medium/long range or against barricades
+		-- G summon: two armored guards. Bots cannot press G, so call the same server command.
 		if (vol.NextDeathSummon or 0) <= now then
-			local visHuman = findVisibleHumanInRange(bot, 150, 900)
+			local visHuman = findVisibleHumanInRange(bot, 0, 900)
 			if visHuman or IsValid(mem.BarricadeAttackEntity) then
 				vol.NextDeathSummon = now + 2.0
-				actions.Attack2 = true
+				concommand.Run(bot, "zs_death_summon", {}, "")
 			end
 		end
 		return aimAngle, forwardSpeed, sideSpeed

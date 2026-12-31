@@ -1,8 +1,23 @@
--- ============================================================================
--- weapon_zs_deathscythe.lua - 死神 BOSS 的改版镰刀
--- 左键：镰刀连击；右键：召唤2个强化骷髅；R键：锁定单人传送
--- 重构：传送状态使用服务器计时器保证必定结束/解冻，不再依赖 SWEP:Think
--- ============================================================================
+--[[
+    死神镰刀（Death Boss 专用）
+
+    游戏内位置：成为死神 BOSS 后手持；左键镰刀连击，R 吸取 1200 内一名人类，G 在身边召唤两名装甲骷髅兵
+    文件位置：
+        本文件    entities/weapons/weapon_zs_deathscythe.lua    技能、落点、HUD、镰刀外观
+        关联      gamemode/zombieclasses/boss_death.lua         职业属性、动画、外观
+                  entities/weapons/weapon_zs_scythe/            人类巨型镰刀基类
+                  entities/entities/status_deathpull/           被吸者减速/定身（可攻击）
+                  entities/entities/prop_deathguard/            G 键召唤的装甲骷髅兵
+                  gamemode/d3bot/.../undead_fallback.lua        机器人死神技能决策
+    常改：
+        近战伤害        SWEP.MeleeDamage           L32
+        牵引距离        SWEP.TeleportRange         L40
+        减速时长        SWEP.PullSlowTime          L41
+        召唤冷却        SWEP.SummonDelay           L46
+    区域：
+        1 属性与 DT     2 输入     3 牵引
+        4 召唤          5 镰刀外观与 HUD
+]]
 AddCSLuaFile()
 
 SWEP.Base = "weapon_zs_scythe"
@@ -11,42 +26,79 @@ SWEP.PrintName = "" .. translate.Get("weapon_zs_deathscythe")
 SWEP.Description = "" .. translate.Get("weapon_zs_deathscythe_description")
 SWEP.HoldType = "melee2"
 
-SWEP.MeleeDamage = 70
+SWEP.ZombieOnly = true
+SWEP.AllowQualityWeapons = false
+
+SWEP.MeleeDamage = 40
 SWEP.MeleeRange = 90
 SWEP.MeleeSize = 4
 SWEP.MeleeKnockBack = 0
 SWEP.Primary.Delay = 1.1
 
-SWEP.TeleportRange = 1500
-SWEP.TeleportDuration = 15
-SWEP.TeleportPullRadius = 45
-SWEP.TeleportCooldown = 15
-SWEP.SummonDelay = 20
+SWEP.Secondary.Automatic = false
+
+SWEP.TeleportRange = 1200
+SWEP.PullSlowTime = 2
+SWEP.PullRootTime = 0.55
+SWEP.TeleportPullRadius = 56
+SWEP.TeleportCooldown = 12
+SWEP.TeleportFailCooldown = 6
+SWEP.SummonDelay = 18
 SWEP.SummonCount = 2
+SWEP.MaxGuards = 4
 
 -- 传送状态需要显式注册 DT。
-	-- 注意不能占用 0 号槽，因为基类 weapon_zs_basemelee 已用它同步 PowerCombo。
-	function SWEP:SetupDataTables()
-		self.BaseClass.SetupDataTables(self)
-		self:NetworkVar("Entity", 1, "TeleportTarget")
-		self:NetworkVar("Float", 2, "TeleportEndTime")
-		self:NetworkVar("Float", 3, "TeleportStartTime")
-	end
+-- 注意不能占用 0 号槽，因为基类 weapon_zs_basemelee 已用它同步 PowerCombo。
+-- Float 4 是基类 ParryTime，牵引冷却用 Float 5，召唤冷却用 Float 6。
+function SWEP:SetupDataTables()
+	self.BaseClass.SetupDataTables(self)
+	self:NetworkVar("Entity", 1, "TeleportTarget")
+	self:NetworkVar("Float", 2, "TeleportEndTime")
+	self:NetworkVar("Float", 3, "TeleportStartTime")
+	self:NetworkVar("Float", 5, "TeleportReady")
+	self:NetworkVar("Float", 6, "SummonReady")
+end
 
 local math_random = math.random
+local math_Clamp = math.Clamp
+local math_Round = math.Round
+local math_cos = math.cos
+local math_sin = math.sin
+local math_rad = math.rad
 local CurTime = CurTime
+local IsValid = IsValid
+local ents_FindByClass = ents.FindByClass
+local player_GetAll = player.GetAll
+local util_TraceHull = util.TraceHull
 
--- 是否正在传送
 function SWEP:IsTeleporting()
 	return self:GetTeleportEndTime() > CurTime()
 end
 
--- R键：传送 / 再按取消
+---@param victim Player
+---@return boolean
+function SWEP:CanTargetHuman(victim)
+	if not (IsValid(victim) and victim:IsValidLivingHuman()) then
+		return false
+	end
+	if victim.GetStatus and IsValid(victim:GetStatus("zsdowned")) then
+		return false
+	end
+	return true
+end
+
+-- R键：开始牵引 / 再按取消
 function SWEP:Reload()
 	local owner = self:GetOwner()
-	if not owner:IsValid() then
+	if not IsValid(owner) then
 		return
 	end
+
+	local now = CurTime()
+	if (self.NextReloadToggle or 0) > now then
+		return
+	end
+	self.NextReloadToggle = now + 0.35
 
 	if SERVER and self:IsTeleporting() then
 		self:StopTeleport("cancel")
@@ -61,7 +113,7 @@ function SWEP:Reload()
 		return
 	end
 
-	if CurTime() < (self.NextTeleport or 0) then
+	if now < (self:GetTeleportReady() or 0) then
 		return
 	end
 
@@ -73,7 +125,9 @@ function SWEP:Reload()
 	self:StartTeleport(victim)
 end
 
--- Think 只做安全兜底，正常结束由服务器计时器负责
+function SWEP:SecondaryAttack()
+end
+
 function SWEP:Think()
 	self.BaseClass.Think(self)
 
@@ -84,7 +138,12 @@ function SWEP:Think()
 	local owner = self:GetOwner()
 	local victim = self:GetTeleportTarget()
 
-	if not (owner:IsValid() and victim:IsValid() and victim:IsValidLivingHuman()) then
+	if not (IsValid(owner) and owner:Alive() and owner:Team() == TEAM_UNDEAD) then
+		self:StopTeleport("invalid")
+		return
+	end
+
+	if not self:CanTargetHuman(victim) then
 		self:StopTeleport("invalid")
 	end
 end
@@ -99,16 +158,16 @@ end
 function SWEP:OnRemove()
 	if SERVER then
 		self:StopTeleport("remove")
-	elseif self.BaseClass.OnRemove then
+	end
+	if self.BaseClass.OnRemove then
 		self.BaseClass.OnRemove(self)
 	end
 end
 
 if SERVER then
-	-- 开始传送：冻结双方、同步 HUD 数据，并用计时器保证结束
 	function SWEP:StartTeleport(victim)
 		local owner = self:GetOwner()
-		if not (owner:IsValid() and victim:IsValid() and victim:IsValidLivingHuman()) then
+		if not (IsValid(owner) and owner:Alive() and self:CanTargetHuman(victim)) then
 			return false
 		end
 
@@ -117,9 +176,10 @@ if SERVER then
 		end
 
 		local starttime = CurTime()
-		local endtime = starttime + self.TeleportDuration
+		local duration = self.PullSlowTime + self.PullRootTime
+		local endtime = starttime + duration
 
-		self.NextTeleport = endtime + self.TeleportCooldown
+		self:SetTeleportReady(endtime)
 		self.TeleportOwner = owner
 		self.TeleportVictim = victim
 
@@ -127,61 +187,92 @@ if SERVER then
 		self:SetTeleportEndTime(endtime)
 		self:SetTeleportStartTime(starttime)
 
-		owner:Freeze(true)
-		victim:Freeze(true)
+		-- 不用 Freeze：Freeze 会禁攻击，这是旧牵引的已知 bug
+		victim:GiveStatus("deathpull", duration + 0.2)
 
-		-- 双方 HUD 进度条数据
 		owner:SetNWBool("DeathTeleportIsOwner", true)
 		victim:SetNWBool("DeathTeleportIsOwner", false)
 		owner:SetNWFloat("DeathTeleportStartTime", starttime)
 		owner:SetNWFloat("DeathTeleportEndTime", endtime)
 		victim:SetNWFloat("DeathTeleportStartTime", starttime)
 		victim:SetNWFloat("DeathTeleportEndTime", endtime)
-		
-		-- 设置死神信息供客户端绘制方向指示
 		victim:SetNWEntity("DeathScytheOwner", owner)
 
-		-- 服务器计时器：到点必定完成并解冻
-		self.TeleportTimerId = "deathscythe_teleport_" .. self:EntIndex() .. "_" .. tostring(self)
-		timer.Create(self.TeleportTimerId, self.TeleportDuration, 1, function()
-			if self:IsValid() then
+		self.TeleportTimerId = "deathscythe_teleport_" .. self:EntIndex()
+		timer.Create(self.TeleportTimerId, duration, 1, function()
+			if IsValid(self) then
 				self:FinishTeleport()
 			end
 		end)
 
-		owner:EmitSound("hl1/ambience/particle_suck1.wav", 75, 120)
+		owner:EmitSound("hl1/ambience/particle_suck1.wav", 80, 110)
+		victim:EmitSound("ambient/levels/citadel/weapon_disintegrate2.wav", 75, 90)
 		return true
 	end
 
-	-- 完成传送：传送目标后再统一收尾
 	function SWEP:FinishTeleport()
-		-- 计时器到点即视为完成；不要用 IsTeleporting() 判断，
-		-- 因为 timer 触发时 endtime 可能刚好已经 <= CurTime，IsTeleporting() 会返回 false。
-		if not self.TeleportVictim and not (self:GetTeleportTarget() and self:GetTeleportTarget():IsValid()) then
+		if not self.TeleportVictim and not (self:GetTeleportTarget() and IsValid(self:GetTeleportTarget())) then
 			return
 		end
 
 		local owner = self:GetOwner()
-		if not (owner and owner:IsValid()) then
+		if not IsValid(owner) then
 			owner = self.TeleportOwner
 		end
 		local victim = self:GetTeleportTarget()
-		if not (victim and victim:IsValid()) then
+		if not IsValid(victim) then
 			victim = self.TeleportVictim
 		end
 
-		if owner and owner:IsValid() and victim and victim:IsValid() and victim:IsValidLivingHuman() then
-			self:TeleportTargetToOwner(owner, victim)
-			
-			-- 播放传送完成音效
-			owner:EmitSound("hl1/fvox/activated.wav", 75, 100)
-			victim:EmitSound("hl1/fvox/panic01.wav", 75, 120)
+		local pulled = false
+		if IsValid(owner) and owner:Alive() and self:CanTargetHuman(victim) then
+			local distSqr = owner:GetPos():DistToSqr(victim:GetPos())
+			local maxRange = self.TeleportRange * 1.15
+			if distSqr <= maxRange * maxRange then
+				local oldpos = victim:WorldSpaceCenter()
+				self:TeleportTargetToOwner(owner, victim)
+				pulled = true
+				owner:EmitSound("hl1/fvox/activated.wav", 75, 100)
+				victim:EmitSound("hl1/fvox/panic01.wav", 75, 120)
+
+				local effectdata = EffectData()
+				effectdata:SetOrigin(oldpos)
+				effectdata:SetNormal(owner:GetUp())
+				effectdata:SetEntity(victim)
+				util.Effect("death_shade", effectdata, true, true)
+
+				effectdata:SetOrigin(victim:WorldSpaceCenter())
+				util.Effect("death_shade", effectdata, true, true)
+			end
+		end
+
+		if pulled then
+			self:SetTeleportReady(CurTime() + self.TeleportCooldown)
+		else
+			self:SetTeleportReady(CurTime() + self.TeleportFailCooldown)
+			if IsValid(owner) then
+				owner:EmitSound("buttons/button10.wav", 70, 80)
+			end
 		end
 
 		self:StopTeleport("finish")
 	end
 
-	-- 统一收尾：移除计时器、解除双方冻结、清空状态
+	function SWEP:ClearVictimPull(victim)
+		if not IsValid(victim) then
+			return
+		end
+		victim:Freeze(false)
+		local status = victim.GetStatus and victim:GetStatus("deathpull")
+		if IsValid(status) then
+			status:Remove()
+		end
+		victim:SetNWBool("DeathTeleportIsOwner", false)
+		victim:SetNWFloat("DeathTeleportStartTime", 0)
+		victim:SetNWFloat("DeathTeleportEndTime", 0)
+		victim:SetNWEntity("DeathScytheOwner", NULL)
+	end
+
 	function SWEP:StopTeleport(reason)
 		if self.TeleportTimerId then
 			if timer.Exists(self.TeleportTimerId) then
@@ -191,25 +282,17 @@ if SERVER then
 		end
 
 		local victim = self:GetTeleportTarget()
-		if not (victim and victim:IsValid()) then
+		if not IsValid(victim) then
 			victim = self.TeleportVictim
 		end
-
-		if victim and victim:IsValid() then
-			victim:Freeze(false)
-			victim:SetNWBool("DeathTeleportIsOwner", false)
-			victim:SetNWFloat("DeathTeleportStartTime", 0)
-			victim:SetNWFloat("DeathTeleportEndTime", 0)
-			victim:SetNWEntity("DeathScytheOwner", NULL)
-		end
+		self:ClearVictimPull(victim)
 
 		local owner = self:GetOwner()
-		if not (owner and owner:IsValid()) then
+		if not IsValid(owner) then
 			owner = self.TeleportOwner
 		end
 
-		if owner and owner:IsValid() then
-			owner:Freeze(false)
+		if IsValid(owner) then
 			owner:SetNWBool("DeathTeleportIsOwner", false)
 			owner:SetNWFloat("DeathTeleportStartTime", 0)
 			owner:SetNWFloat("DeathTeleportEndTime", 0)
@@ -220,21 +303,27 @@ if SERVER then
 		self:SetTeleportTarget(NULL)
 		self:SetTeleportEndTime(0)
 		self:SetTeleportStartTime(0)
+
+		if reason ~= "finish" and reason ~= "restart" then
+			self:SetTeleportReady(CurTime() + self.TeleportFailCooldown)
+		end
 	end
 
-	-- 找准星方向上的一个可传送目标
 	function SWEP:FindTeleportTarget()
 		local owner = self:GetOwner()
-		local ent = owner:CompensatedMeleeTrace(self.TeleportRange, self.MeleeSize).Entity
+		if not IsValid(owner) then
+			return
+		end
 
-		if ent:IsValid() and ent:IsValidLivingHuman() then
+		local tr = owner:CompensatedMeleeTrace(self.TeleportRange, 10)
+		local ent = tr.Entity
+		if self:CanTargetHuman(ent) then
 			return ent
 		end
 	end
 
-	-- 把目标传送到自己周围（严格空地检测，避免卡住）
 	function SWEP:TeleportTargetToOwner(owner, victim)
-		if not (owner:IsValid() and victim:IsValid()) then
+		if not (IsValid(owner) and IsValid(victim)) then
 			return
 		end
 
@@ -243,11 +332,10 @@ if SERVER then
 		local maxs = victim:OBBMaxs()
 		local height = maxs.z - mins.z
 
-		-- 过滤所有玩家，避免传送到别人身上
 		local filter = {owner, victim}
-		for _, pl in ipairs(player.GetAll()) do
+		for _, pl in ipairs(player_GetAll()) do
 			if pl ~= owner and pl ~= victim then
-				table.insert(filter, pl)
+				filter[#filter + 1] = pl
 			end
 		end
 
@@ -258,8 +346,7 @@ if SERVER then
 					local ang = (i - 1) * 30 + math_random() * 8
 					local pos = centerpos + Angle(0, ang, 0):Forward() * curradius
 
-					-- 从上往下找地面；StartSolid 说明候选点本身卡在障碍里，直接跳过
-					local tr = util.TraceHull({
+					local tr = util_TraceHull({
 						start = pos + Vector(0, 0, 96),
 						endpos = pos + Vector(0, 0, -128),
 						mins = mins,
@@ -270,9 +357,7 @@ if SERVER then
 
 					if tr.Hit and not tr.StartSolid and not tr.HitSky and not tr.HitNoDraw then
 						local groundpos = tr.HitPos + Vector(0, 0, 2)
-
-						-- 检查头顶到站立空间是否通畅（没被路障/天花板挡住）
-						local up = util.TraceHull({
+						local up = util_TraceHull({
 							start = groundpos,
 							endpos = groundpos + Vector(0, 0, height + 4),
 							mins = mins,
@@ -287,104 +372,162 @@ if SERVER then
 					end
 				end
 			end
-			return nil
 		end
 
 		local spot = FindSafeSpot(bosspos, self.TeleportPullRadius)
-		-- 周围找不到，就在 boss 面朝方向前方再找
 		if not spot then
 			spot = FindSafeSpot(bosspos + owner:GetAimVector() * 80, self.TeleportPullRadius)
 		end
 
 		if spot then
 			victim:SetPos(spot)
-			victim:SetVelocity(Vector(0, 0, 0))
+			victim:SetLocalVelocity(Vector(0, 0, 0))
 		else
-			victim:SetPos(bosspos + Vector(0, 0, 72))
-			victim:SetVelocity(Vector(0, 0, 0))
+			local fallback = bosspos + owner:GetRight() * 36 + Vector(0, 0, 8)
+			victim:SetPos(fallback)
+			victim:SetLocalVelocity(Vector(0, 0, 0))
 		end
 
-		-- 传送后保险：0.3 秒后若仍卡在固体里，再找一次空位
+		local victimIndex = victim:EntIndex()
 		timer.Simple(0.3, function()
-			if not (self:IsValid() and victim:IsValid()) then return end
+			if not IsValid(self) then
+				return
+			end
+			local stuckVictim = Entity(victimIndex)
+			if not (IsValid(stuckVictim) and stuckVictim:Alive()) then
+				return
+			end
 
-			local stuck = util.TraceHull({
-				start = victim:GetPos(),
-				endpos = victim:GetPos() + Vector(0, 0, 1),
+			local stuck = util_TraceHull({
+				start = stuckVictim:GetPos(),
+				endpos = stuckVictim:GetPos() + Vector(0, 0, 1),
 				mins = mins,
 				maxs = maxs,
-				filter = victim,
+				filter = stuckVictim,
 				mask = MASK_PLAYERSOLID,
 			})
 
 			if stuck.StartSolid then
-				local respot = FindSafeSpot(bosspos, self.TeleportPullRadius)
+				local respot = FindSafeSpot(IsValid(owner) and owner:GetPos() or bosspos, self.TeleportPullRadius)
 				if respot then
-					victim:SetPos(respot)
-					victim:SetVelocity(Vector(0, 0, 0))
+					stuckVictim:SetPos(respot)
+					stuckVictim:SetLocalVelocity(Vector(0, 0, 0))
 				end
 			end
 		end)
 	end
-end
 
--- 右键：召唤2个强化骷髅
-function SWEP:SecondaryAttack()
-	local owner = self:GetOwner()
-	if not owner:IsValid() then
-		return
-	end
-	if CurTime() < self:GetNextSecondaryFire() then
-		return
-	end
-	self:SetNextSecondaryFire(CurTime() + self.SummonDelay)
-
-	if CLIENT then
-		return
+	function SWEP:CountOwnedGuards(owner)
+		local count = 0
+		local guards = ents_FindByClass("prop_deathguard")
+		for i = 1, #guards do
+			local guard = guards[i]
+			if IsValid(guard) and guard.GuardOwner == owner then
+				count = count + 1
+			end
+		end
+		return count
 	end
 
-	owner:EmitSound("npc/zombie/zombie_voice_idle" .. math_random(14) .. ".wav", 75, 60)
-	owner.LastRangedAttack = CurTime()
-
-	local shootpos = owner:GetShootPos()
-	local aimvec = owner:GetAimVector()
-	local right = owner:EyeAngles():Right()
-
-	for i = 1, self.SummonCount do
-		local spread = i == 1 and -0.15 or 0.15
-		self:ThrowSkeletonNest(owner, shootpos, aimvec + right * spread)
-	end
-end
-
-function SWEP:ThrowSkeletonNest(owner, shootpos, veldir)
-	if not SERVER then
-		return
-	end
-
-	local ent = ents.Create("prop_thrownskeleton")
-	if not ent:IsValid() then
-		return
+	function SWEP:FindGuardSpot(owner, side)
+		local origin = owner:GetPos()
+		local pos = origin + owner:GetRight() * (42 * side) + owner:GetForward() * 28
+		local tr = util.TraceHull({
+			start = pos + Vector(0, 0, 48),
+			endpos = pos - Vector(0, 0, 80),
+			mins = Vector(-16, -16, 0),
+			maxs = Vector(16, 16, 72),
+			filter = owner,
+			mask = MASK_NPCSOLID,
+		})
+		if tr.Hit and not tr.StartSolid then
+			return tr.HitPos + Vector(0, 0, 2)
+		end
+		return origin + owner:GetRight() * (36 * side)
 	end
 
-	ent:SetPos(shootpos)
-	ent:SetAngles(AngleRand())
-	ent:SetOwner(owner)
-	ent:Spawn()
+	function SWEP:TrySummonGuards()
+		local owner = self:GetOwner()
+		if not (IsValid(owner) and owner:Alive() and owner:Team() == TEAM_UNDEAD) then
+			return false
+		end
+		if self:IsTeleporting() then
+			return false
+		end
 
-	local phys = ent:GetPhysicsObject()
-	if phys:IsValid() then
-		phys:Wake()
-		phys:SetVelocityInstantaneous(veldir:GetNormalized() * 700)
-		phys:AddAngleVelocity(VectorRand() * math.Rand(200, 300))
-		ent:SetPhysicsAttacker(owner)
+		local now = CurTime()
+		if now < (self:GetSummonReady() or 0) then
+			return false
+		end
+
+		local living = self:CountOwnedGuards(owner)
+		if living + self.SummonCount > self.MaxGuards then
+			return false
+		end
+
+		self:SetSummonReady(now + self.SummonDelay)
+		owner:EmitSound("npc/zombie/zombie_voice_idle" .. math_random(14) .. ".wav", 75, 55)
+		owner:EmitSound("physics/concrete/concrete_break2.wav", 78, 70)
+
+		for i = 1, self.SummonCount do
+			local side = i == 1 and -1 or 1
+			local guard = ents.Create("prop_deathguard")
+			if IsValid(guard) then
+				guard:SetPos(self:FindGuardSpot(owner, side))
+				guard:SetAngles(Angle(0, owner:EyeAngles().yaw, 0))
+				guard:Spawn()
+				guard:SetGuardOwner(owner)
+			end
+		end
+		return true
 	end
+
+	concommand.Add("zs_death_summon", function(pl)
+		if not (IsValid(pl) and pl:Alive() and pl:Team() == TEAM_UNDEAD) then
+			return
+		end
+		local classtab = pl:GetZombieClassTable()
+		if not classtab or classtab.Name ~= "Death" then
+			return
+		end
+		local wep = pl:GetActiveWeapon()
+		if IsValid(wep) and wep.TrySummonGuards then
+			wep:TrySummonGuards()
+		end
+	end)
 end
 
 if not CLIENT then
 	return
 end
 
--- 传送时隐藏武器模型：第一人称直接跳过视图模型绘制（VElements 随之隐藏）
+-- 死神镰刀外观：公开形象里刃长大约是可见柄长的一半到三分之一；这里沿用原 SCK 长柄，把刃加长并改成暗紫金属
+SWEP.VElements = {
+	["stick1+++"] = { type = "Model", model = "models/Gibs/HGIBS_spine.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0, -0.327, -11.448), angle = Angle(0, 0, 180), size = Vector(0.7, 0.7, 1.35), color = Color(42, 28, 48, 255), surpresslightning = false, material = "models/cs_italy/pwtrim2", skin = 0, bodygroup = {} },
+	["stick1+"] = { type = "Model", model = "models/Gibs/HGIBS_spine.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0, 2.653, 19.566), angle = Angle(0, 0, 180), size = Vector(0.7, 0.7, 1.35), color = Color(42, 28, 48, 255), surpresslightning = false, material = "models/cs_italy/pwtrim2", skin = 0, bodygroup = {} },
+	["BLADE"] = { type = "Model", model = "models/gibs/manhack_gib05.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0.056, 15.0, 35.8), angle = Angle(-166.478, 90, 90), size = Vector(2.45, 0.95, 2.45), color = Color(70, 40, 90, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["BLADE+++"] = { type = "Model", model = "models/gibs/manhack_gib05.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0.056, 13.4, 31.2), angle = Angle(-174.937, 90, 90), size = Vector(2.15, 0.9, 2.15), color = Color(55, 30, 75, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["BLADE++"] = { type = "Model", model = "models/gibs/manhack_gib05.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0.056, 13.8, 33.1), angle = Angle(-171.433, 90, 90), size = Vector(2.2, 0.92, 2.2), color = Color(62, 34, 82, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["stick1"] = { type = "Model", model = "models/Gibs/HGIBS_spine.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "", pos = Vector(3.157, 1.488, 2.286), angle = Angle(180, 78.477, -7.24), size = Vector(0.7, 0.7, 1.35), color = Color(42, 28, 48, 255), surpresslightning = false, material = "models/cs_italy/pwtrim2", skin = 0, bodygroup = {} },
+	["stick1++"] = { type = "Model", model = "models/Gibs/HGIBS_spine.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0.056, 1.58, 34.312), angle = Angle(180, 0, 0), size = Vector(0.9, 0.72, 1.3), color = Color(42, 28, 48, 255), surpresslightning = false, material = "models/cs_italy/pwtrim2", skin = 0, bodygroup = {} },
+	["BACK"] = { type = "Model", model = "models/Gibs/helicopter_brokenpiece_03.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0.141, 0.136, 33.291), angle = Angle(7.782, -90, 99.166), size = Vector(0.07, 0.3, 0.07), color = Color(90, 50, 110, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["BLADE+"] = { type = "Model", model = "models/gibs/manhack_gib05.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0.056, 14.0, 34.2), angle = Angle(-166.478, 90, 90), size = Vector(2.3, 0.95, 2.3), color = Color(80, 42, 100, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["SAW"] = { type = "Model", model = "models/props_junk/sawblade001a.mdl", bone = "ValveBiped.Bip01_Spine4", rel = "stick1", pos = Vector(0.2, 8.4, 33.6), angle = Angle(0, 90, 78), size = Vector(0.42, 0.42, 0.42), color = Color(90, 50, 120, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+}
+
+SWEP.WElements = {
+	["blade++++"] = { type = "Model", model = "models/gibs/manhack_gib05.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0.056, 13.4, 31.2), angle = Angle(-174.937, 90, 90), size = Vector(2.15, 0.9, 2.15), color = Color(55, 30, 75, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["pole+"] = { type = "Model", model = "models/Gibs/HGIBS_spine.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0, 2.812, 19.566), angle = Angle(0, 0, 180), size = Vector(0.7, 0.7, 1.35), color = Color(42, 28, 48, 255), surpresslightning = false, material = "models/cs_italy/pwtrim2", skin = 0, bodygroup = {} },
+	["blade++"] = { type = "Model", model = "models/gibs/manhack_gib05.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0.056, 14.0, 34.2), angle = Angle(-166.478, 90, 90), size = Vector(2.3, 0.95, 2.3), color = Color(80, 42, 100, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["blade+"] = { type = "Model", model = "models/gibs/manhack_gib05.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0.056, 15.0, 35.8), angle = Angle(-166.478, 90, 90), size = Vector(2.45, 0.95, 2.45), color = Color(70, 40, 90, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["blade+++"] = { type = "Model", model = "models/gibs/manhack_gib05.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0.056, 13.8, 33.1), angle = Angle(-171.433, 90, 90), size = Vector(2.2, 0.92, 2.2), color = Color(62, 34, 82, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["pole++"] = { type = "Model", model = "models/Gibs/HGIBS_spine.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0.056, 1.58, 34.312), angle = Angle(180, 0, 0), size = Vector(0.9, 0.72, 1.3), color = Color(42, 28, 48, 255), surpresslightning = false, material = "models/cs_italy/pwtrim2", skin = 0, bodygroup = {} },
+	["back"] = { type = "Model", model = "models/Gibs/helicopter_brokenpiece_03.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0.141, 0.136, 33.291), angle = Angle(7.782, -90, 99.166), size = Vector(0.07, 0.3, 0.07), color = Color(90, 50, 110, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+	["pole"] = { type = "Model", model = "models/Gibs/HGIBS_spine.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "", pos = Vector(3.213, 1.246, 2.063), angle = Angle(177.371, 63.734, -7.24), size = Vector(0.7, 0.7, 1.35), color = Color(42, 28, 48, 255), surpresslightning = false, material = "models/cs_italy/pwtrim2", skin = 0, bodygroup = {} },
+	["pole+++"] = { type = "Model", model = "models/Gibs/HGIBS_spine.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0, -0.327, -11.448), angle = Angle(0, 0, 180), size = Vector(0.7, 0.7, 1.35), color = Color(42, 28, 48, 255), surpresslightning = false, material = "models/cs_italy/pwtrim2", skin = 0, bodygroup = {} },
+	["saw"] = { type = "Model", model = "models/props_junk/sawblade001a.mdl", bone = "ValveBiped.Bip01_R_Hand", rel = "pole", pos = Vector(0.2, 8.4, 33.6), angle = Angle(0, 90, 78), size = Vector(0.42, 0.42, 0.42), color = Color(90, 50, 120, 255), surpresslightning = false, material = "models/props_canal/metalwall005b", skin = 0, bodygroup = {} },
+}
+
 function SWEP:PreDrawViewModel(vm)
 	if self:IsTeleporting() then
 		return true
@@ -395,7 +538,6 @@ function SWEP:PreDrawViewModel(vm)
 	end
 end
 
--- 传送时隐藏武器模型：第三人称跳过世界模型与 WElements 绘制
 function SWEP:DrawWorldModel()
 	if self:IsTeleporting() then
 		return
@@ -404,142 +546,208 @@ function SWEP:DrawWorldModel()
 	self.BaseClass.DrawWorldModel(self)
 end
 
--- 移除继承的R键格挡HUD
 function SWEP:DrawBlockHUD() end
-
 function SWEP:DrawMeleeHud() end
-
+function SWEP:DrawCustomHUD() end
 function SWEP:CooldownRingBinding2()
 	return 0
 end
 
--- 传送进度条绘制辅助
-local function DrawTeleportProgressBar(progress, color, text)
+function SWEP:DrawHUD()
+	self.BaseClass.DrawHUD(self)
+
+	local owner = self:GetOwner()
+	if not (IsValid(owner) and owner == MySelf) then
+		return
+	end
+
+	local scale = BetterScreenScale()
+	local now = CurTime()
+	local teleLeft = math.max((self:GetTeleportReady() or 0) - now, 0)
+	local summonLeft = math.max((self:GetSummonReady() or 0) - now, 0)
+	local x = ScrW() * 0.5
+	local y = ScrH() - 118 * scale
+	local colWait = self._DeathCdWait or Color(180, 140, 220, 230)
+	local colReady = self._DeathCdReady or Color(210, 210, 210, 230)
+	self._DeathCdWait = colWait
+	self._DeathCdReady = colReady
+
+	draw.SimpleText(
+		translate.Get("death_scythe_cd_tele") .. "  " .. (teleLeft > 0 and string.format("%.1f", teleLeft) or translate.Get("death_scythe_ready")),
+		"ZSHUDFontSmallerNS",
+		x - 90 * scale,
+		y,
+		teleLeft > 0 and colWait or colReady,
+		TEXT_ALIGN_CENTER,
+		TEXT_ALIGN_BOTTOM
+	)
+	draw.SimpleText(
+		translate.Get("death_scythe_cd_summon") .. "  " .. (summonLeft > 0 and string.format("%.1f", summonLeft) or translate.Get("death_scythe_ready")),
+		"ZSHUDFontSmallerNS",
+		x + 90 * scale,
+		y,
+		summonLeft > 0 and colWait or colReady,
+		TEXT_ALIGN_CENTER,
+		TEXT_ALIGN_BOTTOM
+	)
+end
+
+local colBarBg = Color(0, 0, 0, 200)
+local colBarEdge = Color(255, 255, 255, 60)
+local colBarText = Color(255, 255, 255, 235)
+local colOwnerBar = Color(120, 30, 160, 220)
+local colVictimBar = Color(120, 20, 20, 220)
+local matReaper = Material("zombiesurvival/reaper.png")
+local matGlow = Material("sprites/glow04_noz")
+
+local function DrawTeleportProgressBar(progress, color, text, hint)
+	local scale = BetterScreenScale()
 	local w = ScrW() * 0.3
-	local h = 20
+	local h = 18 * scale
 	local x = ScrW() * 0.5 - w * 0.5
 	local y = ScrH() * 0.35
 
-	surface.SetDrawColor(0, 0, 0, 200)
+	surface.SetDrawColor(colBarBg)
 	surface.DrawRect(x - 2, y - 2, w + 4, h + 4)
-
-	surface.SetDrawColor(color.r, color.g, color.b, color.a)
+	surface.SetDrawColor(color)
 	surface.DrawRect(x, y, w * progress, h)
-
-	surface.SetDrawColor(255, 255, 255, 60)
+	surface.SetDrawColor(colBarEdge)
 	surface.DrawOutlinedRect(x - 2, y - 2, w + 4, h + 4)
 
 	if text then
-		draw.SimpleText(
-			text,
-			"ZSWeaponDefaultFont",
-			ScrW() * 0.5,
-			y - 8,
-			Color(255, 255, 255, 235),
-			TEXT_ALIGN_CENTER,
-			TEXT_ALIGN_BOTTOM
-		)
+		draw.SimpleText(text, "ZSHUDFontSmallerNS", ScrW() * 0.5, y - 8, colBarText, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM)
+	end
+	if hint then
+		draw.SimpleText(hint, "ZSHUDFontSmallestNS", ScrW() * 0.5, y + h + 6, colBarText, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
 	end
 end
 
--- 死神本人与被传送玩家的进度条（双方都有）
+local function DrawReaperPortrait(x, y, size)
+	surface.SetDrawColor(0, 0, 0, 200)
+	surface.DrawRect(x - size * 0.5 - 2, y - size * 0.5 - 2, size + 4, size + 4)
+	surface.SetMaterial(matReaper)
+	surface.SetDrawColor(255, 255, 255, 255)
+	surface.DrawTexturedRect(x - size * 0.5, y - size * 0.5, size, size)
+end
+
 hook.Add("HUDPaint", "DeathTeleportProgress", function()
 	if not MySelf or not MySelf:IsValid() then
 		return
 	end
 
 	local endtime = MySelf:GetNWFloat("DeathTeleportEndTime", 0)
-	if endtime <= CurTime() then
+	local now = CurTime()
+	if endtime <= now then
 		return
 	end
 
 	local starttime = MySelf:GetNWFloat("DeathTeleportStartTime", 0)
-	local progress = math.Clamp((CurTime() - starttime) / math.max(endtime - starttime, 0.001), 0, 1)
+	local progress = math_Clamp((now - starttime) / math.max(endtime - starttime, 0.001), 0, 1)
 
 	if MySelf:GetNWBool("DeathTeleportIsOwner", false) then
-		DrawTeleportProgressBar(progress, Color(120, 30, 160, 220), "传送中 - 按 R 取消")
+		DrawTeleportProgressBar(progress, colOwnerBar, translate.Get("death_teleport_owner"))
 	else
-		DrawTeleportProgressBar(progress, Color(120, 20, 20, 220), "被死神传送了！")
+		DrawTeleportProgressBar(progress, colVictimBar, translate.Get("death_teleport_victim"), translate.Get("death_teleport_victim_hint"))
 	end
 end)
 
--- 为被传送的玩家绘制死神方向指示
 hook.Add("HUDPaint", "DeathTeleportDirectionIndicator", function()
 	if not MySelf or not MySelf:IsValid() then
 		return
 	end
 
-	-- 检查当前是否是被传送状态
 	local endtime = MySelf:GetNWFloat("DeathTeleportEndTime", 0)
 	if endtime <= CurTime() then
 		return
 	end
+	if MySelf:GetNWBool("DeathTeleportIsOwner", false) then
+		return
+	end
 
-	-- 只在被传送时显示方向指示
-	if not MySelf:GetNWBool("DeathTeleportIsOwner", false) then
-		local deathScythePlayer = MySelf:GetNWEntity("DeathScytheOwner", NULL)
-		
-		if deathScythePlayer and deathScythePlayer:IsValid() then
-			-- 获取死神的位置
-			local deathPos = deathScythePlayer:EyePos()
-			local myPos = MySelf:EyePos()
-			
-			-- 计算屏幕位置
-			local deathScreenPos = deathPos:ToScreen()
-			local myScreenX = ScrW() * 0.5
-			local myScreenY = ScrH() * 0.5
-			
-			-- 如果死神不在屏幕内，绘制方向指示
-			if deathScreenPos.x < 0 or deathScreenPos.x > ScrW() or deathScreenPos.y < 0 or deathScreenPos.y > ScrH() then
-				-- 计算方向角度
-				local angle = math.atan2(deathPos.y - myPos.y, deathPos.x - myPos.x)
-				
-				-- 在屏幕边缘绘制指示箭头
-				local arrowDistance = 100
-				local arrowX = myScreenX + math.cos(angle) * arrowDistance
-				local arrowY = myScreenY + math.sin(angle) * arrowDistance
-				
-			-- 绘制背景圆圈
-			surface.SetDrawColor(0, 0, 0, 180)
-			surface.DrawCircle(arrowX, arrowY, 30, 0, 0, 0)
+	local deathBoss = MySelf:GetNWEntity("DeathScytheOwner", NULL)
+	if not IsValid(deathBoss) then
+		return
+	end
 
-			-- 绘制外圈
-			surface.SetDrawColor(255, 50, 50, 255)
-			surface.DrawCircle(arrowX, arrowY, 30, 255, 50, 50)
-				
-				-- 绘制箭头
-				local arrowSize = 15
-				local arrowAngle1 = angle + math.pi * 0.8
-				local arrowAngle2 = angle - math.pi * 0.8
-				
-				local arrowX1 = arrowX + math.cos(arrowAngle1) * arrowSize
-				local arrowY1 = arrowY + math.sin(arrowAngle1) * arrowSize
-				local arrowX2 = arrowX + math.cos(arrowAngle2) * arrowSize
-				local arrowY2 = arrowY + math.sin(arrowAngle2) * arrowSize
-				
-				surface.SetDrawColor(255, 50, 50, 255)
-				surface.DrawLine(arrowX, arrowY, arrowX1, arrowY1)
-				surface.DrawLine(arrowX, arrowY, arrowX2, arrowY2)
-				surface.DrawLine(arrowX1, arrowY1, arrowX2, arrowY2)
-				
-				-- 绘制死神图标
-				draw.SimpleText("☠", "DermaLarge", arrowX, arrowY, Color(255, 255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-			else
-				-- 如果死神在屏幕内，绘制距离指示
-				local distance = myPos:Distance(deathPos)
-				local screenPos = deathPos:ToScreen()
-				
-			-- 绘制背景圆圈
-			surface.SetDrawColor(0, 0, 0, 180)
-			surface.DrawCircle(screenPos.x, screenPos.y, 25, 0, 0, 0)
+	local deathPos = deathBoss:EyePos()
+	local myPos = MySelf:EyePos()
+	local screenPos = deathPos:ToScreen()
+	local cx = ScrW() * 0.5
+	local cy = ScrH() * 0.5
+	local scale = BetterScreenScale()
+	local distance = myPos:Distance(deathPos)
+	local icon = 36 * scale
 
-			-- 绘制外圈
-			surface.SetDrawColor(255, 50, 50, 255)
-			surface.DrawCircle(screenPos.x, screenPos.y, 25, 255, 50, 50)
-				
-				-- 绘制距离文字
-				draw.SimpleText(math.Round(distance) .. "m", "ZSWeaponDefaultFont", screenPos.x, screenPos.y + 35, Color(255, 255, 255, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+	if not screenPos.visible then
+		local eyeYaw = MySelf:EyeAngles().yaw
+		local toYaw = (deathPos - myPos):Angle().yaw
+		local yawDiff = math_rad(math.AngleDifference(toYaw, eyeYaw))
+		local arrowDistance = 120 * scale
+		local arrowX = cx + math_sin(yawDiff) * arrowDistance
+		local arrowY = cy - math_cos(yawDiff) * arrowDistance
+
+		DrawReaperPortrait(arrowX, arrowY, icon)
+		draw.SimpleText(math_Round(distance) .. "u", "ZSHUDFontSmallestNS", arrowX, arrowY + icon * 0.55, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+	else
+		DrawReaperPortrait(screenPos.x, screenPos.y - 28 * scale, icon)
+		draw.SimpleText(math_Round(distance) .. "u", "ZSHUDFontSmallestNS", screenPos.x, screenPos.y + 8 * scale, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+	end
+end)
+
+-- 人类可见：死神在视野内时，头顶画向下箭头
+hook.Add("HUDPaint", "DeathBossHeadArrow", function()
+	if not MySelf or not MySelf:IsValid() or MySelf:Team() ~= TEAM_HUMAN or not MySelf:Alive() then
+		return
+	end
+
+	local players = player_GetAll()
+	for i = 1, #players do
+		local pl = players[i]
+		if IsValid(pl) and pl:Alive() and pl:Team() == TEAM_UNDEAD then
+			local classtab = pl.GetZombieClassTable and pl:GetZombieClassTable()
+			if classtab and classtab.Name == "Death" then
+				local head = pl:EyePos() + Vector(0, 0, 14)
+				local screen = head:ToScreen()
+				if screen.visible then
+					local tr = util.TraceLine({
+						start = MySelf:EyePos(),
+						endpos = head,
+						filter = {MySelf, pl},
+						mask = MASK_SOLID,
+					})
+					if not tr.Hit then
+						local scale = BetterScreenScale()
+						local x, y = screen.x, screen.y - 18 * scale
+						surface.SetDrawColor(180, 40, 220, 230)
+						surface.DrawLine(x, y - 16 * scale, x, y)
+						surface.DrawLine(x, y, x - 8 * scale, y - 8 * scale)
+						surface.DrawLine(x, y, x + 8 * scale, y - 8 * scale)
+						surface.SetMaterial(matGlow)
+						surface.SetDrawColor(200, 60, 255, 180)
+						surface.DrawTexturedRect(x - 8 * scale, y - 8 * scale, 16 * scale, 16 * scale)
+					end
+				end
 			end
 		end
+	end
+end)
+
+local keyHeld = false
+hook.Add("Think", "ZS_DeathSummonKey", function()
+	local uiVisible = gui.IsGameUIVisible() or vgui.GetKeyboardFocus() ~= nil
+	local down = not uiVisible and input.IsKeyDown(KEY_G)
+	if down then
+		if not keyHeld then
+			keyHeld = true
+			local pl = LocalPlayer()
+			if IsValid(pl) and pl:Alive() and pl:Team() == TEAM_UNDEAD then
+				local classtab = pl:GetZombieClassTable()
+				if classtab and classtab.Name == "Death" then
+					RunConsoleCommand("zs_death_summon")
+				end
+			end
+		end
+	else
+		keyHeld = false
 	end
 end)
