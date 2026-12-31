@@ -201,22 +201,18 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 		return aimAngle, forwardSpeed, sideSpeed
 	end
 
-	-- 1. Death Boss: 1200u single-target harvest (NEVER double-tap Reload while channeling!) + skeleton nests
+	-- 1. Death Boss: 1200u single-target pull (NEVER double-tap Reload while pulling!) + G summon guards
 	if traits.death_boss then
 		local isTeleporting = IsValid(wep) and wep.IsTeleporting and wep:IsTeleporting()
 		actions.Reload = false
 		if isTeleporting then
-			-- Stay locked until the harvest channel completes; do NOT press Reload (cancels it!)
-			-- Keep looking at the locked human so a last-moment LOS break is less likely from the bot turning away.
+			-- Stay locked until the pull completes; do NOT press Reload (cancels it!)
 			local locked = wep.GetTeleportTarget and wep:GetTeleportTarget()
 			if IsValid(locked) then
 				local tPos = locked:WorldSpaceCenter()
 				bot:D3bot_AngsRotateTo((tPos - shootPos):Angle(), 0.7)
 				aimAngle = mem.Angs
 			end
-			forwardSpeed = 0
-			sideSpeed = 0
-			actions.Attack = false
 			actions.Attack2 = false
 			return aimAngle, forwardSpeed, sideSpeed
 		end
@@ -226,7 +222,7 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			nextTele = (wep.GetTeleportReady and wep:GetTeleportReady()) or wep.NextTeleport or 0
 		end
 		if nextTele <= now and (vol.NextDeathTeleTry or 0) <= now then
-			local teleTgt = findVisibleHumanInRange(bot, 220, 1150)
+			local teleTgt = findVisibleHumanInRange(bot, 180, 1150)
 			if IsValid(teleTgt) then
 				local tPos = teleTgt:WorldSpaceCenter()
 				local desiredAng = (tPos - shootPos):Angle()
@@ -239,12 +235,12 @@ local function executeClassAbilities(bot, mem, actions, facesHindrance, minorStu
 			end
 		end
 
-		-- Throw reinforced skeleton nests (Attack2) at medium/long range or against barricades
+		-- G summon: two armored guards. Bots cannot press G, so call the same server command.
 		if (vol.NextDeathSummon or 0) <= now then
-			local visHuman = findVisibleHumanInRange(bot, 150, 900)
+			local visHuman = findVisibleHumanInRange(bot, 0, 900)
 			if visHuman or IsValid(mem.BarricadeAttackEntity) then
 				vol.NextDeathSummon = now + 2.0
-				actions.Attack2 = true
+				concommand.Run(bot, "zs_death_summon", {}, "")
 			end
 		end
 		return aimAngle, forwardSpeed, sideSpeed

@@ -440,7 +440,7 @@ local bCmd = makeCmd()
 D3bot.Handlers.Undead_Fallback.UpdateBotCmdFunction(burster, bCmd)
 check(bit.band(bCmd.buttons, IN_ATTACK) == 0, "P0-CLS-02.1 Chem Burster 远距撞墙受阻绝不触发自爆")
 
--- Death 牵引引导期间绝不再按 R 取消
+-- Death 吸取期间绝不再按 R 取消
 local nearHuman = makeHuman(Vector(120, 0, 0), true)
 D3bot.WorldCache._HumansCache = { nearHuman }
 local deathWep = { _valid = true, IsTeleporting = function() return true end, GetTeleportReady = function() return 0 end, GetTeleportTarget = function() return nearHuman end }
@@ -448,7 +448,7 @@ local deathBot = makeBot(4, Vector(0, 0, 0), deathWep)
 deathBot.D3bot_Mem.TgtOrNil = nearHuman
 local dCmd = makeCmd()
 D3bot.Handlers.Undead_Fallback.UpdateBotCmdFunction(deathBot, dCmd)
-check(bit.band(dCmd.buttons, IN_RELOAD) == 0, "P0-CLS-02.2 Death 正在牵引引导期间绝不再按 IN_RELOAD 自毁取消")
+check(bit.band(dCmd.buttons, IN_RELOAD) == 0, "P0-CLS-02.2 Death 正在吸取期间绝不再按 IN_RELOAD 自毁取消")
 
 -- humantraitor 远距绝不放空 120s 穿心剑
 D3bot.WorldCache._HumansCache = { farHuman }
