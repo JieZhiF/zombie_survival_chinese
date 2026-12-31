@@ -45,7 +45,7 @@ local mlock = vgui.Create( "DButton", mlabel )
 mlock:Dock( RIGHT )
 
 local mlabeltext = vgui.Create( "DLabel", mlabel )
-	mlabeltext:SetText( "New viewmodel element:" )
+	mlabeltext:SetText( "新增视模元素:" )
 mlabeltext:Dock(FILL)
 
 -- ==== CreateNote - 在面板上弹出提示通知 ====
@@ -73,7 +73,7 @@ pnewelement:SetTall(20)
 
 	local mnbtn = vgui.Create( "DButton", pnewelement )
 		mnbtn:SetSize( 50, 20 )
-		mnbtn:SetText( "Add" )
+		mnbtn:SetText( "添加" )
 	mnbtn:DockMargin(5,0,0,0)
 	mnbtn:Dock(RIGHT)
 
@@ -226,7 +226,7 @@ local copy_element, copy_hierarchy
 -- ==== node_do_rclick - 节点右键菜单：复制层级结构 ====
 local function node_do_rclick(self)
 	local node_menu = DermaMenu(false, self)
-	node_menu:AddOption("Copy Hierarchy", function()
+	node_menu:AddOption("复制层级", function()
 		--copy our first node first
 		local newnode = copy_element(self.realm, self:GetRoot(), self)
 
@@ -385,6 +385,10 @@ local mtree = vgui.Create( "DTree", pmodels)
 			wep.v_panelCache[lastVisible]:SetVisible(false)
 		end
 		wep.v_panelCache[name]:SetVisible(true)
+		if SCKApplyUIStyle and not wep.v_panelCache[name]._sckStyled then
+			wep.v_panelCache[name]._sckStyled = true
+			SCKApplyUIStyle(wep.v_panelCache[name])
+		end
 
 		lastVisible = name
 		wep.selectedElement = lastVisible
@@ -396,17 +400,17 @@ mtree:Dock(TOP)
 local pbuttons = SimplePanel( pmodels )
 	local rmbtn = vgui.Create( "DButton", pbuttons )
 		rmbtn:SetSize( 160, 25 )
-		rmbtn:SetText( "Remove selected" )
+		rmbtn:SetText( "删除选中" )
 	rmbtn:Dock(LEFT)
 
 	local copybtn = vgui.Create( "DButton", pbuttons )
 		copybtn:SetSize( 160, 25 )
-		copybtn:SetText( "Copy selected" )
+		copybtn:SetText( "复制选中" )
 	copybtn:Dock(RIGHT)
 
 	local importbtn = vgui.Create( "DButton", pbuttons )
 		importbtn:SetTall( 25 )
-		importbtn:SetText( "Import worldmodels" )
+		importbtn:SetText( "从世界模导入" )
 	importbtn:Dock(FILL)
 
 pbuttons:DockMargin(0,5,0,5)
@@ -415,7 +419,7 @@ pbuttons:Dock(TOP)
 -- 粘贴导入入口：解析武器源码中的 SWEP.VElements / SWEP.WElements 片段并一键生成元素
 local ppaste_v = vgui.Create( "DButton", pmodels )
 	ppaste_v:SetTall( 25 )
-	ppaste_v:SetText( "Paste import elements (SWEP.VElements / WElements)" )
+	ppaste_v:SetText( "粘贴导入元素 (SWEP.VElements / WElements)" )
 	ppaste_v:SetTooltip( "Paste weapon lua code containing SWEP.VElements / SWEP.WElements blocks,\nand generate the corresponding view/world elements.\n\n粘贴包含 SWEP.VElements / SWEP.WElements 的武器源码，一键生成对应元素模型。" )
 ppaste_v:DockMargin(0,0,0,5)
 ppaste_v:Dock(TOP)
@@ -452,7 +456,10 @@ end
 local function PanelApplyBackground(panel)
 	if (pCol == 1) then
 		panel:SetPaintBackground(true)
-		panel.Paint = function() surface.SetDrawColor( 85, 85, 85, 255 ) surface.DrawRect( 0, 0, panel:GetWide(), panel:GetTall() ) end
+		panel.Paint = function(self, w, h)
+			surface.SetDrawColor(44, 48, 55, 255)
+			surface.DrawRect(0, 0, w, h)
+		end
 	end
 
 	pCol = (pCol + 1) % 2
@@ -628,7 +635,7 @@ local function CreatePositionModifiers( data, panel )
 	PanelApplyBackground(panel)
 
 	local trlabel = vgui.Create( "DLabel", panel )
-		trlabel:SetText( "Position:" )
+		trlabel:SetText( "位置:" )
 		trlabel:SizeToContents()
 		trlabel:SetWide(45)
 		trlabel:SetMouseInputEnabled( true )
@@ -714,7 +721,7 @@ local function CreateAngleModifiers( data, panel )
 	PanelApplyBackground(panel)
 
 	local anlabel = vgui.Create( "DLabel", panel )
-		anlabel:SetText( "Angle:" )
+		anlabel:SetText( "角度:" )
 		anlabel:SizeToContents()
 		anlabel:SetWide(45)
 		anlabel:SetMouseInputEnabled( true )
@@ -800,7 +807,7 @@ local function CreateSizeModifiers( data, panel, dimensions )
 	PanelApplyBackground(panel)
 
 	local sizelabel = vgui.Create( "DLabel", panel )
-		sizelabel:SetText( "Size:" )
+		sizelabel:SetText( "尺寸:" )
 		sizelabel:SizeToContents()
 		sizelabel:SetWide(45)
 		sizelabel:SetMouseInputEnabled( true )
@@ -912,7 +919,7 @@ local function CreateColorModifiers( data, panel )
 	PanelApplyBackground(panel)
 
 	local collabel = vgui.Create( "DLabel", panel )
-		collabel:SetText( "Color:" )
+		collabel:SetText( "颜色:" )
 		collabel:SizeToContents()
 		collabel:SetWide(45)
 	collabel:Dock(LEFT)
@@ -951,7 +958,7 @@ local function CreateModelModifier( data, panel )
 	panel.data = data
 
 	local pmolabel = vgui.Create( "DLabel", panel )
-		pmolabel:SetText( "Model:" )
+		pmolabel:SetText( "模型:" )
 		pmolabel:SetWide(60)
 		pmolabel:SizeToContentsY()
 	pmolabel:Dock(LEFT)
@@ -963,7 +970,7 @@ local function CreateModelModifier( data, panel )
 
 	local pmmtext = vgui.Create( "DTextEntry", panel )
 		pmmtext:SetMultiline(false)
-		pmmtext:SetTooltip("Path to the model file")
+		pmmtext:SetTooltip("模型文件路径")
 		pmmtext.OnTextChanged = function()
 			local newmod = pmmtext:GetValue()
 			if file.Exists(newmod, "GAME") then
@@ -997,7 +1004,7 @@ local function CreateSpriteModifier( data, panel )
 	panel.data = data
 
 	local pmolabel = vgui.Create( "DLabel", panel )
-		pmolabel:SetText( "Sprite:" )
+		pmolabel:SetText( "精灵:" )
 		pmolabel:SetWide(60)
 		pmolabel:SizeToContentsY()
 	pmolabel:Dock(LEFT)
@@ -1009,7 +1016,7 @@ local function CreateSpriteModifier( data, panel )
 
 	local pmmtext = vgui.Create( "DTextEntry", panel )
 		pmmtext:SetMultiline(false)
-		pmmtext:SetTooltip("Path to the sprite material")
+		pmmtext:SetTooltip("精灵材质路径")
 		pmmtext.OnTextChanged = function()
 			local newsprite = pmmtext:GetValue()
 			if file.Exists("materials/"..newsprite..".vmt", "GAME") then
@@ -1110,7 +1117,7 @@ local function CreateNameLabel(name, panel, world)
 	panel:SetTall(20)
 
 	local pnmlabel = vgui.Create( "DLabel", panel )
-	pnmlabel:SetText("Name: ")
+	pnmlabel:SetText("名称: ")
 	pnmlabel:SizeToContents()
 	pnmlabel:Dock(LEFT)
 
@@ -1242,7 +1249,7 @@ local function CreateMaterialModifier( data, panel )
 	panel:SetTall(20)
 
 	local matlabel = vgui.Create( "DLabel", panel )
-		matlabel:SetText( "Material:" )
+		matlabel:SetText( "材质:" )
 		matlabel:SetWide(60)
 		matlabel:SizeToContentsY()
 	matlabel:Dock(LEFT)
@@ -1254,7 +1261,7 @@ local function CreateMaterialModifier( data, panel )
 
 	local mattext = vgui.Create("DTextEntry", panel )
 		mattext:SetMultiline(false)
-		mattext:SetTooltip("Path to the material file")
+		mattext:SetTooltip("材质文件路径")
 		mattext.OnTextChanged = function()
 			local newmat = mattext:GetValue()
 			local newmatmat = Material(newmat)
@@ -1288,7 +1295,7 @@ local function CreateSLightningModifier( data, panel )
 	panel.data = data
 
 	local lschbox = vgui.Create( "DCheckBoxLabel", panel )
-		lschbox:SetText("Surpress engine lightning")
+		lschbox:SetText("禁用引擎光照")
 		lschbox:SizeToContents()
 		lschbox.OnChange = function()
 			panel.data.surpresslightning = lschbox:GetChecked()
@@ -1316,7 +1323,7 @@ local function CreateBonemergeModifier( data, panel )
 	panel.data = data
 
 	local lschbox = vgui.Create( "DCheckBoxLabel", panel )
-		lschbox:SetText("Enable bonemerge")
+		lschbox:SetText("启用骨骼合并 (bonemerge)")
 		lschbox:SizeToContents()
 		lschbox.OnChange = function()
 			panel.data.bonemerge = lschbox:GetChecked()
@@ -1344,7 +1351,7 @@ local function CreateNocullModifier( data, panel )
 	panel.data = data
 
 	local lschbox = vgui.Create( "DCheckBoxLabel", panel )
-		lschbox:SetText("Disable backface culling")
+		lschbox:SetText("禁用背面剔除 (nocull)")
 		lschbox:SizeToContents()
 		lschbox.OnChange = function()
 			panel.data.nocull = lschbox:GetChecked()
@@ -1372,7 +1379,7 @@ local function CreateHighRenderModifier( data, panel )
 	panel.data = data
 
 	local lschbox = vgui.Create( "DCheckBoxLabel", panel )
-		lschbox:SetText("Force draw element on top of other elements")
+		lschbox:SetText("强制置顶渲染 (highrender)")
 		lschbox:SizeToContents()
 		lschbox.OnChange = function()
 			panel.data.highrender = lschbox:GetChecked()
@@ -1405,13 +1412,13 @@ local function CreateBoneModifier( data, panel, ent, name )
 	panel.data = data
 
 	local pbonelabel = vgui.Create( "DLabel", panel )
-		pbonelabel:SetText( "Bone:" )
+		pbonelabel:SetText( "骨骼:" )
 		pbonelabel:SetWide(60)
 		pbonelabel:SizeToContentsY()
 	pbonelabel:Dock(LEFT)
 
 	local bonebox = vgui.Create( "DComboBox", panel )
-		bonebox:SetTooltip("Bone to parent the selected element to. Is ignored if the 'Relative' field is not empty")
+		bonebox:SetTooltip("元素绑定的骨骼；若“父元素”非空则忽略此项")
 		bonebox.OnSelect = function( p, index, value )
 			-- dont mess shit up if there is a relative already
 			if panel.data.rel == "" then
@@ -1462,13 +1469,13 @@ end
 -- ==== CreateVRelativeModifier - 第一人称相对父级下拉框面板 ====
 local function CreateVRelativeModifier( name, data, panel )
 	local prellabel = vgui.Create( "DLabel", panel )
-		prellabel:SetText( "Relative:" )
+		prellabel:SetText( "父元素:" )
 		prellabel:SetWide(60)
 		prellabel:SizeToContentsY()
 	prellabel:Dock(LEFT)
 
 	local relbox = vgui.Create( "DComboBox", panel )
-		relbox:SetTooltip("Element you want to parent this element to (position and angle become relative). Overrides parenting to a bone if not blank.")
+		relbox:SetTooltip("将此元素挂接到另一个元素下（位置和角度变为相对偏移），会覆盖骨骼绑定")
 		relbox.OnSelect = function( p, index, value )
 			data.rel = value
 		end
@@ -1483,13 +1490,13 @@ end
 -- ==== CreateWRelativeModifier - 第三人称相对父级下拉框面板 ====
 local function CreateWRelativeModifier( name, data, panel )
 	local prellabel = vgui.Create( "DLabel", panel )
-		prellabel:SetText( "Relative:" )
+		prellabel:SetText( "父元素:" )
 		prellabel:SetWide(60)
 		prellabel:SizeToContentsY()
 	prellabel:Dock(LEFT)
 
 	local relbox = vgui.Create( "DComboBox", panel )
-		relbox:SetTooltip("Element you want to parent this element to (position and angle become relative). Overrides parenting to a bone if not blank.")
+		relbox:SetTooltip("将此元素挂接到另一个元素下（位置和角度变为相对偏移），会覆盖骨骼绑定")
 		relbox.OnSelect = function( p, index, value )
 			data.rel = value
 		end
@@ -1514,7 +1521,7 @@ local function CreateBodygroupSkinModifier( data, panel )
 	panel.data = data
 
 	local bdlabel = vgui.Create( "DLabel", panel )
-		bdlabel:SetText( "Bodygroup:" )
+		bdlabel:SetText( "身体组:" )
 		bdlabel:SizeToContents()
 	bdlabel:Dock(LEFT)
 
@@ -1522,7 +1529,7 @@ local function CreateBodygroupSkinModifier( data, panel )
 		bdwang:SetSize( 30, 20 )
 		bdwang:SetMinMax( 1, 9 )
 		bdwang:SetDecimals( 0 )
-		bdwang:SetTooltip("Bodygroup number")
+		bdwang:SetTooltip("身体组编号")
 	bdwang:DockMargin(10,0,0,0)
 	bdwang:Dock(LEFT)
 
@@ -1536,7 +1543,7 @@ local function CreateBodygroupSkinModifier( data, panel )
 		bdvwang:SetSize( 30, 20 )
 		bdvwang:SetMinMax( 0, 9 )
 		bdvwang:SetDecimals( 0 )
-		bdvwang:SetTooltip("State number")
+		bdvwang:SetTooltip("身体组状态编号")
 	bdvwang:Dock(LEFT)
 
 	bdvwang.ConVarChanged = function( p, value )
@@ -1555,7 +1562,7 @@ local function CreateBodygroupSkinModifier( data, panel )
 	bdwang:SetValue(1)
 
 	local sklabel = vgui.Create( "DLabel", panel )
-		sklabel:SetText( "Skin:" )
+		sklabel:SetText( "皮肤:" )
 		sklabel:SizeToContents()
 	sklabel:DockMargin(50,0,0,0)
 	sklabel:Dock(LEFT)
@@ -1609,7 +1616,12 @@ function CreateModelPanel( name, preset_data )
 
 	local panellist = vgui.Create("DPanelList", pmodels )
 	panellist:SetPaintBackground( true )
-		panellist.Paint = function() surface.SetDrawColor( 90, 90, 90, 255 ) surface.DrawRect( 0, 0, panellist:GetWide(), panellist:GetTall() ) end
+		panellist.Paint = function(self, w, h)
+			surface.SetDrawColor(38, 42, 49, 255)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(86, 92, 102, 255)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+		end
 		panellist:EnableVerticalScrollbar( true )
 		panellist:SetSpacing(5)
 		panellist:SetPadding(5)
@@ -1672,7 +1684,12 @@ function CreateSpritePanel( name, preset_data )
 
 	local panellist = vgui.Create("DPanelList", pmodels )
 	panellist:SetPaintBackground( true )
-		panellist.Paint = function() surface.SetDrawColor( 90, 90, 90, 255 ) surface.DrawRect( 0, 0, panellist:GetWide(), panellist:GetTall() ) end
+		panellist.Paint = function(self, w, h)
+			surface.SetDrawColor(38, 42, 49, 255)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(86, 92, 102, 255)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+		end
 		panellist:EnableVerticalScrollbar( true )
 		panellist:SetSpacing(5)
 		panellist:SetPadding(5)
@@ -1723,7 +1740,12 @@ function CreateQuadPanel( name, preset_data )
 
 	local panellist = vgui.Create("DPanelList", pmodels )
 	panellist:SetPaintBackground( true )
-		panellist.Paint = function() surface.SetDrawColor( 90, 90, 90, 255 ) surface.DrawRect( 0, 0, panellist:GetWide(), panellist:GetTall() ) end
+		panellist.Paint = function(self, w, h)
+			surface.SetDrawColor(38, 42, 49, 255)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(86, 92, 102, 255)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+		end
 		panellist:EnableVerticalScrollbar( true )
 		panellist:SetSpacing(5)
 		panellist:SetPadding(5)
@@ -1762,7 +1784,12 @@ function CreateClipPanel( name, preset_data )
 
 	local panellist = vgui.Create("DPanelList", pmodels )
 	panellist:SetPaintBackground( true )
-		panellist.Paint = function() surface.SetDrawColor( 90, 90, 90, 255 ) surface.DrawRect( 0, 0, panellist:GetWide(), panellist:GetTall() ) end
+		panellist.Paint = function(self, w, h)
+			surface.SetDrawColor(38, 42, 49, 255)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(86, 92, 102, 255)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+		end
 		panellist:EnableVerticalScrollbar( true )
 		panellist:SetSpacing(5)
 		panellist:SetPadding(5)
@@ -2069,7 +2096,7 @@ local mlock = vgui.Create( "DButton", mlabel )
 mlock:Dock( RIGHT )
 
 local mlabeltext = vgui.Create( "DLabel", mlabel )
-	mlabeltext:SetText( "New worldmodel element:" )
+	mlabeltext:SetText( "新增世界模元素:" )
 mlabeltext:Dock(FILL)
 
 -- ==== CreateWNote - 在第三人称面板上弹出提示通知 ====
@@ -2097,7 +2124,7 @@ pnewelement:SetTall(20)
 
 	local mnwbtn = vgui.Create( "DButton", pnewelement )
 		mnwbtn:SetSize( 50, 20 )
-		mnwbtn:SetText( "Add" )
+		mnwbtn:SetText( "添加" )
 	mnwbtn:DockMargin(5,0,0,0)
 	mnwbtn:Dock(RIGHT)
 
@@ -2150,6 +2177,10 @@ local mwtree = vgui.Create( "DTree", pwmodels)
 			wep.w_panelCache[lastVisible]:SetVisible(false)
 		end
 		wep.w_panelCache[name]:SetVisible(true)
+		if SCKApplyUIStyle and not wep.w_panelCache[name]._sckStyled then
+			wep.w_panelCache[name]._sckStyled = true
+			SCKApplyUIStyle(wep.w_panelCache[name])
+		end
 
 		lastVisible = name
 		wep.selectedElement = lastVisible
@@ -2162,17 +2193,17 @@ local pwbuttons = SimplePanel( pwmodels )
 
 	local rmbtn = vgui.Create( "DButton", pwbuttons )
 		rmbtn:SetSize( 140, 25 )
-		rmbtn:SetText( "Remove selected" )
+		rmbtn:SetText( "删除选中" )
 	rmbtn:Dock(LEFT)
 
 	local copybtn = vgui.Create( "DButton", pwbuttons )
 		copybtn:SetSize( 140, 25 )
-		copybtn:SetText( "Copy selected" )
+		copybtn:SetText( "复制选中" )
 	copybtn:Dock(RIGHT)
 
 	local importbtn = vgui.Create( "DButton", pwbuttons )
 		importbtn:SetTall( 25 )
-		importbtn:SetText( "Import viewmodels" )
+		importbtn:SetText( "从视模导入" )
 	importbtn:Dock(FILL)
 
 pwbuttons:DockMargin(0,5,0,5)
@@ -2181,7 +2212,7 @@ pwbuttons:Dock(TOP)
 -- 粘贴导入入口：与第一人称页面共用同一个粘贴导入对话框
 local ppaste_w = vgui.Create( "DButton", pwmodels )
 	ppaste_w:SetTall( 25 )
-	ppaste_w:SetText( "Paste import elements (SWEP.VElements / WElements)" )
+	ppaste_w:SetText( "粘贴导入元素 (SWEP.VElements / WElements)" )
 	ppaste_w:SetTooltip( "Paste weapon lua code containing SWEP.VElements / SWEP.WElements blocks,\nand generate the corresponding view/world elements.\n\n粘贴包含 SWEP.VElements / SWEP.WElements 的武器源码，一键生成对应元素模型。" )
 ppaste_w:DockMargin(0,0,0,5)
 ppaste_w:Dock(TOP)
@@ -2224,7 +2255,12 @@ function CreateWorldModelPanel( name, preset_data )
 
 	local panellist = vgui.Create("DPanelList", pwmodels )
 	panellist:SetPaintBackground( true )
-		panellist.Paint = function() surface.SetDrawColor( 90, 90, 90, 255 ) surface.DrawRect( 0, 0, panellist:GetWide(), panellist:GetTall() ) end
+		panellist.Paint = function(self, w, h)
+			surface.SetDrawColor(38, 42, 49, 255)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(86, 92, 102, 255)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+		end
 		panellist:EnableVerticalScrollbar( true )
 		panellist:SetSpacing(5)
 		panellist:SetPadding(5)
@@ -2285,7 +2321,12 @@ function CreateWorldSpritePanel( name, preset_data )
 
 	local panellist = vgui.Create("DPanelList", pwmodels )
 	panellist:SetPaintBackground( true )
-		panellist.Paint = function() surface.SetDrawColor( 90, 90, 90, 255 ) surface.DrawRect( 0, 0, panellist:GetWide(), panellist:GetTall() ) end
+		panellist.Paint = function(self, w, h)
+			surface.SetDrawColor(38, 42, 49, 255)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(86, 92, 102, 255)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+		end
 		panellist:EnableVerticalScrollbar( true )
 		panellist:SetSpacing(5)
 		panellist:SetPadding(5)
@@ -2336,7 +2377,12 @@ function CreateWorldQuadPanel( name, preset_data )
 
 	local panellist = vgui.Create("DPanelList", pwmodels )
 	panellist:SetPaintBackground( true )
-		panellist.Paint = function() surface.SetDrawColor( 90, 90, 90, 255 ) surface.DrawRect( 0, 0, panellist:GetWide(), panellist:GetTall() ) end
+		panellist.Paint = function(self, w, h)
+			surface.SetDrawColor(38, 42, 49, 255)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(86, 92, 102, 255)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+		end
 		panellist:EnableVerticalScrollbar( true )
 		panellist:SetSpacing(5)
 		panellist:SetPadding(5)
@@ -2375,7 +2421,12 @@ function CreateWorldClipPanel( name, preset_data )
 
 	local panellist = vgui.Create("DPanelList", pwmodels )
 	panellist:SetPaintBackground( true )
-		panellist.Paint = function() surface.SetDrawColor( 90, 90, 90, 255 ) surface.DrawRect( 0, 0, panellist:GetWide(), panellist:GetTall() ) end
+		panellist.Paint = function(self, w, h)
+			surface.SetDrawColor(38, 42, 49, 255)
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(86, 92, 102, 255)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+		end
 		panellist:EnableVerticalScrollbar( true )
 		panellist:SetSpacing(5)
 		panellist:SetPadding(5)
@@ -3343,7 +3394,10 @@ function OpenSCKPasteImport()
 	local frame = vgui.Create("DFrame", menu_frame)
 	frame:SetSize(640, 520)
 	frame:Center()
-	frame:SetTitle("Paste import - SWEP.VElements / SWEP.WElements")
+	frame:SetTitle("粘贴导入 - SWEP.VElements / SWEP.WElements")
+	timer.Simple(0, function()
+		if IsValid(frame) and SCKApplyUIStyle then SCKApplyUIStyle(frame) end
+	end)
 	frame:SetSizable(true)
 	frame:SetDeleteOnClose(true)
 	frame:MakePopup()
@@ -3366,7 +3420,7 @@ function OpenSCKPasteImport()
 	local infolabel = vgui.Create("DLabel", frame)
 	infolabel:SetTall(32)
 	infolabel:SetWrap(true)
-	infolabel:SetText("Paste weapon lua code containing SWEP.VElements and/or SWEP.WElements blocks (from any weapon file or \"Copy SCK to clipboard\"). Elements will be added to the current session.")
+	infolabel:SetText("粘贴包含 SWEP.VElements 和/或 SWEP.WElements 的武器 Lua 代码（来自武器文件或“复制 SCK 代码到剪贴板”），元素将加入当前编辑。")
 	infolabel:DockMargin(8, 4, 8, 0)
 	infolabel:Dock(TOP)
 
@@ -3389,7 +3443,7 @@ function OpenSCKPasteImport()
 	btnrow:Dock(BOTTOM)
 
 	local closebtn = vgui.Create("DButton", btnrow)
-	closebtn:SetText("Close")
+	closebtn:SetText("关闭")
 	closebtn:SetWide(90)
 	closebtn:Dock(RIGHT)
 	closebtn.DoClick = function()
@@ -3397,7 +3451,7 @@ function OpenSCKPasteImport()
 	end
 
 	local examplebtn = vgui.Create("DButton", btnrow)
-	examplebtn:SetText("Fill example")
+	examplebtn:SetText("填入示例")
 	examplebtn:SetWide(110)
 	examplebtn:DockMargin(0, 0, 5, 0)
 	examplebtn:Dock(RIGHT)
@@ -3406,7 +3460,7 @@ function OpenSCKPasteImport()
 	end
 
 	local confirmbtn = vgui.Create("DButton", btnrow)
-	confirmbtn:SetText("Import and generate models")
+	confirmbtn:SetText("导入并生成模型")
 	confirmbtn:DockMargin(0, 0, 5, 0)
 	confirmbtn:Dock(FILL)
 
@@ -3415,7 +3469,7 @@ function OpenSCKPasteImport()
 
 		if not parsed then
 			statuslabel:SetTextColor(Color(255, 100, 100))
-			statuslabel:SetText("Import failed: " .. tostring(err))
+			statuslabel:SetText("导入失败: " .. tostring(err))
 			surface.PlaySound("buttons/button10.wav")
 			return
 		end
@@ -3425,7 +3479,7 @@ function OpenSCKPasteImport()
 
 		if num_v + num_w == 0 then
 			statuslabel:SetTextColor(Color(255, 160, 60))
-			statuslabel:SetText("No valid elements found! Supported types: Model / Sprite / Quad / ClipPlane.")
+			statuslabel:SetText("未找到有效元素！支持类型: Model / Sprite / Quad / ClipPlane。")
 			surface.PlaySound("buttons/button10.wav")
 			return
 		end

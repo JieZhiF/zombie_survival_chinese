@@ -1,11 +1,302 @@
 
 include("glon.lua")
 
-surface.CreateFont("12ptFont", {font = "Arial", size = 12, width = 500, antialias = true, additive = false})
-surface.CreateFont("24ptFont", {font = "Arial", size = 24, width = 500, antialias = true, additive = false})
+-- SCK 界面统一使用鸿蒙字体（extended = true 避免中文回退与发虚）
+local SCK_FONT_FAMILY = "HarmonyOS Sans SC"
+surface.CreateFont("12ptFont", {font = SCK_FONT_FAMILY, size = 13, weight = 500, antialias = true, extended = true})
+surface.CreateFont("24ptFont", {font = SCK_FONT_FAMILY, size = 24, weight = 600, antialias = true, extended = true})
+surface.CreateFont("SCK_UI_Body", {font = SCK_FONT_FAMILY, size = 15, weight = 500, antialias = true, extended = true})
+surface.CreateFont("SCK_UI_Bold", {font = SCK_FONT_FAMILY, size = 15, weight = 700, antialias = true, extended = true})
+surface.CreateFont("SCK_UI_Title", {font = SCK_FONT_FAMILY, size = 16, weight = 700, antialias = true, extended = true})
+
+local SCK_TEXT_LIGHT = Color(246, 248, 252)
+local SCK_TEXT_MUTED = Color(196, 202, 212)
+local SCK_FRAME_BG = Color(36, 40, 46, 248)
+local SCK_FRAME_BAR = Color(26, 29, 34, 255)
+local SCK_PANEL_BG = Color(44, 48, 55, 255)
+local SCK_CAT_BG = Color(52, 56, 64, 255)
+local SCK_CAT_BORDER = Color(86, 92, 102, 255)
+local SCK_INPUT_BG = Color(28, 32, 38, 255)
+local SCK_INPUT_FOCUS = Color(102, 162, 232, 255)
+local SCK_BTN_BG = Color(58, 63, 72, 255)
+local SCK_BTN_HOVER = Color(74, 80, 92, 255)
+local SCK_SEL_BG = Color(64, 112, 172, 255)
+local SCK_ROW_ALT = Color(40, 44, 50, 255)
+
+local function is_neutral_color(c)
+	if not c then return true end
+	return math.abs((c.r or 0) - (c.g or 0)) <= 24 and math.abs((c.g or 0) - (c.b or 0)) <= 24
+end
+
+-- 递归为经典 SCK 面板套用鸿蒙字体、深色统一背景板与高对比度文字色
+local function apply_sck_style_node(p)
+	if not IsValid(p) then return end
+	local name = p:GetName()
+
+	if name == "DFrame" then
+		if not p._sckFrameStyled then
+			p._sckFrameStyled = true
+			p.Paint = function(self, w, h)
+				draw.RoundedBox(4, 0, 0, w, h, SCK_FRAME_BG)
+				surface.SetDrawColor(SCK_FRAME_BAR)
+				surface.DrawRect(0, 0, w, 24)
+				surface.SetDrawColor(SCK_CAT_BORDER)
+				surface.DrawOutlinedRect(0, 0, w, h, 1)
+			end
+		end
+		if IsValid(p.lblTitle) then
+			p.lblTitle:SetFont("SCK_UI_Title")
+			p.lblTitle:SetTextColor(SCK_TEXT_LIGHT)
+		end
+	elseif name == "DCollapsibleCategory" then
+		if not p._sckCatStyled then
+			p._sckCatStyled = true
+			p.Paint = function(self, w, h)
+				draw.RoundedBox(3, 0, 0, w, h, SCK_CAT_BG)
+				surface.SetDrawColor(SCK_CAT_BORDER)
+				surface.DrawOutlinedRect(0, 0, w, h, 1)
+			end
+		end
+		if IsValid(p.Header) then
+			p.Header:SetFont("SCK_UI_Bold")
+			p.Header:SetTextColor(SCK_TEXT_LIGHT)
+			if not p.Header._sckHdrStyled then
+				p.Header._sckHdrStyled = true
+				p.Header.Paint = function(self, w, h)
+					surface.SetDrawColor(self:IsHovered() and Color(68, 74, 86, 255) or Color(42, 46, 54, 255))
+					surface.DrawRect(0, 0, w, h)
+				end
+			end
+		end
+	elseif name == "DCheckBoxLabel" then
+		if p.SetFont then p:SetFont("SCK_UI_Body") end
+		if p.SetTextColor then p:SetTextColor(SCK_TEXT_LIGHT) end
+		if IsValid(p.Label) then
+			p.Label:SetFont("SCK_UI_Body")
+			p.Label:SetTextColor(SCK_TEXT_LIGHT)
+		end
+		if IsValid(p.Button) and not p.Button._sckChkStyled then
+			p.Button._sckChkStyled = true
+			p.Button.Paint = function(self, w, h)
+				draw.RoundedBox(2, 0, 0, w, h, SCK_INPUT_BG)
+				surface.SetDrawColor(self:IsHovered() and SCK_INPUT_FOCUS or SCK_CAT_BORDER)
+				surface.DrawOutlinedRect(0, 0, w, h, 1)
+				if self:GetChecked() then
+					draw.RoundedBox(2, 3, 3, w - 6, h - 6, SCK_INPUT_FOCUS)
+				end
+			end
+		end
+		return
+	elseif name == "DCheckBox" then
+		if not p._sckChkStyled then
+			p._sckChkStyled = true
+			p.Paint = function(self, w, h)
+				draw.RoundedBox(2, 0, 0, w, h, SCK_INPUT_BG)
+				surface.SetDrawColor(self:IsHovered() and SCK_INPUT_FOCUS or SCK_CAT_BORDER)
+				surface.DrawOutlinedRect(0, 0, w, h, 1)
+				if self:GetChecked() then
+					draw.RoundedBox(2, 3, 3, w - 6, h - 6, SCK_INPUT_FOCUS)
+				end
+			end
+		end
+		return
+	elseif name == "DNumSlider" then
+		if IsValid(p.Label) then
+			p.Label:SetFont("SCK_UI_Body")
+			p.Label:SetTextColor(SCK_TEXT_LIGHT)
+		end
+		if IsValid(p.TextArea) then
+			p.TextArea:SetFont("SCK_UI_Body")
+			p.TextArea:SetTextColor(SCK_TEXT_LIGHT)
+			if p.TextArea.SetCursorColor then p.TextArea:SetCursorColor(SCK_TEXT_LIGHT) end
+			if p.TextArea.SetHighlightColor then p.TextArea:SetHighlightColor(SCK_SEL_BG) end
+			if p.TextArea.GetPaintBackground and p.TextArea:GetPaintBackground() and not p.TextArea._sckTeStyled then
+				p.TextArea._sckTeStyled = true
+				p.TextArea.Paint = function(self, w, h)
+					draw.RoundedBox(2, 0, 0, w, h, SCK_INPUT_BG)
+					surface.SetDrawColor(self:HasFocus() and SCK_INPUT_FOCUS or SCK_CAT_BORDER)
+					surface.DrawOutlinedRect(0, 0, w, h, 1)
+					self:DrawTextEntryText(SCK_TEXT_LIGHT, SCK_SEL_BG, SCK_TEXT_LIGHT)
+				end
+			end
+		end
+		return
+	elseif name == "DTextEntry" then
+		p:SetFont("SCK_UI_Body")
+		p:SetTextColor(SCK_TEXT_LIGHT)
+		if p.SetCursorColor then p:SetCursorColor(SCK_TEXT_LIGHT) end
+		if p.SetHighlightColor then p:SetHighlightColor(SCK_SEL_BG) end
+		if p.SetPlaceholderColor then p:SetPlaceholderColor(SCK_TEXT_MUTED) end
+		if not p._sckTeStyled then
+			p._sckTeStyled = true
+			p.Paint = function(self, w, h)
+				draw.RoundedBox(2, 0, 0, w, h, SCK_INPUT_BG)
+				surface.SetDrawColor(self:HasFocus() and SCK_INPUT_FOCUS or SCK_CAT_BORDER)
+				surface.DrawOutlinedRect(0, 0, w, h, 1)
+				local txt = self:GetText()
+				if txt == "" and self.GetPlaceholderText and self:GetPlaceholderText() then
+					local ph = self:GetPlaceholderText()
+					self:SetTextColor(SCK_TEXT_MUTED)
+					draw.SimpleText(ph, self:GetFont(), 4, h * 0.5, SCK_TEXT_MUTED, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+					self:SetTextColor(SCK_TEXT_LIGHT)
+				else
+					self:DrawTextEntryText(SCK_TEXT_LIGHT, SCK_SEL_BG, SCK_TEXT_LIGHT)
+				end
+			end
+		end
+		return
+	elseif name == "DComboBox" or name == "DButton" or name == "DNumberWang" then
+		p:SetFont("SCK_UI_Body")
+		if p.SetTextColor then p:SetTextColor(SCK_TEXT_LIGHT) end
+		if not p._sckBtnStyled then
+			p._sckBtnStyled = true
+			if name == "DNumberWang" then
+				p.Paint = function(self, w, h)
+					draw.RoundedBox(2, 0, 0, w, h, SCK_INPUT_BG)
+					surface.SetDrawColor(self:HasFocus() and SCK_INPUT_FOCUS or SCK_CAT_BORDER)
+					surface.DrawOutlinedRect(0, 0, w, h, 1)
+					self:DrawTextEntryText(SCK_TEXT_LIGHT, SCK_SEL_BG, SCK_TEXT_LIGHT)
+				end
+			else
+				p.Paint = function(self, w, h)
+					local bg = self:IsDown() and SCK_SEL_BG or (self:IsHovered() and SCK_BTN_HOVER or SCK_BTN_BG)
+					draw.RoundedBox(2, 0, 0, w, h, bg)
+					surface.SetDrawColor(SCK_CAT_BORDER)
+					surface.DrawOutlinedRect(0, 0, w, h, 1)
+				end
+			end
+		end
+		return
+	elseif name == "DLabel" then
+		p:SetFont("SCK_UI_Body")
+		if is_neutral_color(p:GetTextColor()) then
+			p:SetTextColor(SCK_TEXT_LIGHT)
+		end
+		return
+	elseif name == "DPropertySheet" then
+		if not p._sckSheetStyled then
+			p._sckSheetStyled = true
+			p.Paint = function(self, w, h)
+				surface.SetDrawColor(SCK_PANEL_BG)
+				surface.DrawRect(0, 20, w, h - 20)
+				surface.SetDrawColor(SCK_CAT_BORDER)
+				surface.DrawOutlinedRect(0, 20, w, h - 20, 1)
+			end
+		end
+		for _, item in ipairs(p.Items or {}) do
+			local tab = item.Tab
+			if IsValid(tab) then
+				tab:SetFont("SCK_UI_Bold")
+				tab:SetTextColor(SCK_TEXT_LIGHT)
+				if not tab._sckTabStyled then
+					tab._sckTabStyled = true
+					tab.Paint = function(self, w, h)
+						local active = self:IsActive()
+						surface.SetDrawColor(active and SCK_PANEL_BG or SCK_FRAME_BAR)
+						surface.DrawRect(0, 0, w, h)
+						if active then
+							surface.SetDrawColor(SCK_INPUT_FOCUS)
+							surface.DrawRect(0, 0, w, 2)
+						end
+						surface.SetDrawColor(SCK_CAT_BORDER)
+						surface.DrawOutlinedRect(0, 0, w, h, 1)
+					end
+				end
+			end
+		end
+	elseif name == "DListView" then
+		if not p._sckListBg then
+			p._sckListBg = true
+			p.Paint = function(self, w, h)
+				surface.SetDrawColor(SCK_INPUT_BG)
+				surface.DrawRect(0, 0, w, h)
+				surface.SetDrawColor(SCK_CAT_BORDER)
+				surface.DrawOutlinedRect(0, 0, w, h, 1)
+			end
+		end
+		for _, col in ipairs(p.Columns or {}) do
+			if IsValid(col.Header) then
+				col.Header:SetFont("SCK_UI_Bold")
+				col.Header:SetTextColor(SCK_TEXT_LIGHT)
+				if not col.Header._sckColStyled then
+					col.Header._sckColStyled = true
+					col.Header.Paint = function(self, w, h)
+						surface.SetDrawColor(SCK_BTN_BG)
+						surface.DrawRect(0, 0, w, h)
+						surface.SetDrawColor(SCK_CAT_BORDER)
+						surface.DrawOutlinedRect(0, 0, w, h, 1)
+					end
+				end
+			end
+		end
+		local function style_line(line, idx)
+			if not IsValid(line) then return end
+			if not line._sckLineStyled then
+				line._sckLineStyled = true
+				line.Paint = function(self, w, h)
+					if self:IsLineSelected() then
+						surface.SetDrawColor(SCK_SEL_BG)
+					elseif self:IsHovered() then
+						surface.SetDrawColor(SCK_BTN_HOVER)
+					elseif idx and idx % 2 == 0 then
+						surface.SetDrawColor(SCK_ROW_ALT)
+					else
+						surface.SetDrawColor(SCK_INPUT_BG)
+					end
+					surface.DrawRect(0, 0, w, h)
+				end
+			end
+			if line.Columns then
+				for _, colLbl in ipairs(line.Columns) do
+					if IsValid(colLbl) and colLbl.SetFont then
+						colLbl:SetFont("SCK_UI_Body")
+						if colLbl.SetTextColor then colLbl:SetTextColor(SCK_TEXT_LIGHT) end
+					end
+				end
+			end
+		end
+		if not p._sckListWrapped then
+			p._sckListWrapped = true
+			local oldAddLine = p.AddLine
+			p.AddLine = function(self, ...)
+				local line = oldAddLine(self, ...)
+				style_line(line, #self:GetLines())
+				return line
+			end
+		end
+		for i, line in ipairs(p:GetLines() or {}) do
+			style_line(line, i)
+		end
+		return
+	elseif name == "DTree" then
+		if not p._sckTreeBg then
+			p._sckTreeBg = true
+			p.Paint = function(self, w, h)
+				surface.SetDrawColor(SCK_INPUT_BG)
+				surface.DrawRect(0, 0, w, h)
+				surface.SetDrawColor(SCK_CAT_BORDER)
+				surface.DrawOutlinedRect(0, 0, w, h, 1)
+			end
+		end
+	elseif name == "DTree_Node" then
+		if IsValid(p.Label) then
+			p.Label:SetFont("SCK_UI_Body")
+			p.Label:SetTextColor(SCK_TEXT_LIGHT)
+		end
+	end
+
+	for _, child in ipairs(p:GetChildren() or {}) do
+		apply_sck_style_node(child)
+	end
+end
+
+function SCKApplyUIStyle(root)
+	apply_sck_style_node(root)
+end
 
 SWEP.selectedElement = ""
 SWEP.useThirdPerson = false
+SWEP.TPIKPreview = true
 SWEP.lockRelativePositions = false
 SWEP.thirdPersonAngle = Angle(0,-90,0)
 SWEP.thirdPersonAngleView = Angle( 0, 0, 0 )
@@ -431,16 +722,34 @@ function SWEP:Think()
 
 	else
 		-- normal ironsights and stuff
+		if (self.useThirdPerson and self.Frame and self.Frame:IsVisible() and vgui.CursorVisible() and not gui.IsGameUIVisible()) then
+			local hovered = vgui.GetHoveredPanel()
+			if not IsValid(hovered) or hovered == vgui.GetWorldPanel() then
+				if input.WasMousePressed(MOUSE_WHEEL_UP) then
+					self:AdjustTPCamDist(-1)
+				elseif input.WasMousePressed(MOUSE_WHEEL_DOWN) then
+					self:AdjustTPCamDist(1)
+				end
+			end
+		end
+
 		if (input.IsMouseDown(MOUSE_RIGHT) and not (diffx > 40 or diffy > 40) and self.Frame and self.Frame:IsVisible()) then -- right mouse press without sudden jumps
 
 			if (self.useThirdPerson) then
 
 				if (input.IsKeyDown(KEY_E)) then
-					self.thirdPersonDis = math.Clamp( self.thirdPersonDis + diffy, 10, 500 )
+					local cvDist = GetConVar( "sck_tpcam_dist" )
+					local curDist = cvDist and cvDist:GetFloat() or (self.thirdPersonDis or 64)
+					local nextDist = math.Clamp( curDist + diffy, 15, 300 )
+					self.thirdPersonDis = nextDist
+					if cvDist then cvDist:SetFloat( math.Round( nextDist ) ) end
 				else
 					local invx = GetConVar("swepck_thirdperson_invx"):GetInt() ~= 0 and -1 or 1
 					local invy = GetConVar("swepck_thirdperson_invy"):GetInt() ~= 0 and -1 or 1
-					self.thirdPersonAngle = self.thirdPersonAngle + Angle( diffy/2 * invy, diffx/2 * invx, 0 )
+					local cvYaw = GetConVar( "sck_tpcam_orbit_yaw" )
+					local cvPitch = GetConVar( "sck_tpcam_orbit_pitch" )
+					if cvYaw then cvYaw:SetFloat( math.NormalizeAngle( cvYaw:GetFloat() - diffx / 2 * invx ) ) end
+					if cvPitch then cvPitch:SetFloat( math.Clamp( cvPitch:GetFloat() + diffy / 2 * invy, -85, 85 ) ) end
 				end
 
 			else
@@ -1051,7 +1360,14 @@ function SWEP:DrawWorldModel()
 			self:SetRenderBounds( self:GetOwner():OBBMins()*2, self:GetOwner():OBBMaxs()*2 )
 		end
 		if self.ShowWorldModel and self:GetOwner():IsPlayer() then
-			wm:DrawModel()
+			local drawnByTPIK = false
+			if self.TPIKPreview and ZSTPIK and ZSTPIK.DrawMirror then
+				self.WorldModelMirror = self.CurWorldModel
+				drawnByTPIK = ZSTPIK.DrawMirror(self, self:GetOwner())
+			end
+			if not drawnByTPIK then
+				wm:DrawModel()
+			end
 		end
 		bone_ent = self:GetOwner()
 	else
@@ -1255,9 +1571,12 @@ end
 function SWEP:Holster()
 	self.useThirdPerson = false
 
-	local vm = self:GetOwner():GetViewModel()
-	if IsValid(vm) then
-		self:ResetBonePositions(vm)
+	local owner = self:GetOwner()
+	if IsValid(owner) then
+		local vm = owner:GetViewModel()
+		if IsValid(vm) then
+			self:ResetBonePositions(vm)
+		end
 	end
 
 	return true
@@ -1352,7 +1671,7 @@ function SWEP:OpenMaterialBrowser(current, callback)
 	container:InvalidateLayout(true)
 
 	container:MakePopup()
-	container:SetTitle( "Material browser" )
+	container:SetTitle( "材质浏览器" )
 
 	local prop = vgui.Create("DPropertySheet", container)
 	prop:Dock(FILL)
@@ -1459,7 +1778,7 @@ function SWEP:OpenMaterialBrowser(current, callback)
 
 	local cancelbtn = vgui.Create("DButton", rpanel)
 		cancelbtn:SetTall(20)
-		cancelbtn:SetText("cancel")
+		cancelbtn:SetText("取消")
 		cancelbtn.DoClick = function()
 			if (wep.Frame) then
 				wep.Frame:SetVisible(true)
@@ -1470,7 +1789,7 @@ function SWEP:OpenMaterialBrowser(current, callback)
 
 	local choosebtn = vgui.Create("DButton", rpanel)
 		choosebtn:SetTall(20)
-			choosebtn:SetText("DO WANT THIS MATERIAL")
+			choosebtn:SetText("选择此材质")
 
 		choosebtn.DoClick = function()
 			if (wep.browser_callback) then
@@ -1564,7 +1883,7 @@ function SWEP:OpenMaterialBrowser(current, callback)
 	end
 	LoadDirectories( "materials" )
 
-	prop:AddSheet("Materials", browser)
+	prop:AddSheet("材质列表", browser)
 
 	local favmats = vgui.Create("DScrollPanel", prop)
 	favmats:Dock(FILL)
@@ -1595,187 +1914,15 @@ function SWEP:OpenMaterialBrowser(current, callback)
 
 	favmatlist:Rebuild()
 
-	prop:AddSheet("Favorite Materials", favmats)
+	prop:AddSheet("收藏材质", favmats)
+	SCKApplyUIStyle(container)
 end
 
 function SWEP:OpenModelBrowser(current, callback)
-	local wep = self
-	wep.browser_callback = callback
-	wep.Frame:SetVisible( false )
-
-	if wep.modelbrowser then
-		wep.modelbrowser:SetVisible(true)
-		wep.modelbrowser:MakePopup()
-		wep.modelbrowser_list.OnRowSelected(nil,nil,current)
-		return
-
+	include("weapons/" .. self:GetClass() .. "/menu/model_browser.lua")
+	if ZSSCKModelBrowser and ZSSCKModelBrowser.Open then
+		ZSSCKModelBrowser.Open(self, current, callback)
 	end
-
-	local browser = vgui.Create("DFrame")
-	browser:SetSize( 480, ScrH()*0.8 )
-	browser:SetPos( 50, 50 )
-	browser:SetDraggable( true )
-	browser:ShowCloseButton( false )
-	browser:SetSizable( true )
-	browser:SetDeleteOnClose( false )
-	browser:SetTitle( "Model browser" )
-	wep.modelbrowser = browser
-
-	local tree = vgui.Create( "DTree", browser )
-	tree:SetTall(300)
-	tree:DockPadding(5,5,5,5)
-	tree:Dock(TOP)
-
-	local nodelist = {}
-	local filecache = {}
-	local checked = {}
-
-	local modlist = vgui.Create("DListView", browser)
-	modlist:SetMultiSelect(false)
-	modlist:SetDrawBackground(true)
-	modlist:AddColumn("Model")
-	modlist:DockPadding(5,5,5,0)
-	modlist:Dock(FILL)
-
-	local bpanel = vgui.Create("DPanel", browser)
-	bpanel:SetTall(200)
-	bpanel:SetDrawBackground(false)
-	bpanel:DockMargin(5,5,5,5)
-	bpanel:Dock(BOTTOM)
-
-	local modzoom = 30
-	local modview
-
-	modview = vgui.Create("DModelPanel", bpanel)
-	modview:SetModel("")
-	modview:SetCamPos( Vector(modzoom,modzoom,modzoom/2) )
-	modview:SetLookAt( Vector( 0, 0, 0 ) )
-
-	modview:SetSize(200, 200)
-	modview:Dock(LEFT)
-
-	local rpanel = vgui.Create("DPanel", bpanel)
-		rpanel:SetDrawBackground(false)
-	rpanel:DockPadding(5,0,0,0)
-	rpanel:Dock(FILL)
-
-	local mdlabel = vgui.Create("DLabel", rpanel)
-		mdlabel:SetText( current )
-		mdlabel:SizeToContents()
-	mdlabel:Dock(TOP)
-
-	local zoomslider = vgui.Create( "DNumSlider", rpanel)
-		zoomslider:SetText( "Zoom" )
-		zoomslider:SetMin( 8 )
-		zoomslider:SetMax( 256 )
-		zoomslider:SetDecimals( 0 )
-		zoomslider:SetValue( modzoom )
-		zoomslider.Wang.ConVarChanged = function( panel, value )
-			local modzoom = tonumber(value)
-			modview:SetCamPos( Vector(modzoom,modzoom,modzoom/2) )
-			modview:SetLookAt( Vector( 0, 0, 0 ) )
-		end
-	zoomslider:Dock(FILL)
-
-	local selected = ""
-
-	modlist.OnRowSelected = function( panel, line, override )
-		if (type(override) ~= "string") then override = nil end -- for some reason the list itself throws a panel at it in the callback
-		local path = override or modlist:GetLine(line):GetValue(1)
-
-		modview:SetModel(path)
-
-		mdlabel:SetText(path)
-		selected = path
-	end
-
-	-- set the default
-	modlist.OnRowSelected(nil,nil,current)
-	wep.modelbrowser_list = modlist
-
-	local cancelbtn = vgui.Create("DButton", rpanel)
-		cancelbtn:SetTall(20)
-		cancelbtn:SetText("cancel")
-		cancelbtn.DoClick = function()
-			if (wep.Frame) then
-				wep.Frame:SetVisible(true)
-			end
-			browser:Close()
-		end
-	cancelbtn:Dock(BOTTOM)
-
-	local choosebtn = vgui.Create("DButton", rpanel)
-		choosebtn:SetTall(20)
-		choosebtn:SetText("DO WANT THIS MODEL")
-
-		choosebtn.DoClick = function()
-			if (wep.browser_callback) then
-				pcall(wep.browser_callback, selected)
-			end
-			if (wep.Frame) then
-				wep.Frame:SetVisible(true)
-			end
-			browser:Close()
-		end
-	choosebtn:DockMargin(0,0,0,5)
-	choosebtn:Dock(BOTTOM)
-
-	local LoadDirectories
-	local AddNode = function( base, dir, tree_override )
-		local newpath = base.."/"..dir
-		local basenode = nodelist[base]
-
-		if (tree_override) then
-			newpath = dir
-			basenode = tree_override
-		end
-
-		if (not basenode) then
-			print("No base node for \""..tostring(base).."\", \""..tostring(dir).."\", "..tostring(tree_override))
-		end
-
-		nodelist[newpath] = basenode:AddNode( dir )
-		nodelist[newpath].DoClick = function()
-			LoadDirectories( newpath )
-			modlist:Clear()
-			modlist:SetVisible(true)
-
-			if (filecache[newpath]) then
-				for k, f in pairs(filecache[newpath]) do
-					modlist:AddLine(f)
-				end
-			else
-				filecache[newpath] = {}
-				local files, folders = file.Find(newpath.."/*.mdl", "GAME")
-				table.sort(files)
-				for k, f in pairs(files) do
-					local newfilepath = newpath.."/"..f
-					modlist:AddLine(newfilepath)
-					table.insert(filecache[newpath], newfilepath)
-				end
-			end
-		end
-
-	end
-	AddNode( "", "models", tree )
-
-	LoadDirectories = function( v )
-
-		if (table.HasValue(checked,v)) then return end
-		local _, newdirs = file.Find(v.."/*", "GAME")
-		table.insert(checked, v)
-
-		table.sort(newdirs)
-
-		for _, dir in pairs(newdirs) do
-			AddNode( v, dir )
-		end
-
-	end
-	LoadDirectories( "models" )
-
-	browser:SetVisible( true )
-	browser:MakePopup()
 end
 
 --[[**************************
@@ -1811,13 +1958,30 @@ local function CreateMenu( preset )
 				v.material = SCKMaterialCompat[v.material]
 			end
 		end
+
+		-- 恢复存档中的 TPIK 姿态与手动锚定（旧存档没有这两项时保持原样）
+		if preset.ZSTPIKPose then
+			wep.ZSTPIKPose = ZSSCKStudio and ZSSCKStudio.NormalizePose and ZSSCKStudio.NormalizePose(preset.ZSTPIKPose) or table.Copy(preset.ZSTPIKPose)
+		end
+		if preset.WorldModelOffset then
+			wep.WorldModelOffset = table.Copy(preset.WorldModelOffset)
+			wep._sckExplicitManual = true
+		else
+			wep.WorldModelOffset = nil
+			wep.TPIKParentToSpine4 = false
+			wep._sckExplicitManual = false
+		end
 	end
+
+	-- 默认开启 SCK 第三人称 TPIK 预览（第一人称零绘制开销）
+	wep.TPIKPreview = true
+	wep.WorldModelMirror = wep.CurWorldModel
 
 	-- Now for the actual menu:
 	local f = vgui.Create("DFrame")
 	f:SetSize( 480, ScrH()*0.8 )
 	f:SetPos( 50, 50 )
-	f:SetTitle( "SWEP Construction Kit" )
+	f:SetTitle( "SWEP Construction Kit（武器构造工具包）" )
 	f:SetDraggable( true )
 	f:ShowCloseButton( true )
 	f:SetSizable( true )
@@ -1846,8 +2010,8 @@ local function CreateMenu( preset )
 	mpanel:Dock(TOP)
 
 	local mlabel = vgui.Create( "DLabel", mpanel )
-		mlabel:SetText( "Elements drag mode:" )
-		mlabel:SetTooltip("Hold CTRL to enter elements drag mode.\nHold SHIFT to enter element rotation mode.\n\n  - Hold RMB for 2D axis mode.\n  - Hold LMB and RMB for 1D axis mode.\n  - Use SCROLL WHEEL to adjust drag sensitivity.")
+		mlabel:SetText( "元素拖动模式:" )
+		mlabel:SetTooltip("按住 CTRL 进入元素位置拖动模式。\n按住 SHIFT 进入元素旋转模式。\n\n  - 按住右键进入 2D 轴模式。\n  - 同时按住左键和右键进入 1D 轴模式。\n  - 使用滚轮调整拖动灵敏度。")
 		mlabel:SizeToContents()
 		mlabel:SetTall(20)
 	mlabel:DockMargin(5,0,0,0)
@@ -1867,7 +2031,7 @@ local function CreateMenu( preset )
 	msnap:Dock(RIGHT)
 
 	local mlabel2 = vgui.Create( "DLabel", mpanel )
-		mlabel2:SetText( "Angle snap" )
+		mlabel2:SetText( "角度吸附" )
 		mlabel2:SizeToContents()
 		mlabel2:SetTall(20)
 	mlabel2:DockMargin(5,0,0,0)
@@ -1905,7 +2069,7 @@ local function CreateMenu( preset )
 	wep.bonelist = tpsbonelist
 
 	local tlabel = vgui.Create( "DLabel", tpanel )
-		tlabel:SetText( "Focus:" )
+		tlabel:SetText( "聚焦骨骼:" )
 		tlabel:SizeToContents()
 		tlabel:SetTall(20)
 	tlabel:DockMargin(10,0,0,0)
@@ -1941,19 +2105,19 @@ local function CreateMenu( preset )
 	end
 
 	local yinvcheck = vgui.Create("DCheckBoxLabel", tpanel)
-	yinvcheck:SetText("Invert Y")
+	yinvcheck:SetText("反转 Y")
 	yinvcheck:SetConVar("swepck_thirdperson_invy")
 	yinvcheck:DockMargin(10,0,0,5)
 	yinvcheck:Dock(RIGHT)
 
 	local xinvcheck = vgui.Create("DCheckBoxLabel", tpanel)
-	xinvcheck:SetText("Invert X")
+	xinvcheck:SetText("反转 X")
 	xinvcheck:SetConVar("swepck_thirdperson_invx")
 	xinvcheck:DockMargin(0,0,0,5)
 	xinvcheck:Dock(RIGHT)
 
 	local tbtn = vgui.Create( "DButton", tpanel )
-		tbtn:SetText( "Toggle thirdperson" )
+		tbtn:SetText( "切换第三人称" )
 		tbtn.DoClick = function()
 			RunConsoleCommand("swepck_togglethirdperson")
 		end
@@ -1962,7 +2126,7 @@ local function CreateMenu( preset )
 
 	local lock = vgui.Create( "DCheckBoxLabel", f )
 	lock:SetTall( 20 )
-	lock:SetText( "Lock viewmodel in world space" )
+	lock:SetText( "锁定视模于世界空间" )
 	lock.OnChange = function(self)
 		wep.LockViewmodel = self:GetChecked()
 	end
@@ -1974,30 +2138,34 @@ local function CreateMenu( preset )
 		f.PropertySheet = tab
 
 		wep.ptool = vgui.Create("DScrollPanel", tab)
-		wep.ptool.Paint = function() surface.SetDrawColor(70,70,70,255) surface.DrawRect(0,0,wep.ptool:GetWide(),wep.ptool:GetTall()) end
+		wep.ptool.Paint = function(self, w, h) surface.SetDrawColor(SCK_PANEL_BG) surface.DrawRect(0,0,w,h) end
 		wep.pweapon = vgui.Create("DScrollPanel", tab)
-		wep.pweapon.Paint = function() surface.SetDrawColor(70,70,70,255) surface.DrawRect(0,0,wep.pweapon:GetWide(),wep.pweapon:GetTall()) end
+		wep.pweapon.Paint = function(self, w, h) surface.SetDrawColor(SCK_PANEL_BG) surface.DrawRect(0,0,w,h) end
 		wep.pironsight = vgui.Create("DScrollPanel", tab)
-		wep.pironsight.Paint = function() surface.SetDrawColor(70,70,70,255) surface.DrawRect(0,0,wep.pironsight:GetWide(),wep.pironsight:GetTall()) end
+		wep.pironsight.Paint = function(self, w, h) surface.SetDrawColor(SCK_PANEL_BG) surface.DrawRect(0,0,w,h) end
 		wep.pmodels = vgui.Create("DScrollPanel", tab)
-		wep.pmodels.Paint = function() surface.SetDrawColor(70,70,70,255) surface.DrawRect(0,0,wep.pmodels:GetWide(),wep.pmodels:GetTall()) end
+		wep.pmodels.Paint = function(self, w, h) surface.SetDrawColor(SCK_PANEL_BG) surface.DrawRect(0,0,w,h) end
 		wep.pwmodels = vgui.Create("DScrollPanel", tab)
-		wep.pwmodels.Paint = function() surface.SetDrawColor(70,70,70,255) surface.DrawRect(0,0,wep.pwmodels:GetWide(),wep.pwmodels:GetTall()) end
+		wep.pwmodels.Paint = function(self, w, h) surface.SetDrawColor(SCK_PANEL_BG) surface.DrawRect(0,0,w,h) end
+		wep.ptpik = vgui.Create("DScrollPanel", tab)
+		wep.ptpik.Paint = function(self, w, h) surface.SetDrawColor(SCK_PANEL_BG) surface.DrawRect(0,0,w,h) end
 		wep.pplayer = vgui.Create("DScrollPanel", tab)
-		wep.pplayer.Paint = function() surface.SetDrawColor(70,70,70,255) surface.DrawRect(0,0,wep.pplayer:GetWide(),wep.pplayer:GetTall()) end
+		wep.pplayer.Paint = function(self, w, h) surface.SetDrawColor(SCK_PANEL_BG) surface.DrawRect(0,0,w,h) end
 
-		tab:AddSheet( "Tool", wep.ptool, nil, false, false, "Modify tool settings" )
-		tab:AddSheet( "Weapon", wep.pweapon, nil, false, false, "Modify weapon settings" )
-		tab:AddSheet( "Ironsights", wep.pironsight, nil, false, false, "Modify ironsights" )
-		tab:AddSheet( "View Models", wep.pmodels, nil, false, false, "Modify view models" )
-		tab:AddSheet( "World Models", wep.pwmodels, nil, false, false, "Modify world models" )
-		tab:AddSheet( "Player", wep.pplayer, nil, false, false, "For debug purposes ONLY. These settings are NOT saved in the file" )
+		tab:AddSheet( "工具", wep.ptool, nil, false, false, "工具设置、配置存取、导入武器与导出代码" )
+		tab:AddSheet( "武器", wep.pweapon, nil, false, false, "修改视模/世界模、FOV、持枪姿势与骨骼" )
+		tab:AddSheet( "机瞄", wep.pironsight, nil, false, false, "调整机瞄偏移与角度" )
+		tab:AddSheet( "视模元素", wep.pmodels, nil, false, false, "编辑第一人称 VElements" )
+		tab:AddSheet( "世界模元素", wep.pwmodels, nil, false, false, "编辑第三人称 WElements" )
+		tab:AddSheet( "TPIK", wep.ptpik, nil, false, false, "编辑 TPIK 姿态、预览相机与分享导出" )
+		tab:AddSheet( "玩家", wep.pplayer, nil, false, false, "仅用于调试预览，不会保存到配置文件" )
 
 		wep.ptool:DockPadding(5, 5, 5, 5)
 		wep.pweapon:DockPadding(5, 5, 5, 5)
 		wep.pironsight:DockPadding(5, 5, 5, 5)
 		wep.pmodels:DockPadding(5, 5, 5, 5)
 		wep.pwmodels:DockPadding(5, 5, 5, 5)
+		wep.ptpik:DockPadding(5, 5, 5, 5)
 		wep.pplayer:DockPadding(5, 5, 5, 5)
 
 	tab:Dock(FILL)
@@ -2028,15 +2196,23 @@ local function CreateMenu( preset )
 	include("weapons/"..wep:GetClass().."/menu/qca_export.lua")
 
 	--[[***************************************
+		TPIK pose and settings page
+	***************************************]]
+	include("weapons/"..wep:GetClass().."/menu/tpik.lua")
+
+	--[[***************************************
 		Player helper page
 	***************************************]]
 	include("weapons/"..wep:GetClass().."/menu/player.lua")
+
+	-- 统一应用鸿蒙字体与高对比度文字色（含全部标签页）
+	SCKApplyUIStyle(f)
 
 	-- finally, return the frame!
 	return f
 end
 
-function SWEP:OpenClassicMenu( preset )
+function SWEP:OpenMenu( preset )
 	if (not self.Frame) then
 		self.Frame = CreateMenu( preset )
 	end
@@ -2047,19 +2223,6 @@ function SWEP:OpenClassicMenu( preset )
 	else
 		self.Frame = nil
 	end
-end
-
-function SWEP:OpenMenu( preset )
-	-- 默认进入工作台；经典多窗口仍可通过工作台按钮打开，旧存档继续可用
-	if not self.UseClassicMenu then
-		include("weapons/" .. self:GetClass() .. "/menu/studio.lua")
-		if ZSSCKStudioUI and ZSSCKStudioUI.Open then
-			ZSSCKStudioUI.Open(self, preset)
-			return
-		end
-	end
-
-	self:OpenClassicMenu(preset)
 end
 
 local cvAutosave = GetConVar("sck_autosave")
@@ -2106,11 +2269,29 @@ function SWEP:CleanMenu()
 	self:RemoveModels()
 
 	hook.Remove( "CalcMainActivity", "SCKOverrideActivity" )
+	hook.Remove( "PostDrawTranslucentRenderables", "SCK_TPIK_BoneHighlight" )
+	hook.Remove( "HUDPaint", "SCK_TPIK_BoneHighlightHUD" )
 
 	RunConsoleCommand("swepck_playermodelscale", "1")
 
-	if ZSSCKStudioUI and ZSSCKStudioUI.Close then
-		ZSSCKStudioUI.Close()
+	self.TPIKPreview = false
+	self.ZS_TPIK_PreviewState = nil
+	self.ZS_TPIK_IKCache = nil
+	self.ZS_TPIK_PoseSmooth = nil
+	self.ZS_TPIK_EffectiveOffset = nil
+	self.TPIKLockViewAng = nil
+	self._tpCamState = nil
+	self.WorldModelMirror = nil
+	if IsValid(self.ZS_TPIK_Mirror) then
+		self.ZS_TPIK_Mirror:Remove()
+		self.ZS_TPIK_Mirror = nil
+	end
+	if IsValid(LocalPlayer()) then
+		LocalPlayer():InvalidateBoneCache()
+	end
+	if IsValid(self.modelbrowser) then
+		self.modelbrowser:Remove()
+		self.modelbrowser = nil
 	end
 
 	if (not self.Frame) then return end
@@ -2130,26 +2311,158 @@ end
 --[[**************************
 	Third person view
 **************************]]
-function TPCalcView(pl, pos, angles, fov)
+local cv_tpcam_dist = CreateClientConVar("sck_tpcam_dist", "64", true, false, "SCK 第三人称相机距离", 15, 300)
+local cv_tpcam_side = CreateClientConVar("sck_tpcam_side", "18", true, false, "SCK 第三人称相机左右偏移", -60, 60)
+local cv_tpcam_up = CreateClientConVar("sck_tpcam_up", "6", true, false, "SCK 第三人称相机上下偏移", -40, 50)
+local cv_tpcam_fwd = CreateClientConVar("sck_tpcam_fwd", "0", true, false, "SCK 第三人称相机前后偏移", -50, 50)
+local cv_tpcam_fov = CreateClientConVar("sck_tpcam_fov", "0", true, false, "SCK 第三人称相机 FOV（0=跟随默认）", 0, 120)
+local cv_tpcam_smooth = CreateClientConVar("sck_tpcam_smooth", "1", true, false, "SCK 第三人称相机启用指数平滑", 0, 1)
+local cv_tpcam_follow_smooth = CreateClientConVar("sck_tpcam_follow_smooth", "9", true, false, "SCK 第三人称相机位置跟随平滑速度", 1, 30)
+local cv_tpcam_rot_smooth = CreateClientConVar("sck_tpcam_rot_smooth", "13", true, false, "SCK 第三人称相机角度跟随平滑速度", 1, 30)
+local cv_tpcam_collision = CreateClientConVar("sck_tpcam_collision", "1", true, false, "SCK 第三人称相机墙体防穿模", 0, 1)
+local cv_tpcam_freelook = CreateClientConVar("sck_tpcam_freelook", "0", true, false, "SCK 自由观察模式（锁定角色朝向并允许 360° 环绕）", 0, 1)
+local cv_tpcam_orbit_yaw = CreateClientConVar("sck_tpcam_orbit_yaw", "0", true, false, "SCK 第三人称自由观察偏航角偏移", -180, 180)
+local cv_tpcam_orbit_pitch = CreateClientConVar("sck_tpcam_orbit_pitch", "0", true, false, "SCK 第三人称自由观察俯仰角偏移", -85, 85)
 
+local TPCAM_TRACE_MINS = Vector(-4, -4, -4)
+local TPCAM_TRACE_MAXS = Vector(4, 4, 4)
+
+function SWEP:AdjustTPCamDist(delta)
+	local curDist = cv_tpcam_dist:GetFloat()
+	local step = math.max(4, math.Round(curDist * 0.12))
+	local nextDist = math.Clamp(curDist + delta * step, 15, 300)
+	self.thirdPersonDis = nextDist
+	cv_tpcam_dist:SetFloat(nextDist)
+end
+
+-- 收窗时使用滚轮缩放第三人称预览相机距离，并阻止滚轮切枪
+hook.Add("PlayerBindPress", "SCK_TPCam_WheelZoom", function(pl, bind, pressed)
+	if not pressed or (bind ~= "invprev" and bind ~= "invnext") then return end
+	if vgui.CursorVisible() or gui.IsGameUIVisible() then return end
 	local wep = pl:GetActiveWeapon()
-	if (not IsValid(wep) or not wep.IsSCK or not wep.useThirdPerson) then
-		wep.useThirdPerson = false
+	if not IsValid(wep) or not wep.IsSCK or not wep.useThirdPerson then return end
+
+	wep:AdjustTPCamDist(bind == "invprev" and -1 or 1)
+	return true
+end)
+
+-- 自由观察时锁定角色朝向；隐藏 SCK 窗口后移动鼠标直接环绕角色
+hook.Add("CreateMove", "SCK_TPCam_FreeLookMove", function(cmd)
+	local pl = LocalPlayer()
+	if not IsValid(pl) then return end
+	local wep = pl:GetActiveWeapon()
+	if not IsValid(wep) or not wep.IsSCK or not wep.useThirdPerson then
+		if IsValid(wep) and wep.TPIKLockViewAng then
+			wep.TPIKLockViewAng = nil
+		end
+		return
+	end
+	if not cv_tpcam_freelook:GetBool() then
+		wep.TPIKLockViewAng = nil
 		return
 	end
 
-	local look_pos = pos
-	local rhand_bone = pl:LookupBone(wep.tpsfocusbone)
-	if (rhand_bone) then
-		look_pos = pl:GetBonePosition( rhand_bone )
+	if not wep.TPIKLockViewAng then
+		local cur = cmd:GetViewAngles()
+		wep.TPIKLockViewAng = Angle(cur.p, cur.y, 0)
+	end
+
+	if not vgui.CursorVisible() then
+		local mx, my = cmd:GetMouseX(), cmd:GetMouseY()
+		if mx ~= 0 or my ~= 0 then
+			local invx = GetConVar("swepck_thirdperson_invx"):GetInt() ~= 0 and -1 or 1
+			local invy = GetConVar("swepck_thirdperson_invy"):GetInt() ~= 0 and -1 or 1
+			cv_tpcam_orbit_yaw:SetFloat(math.NormalizeAngle(cv_tpcam_orbit_yaw:GetFloat() - mx * 0.15 * invx))
+			cv_tpcam_orbit_pitch:SetFloat(math.Clamp(cv_tpcam_orbit_pitch:GetFloat() + my * 0.15 * invy, -85, 85))
+		end
+	end
+
+	cmd:SetViewAngles(wep.TPIKLockViewAng)
+end)
+
+function TPCalcView(pl, pos, angles, fov)
+	local wep = pl:GetActiveWeapon()
+	if not IsValid(wep) or not wep.IsSCK or not wep.useThirdPerson then
+		if IsValid(wep) then
+			wep.useThirdPerson = false
+			wep._tpCamState = nil
+			wep.TPIKLockViewAng = nil
+		end
+		return
+	end
+
+	-- 统一第三人称预览相机（采用 ARC9 TPIK / Onge 颈部锚点参数模型 + 360° 自由环绕）
+	local freelook = cv_tpcam_freelook:GetBool()
+	local dist = math.Clamp(cv_tpcam_dist:GetFloat(), 15, 300)
+	local side = cv_tpcam_side:GetFloat()
+	local up = cv_tpcam_up:GetFloat()
+	local fwd = cv_tpcam_fwd:GetFloat()
+	local fovOverride = cv_tpcam_fov:GetFloat()
+	wep.thirdPersonDis = dist
+
+	local anchor = pos
+	local focusBone = wep.tpsfocusbone
+	if not focusBone or focusBone == "" or focusBone == "ValveBiped.Bip01_R_Hand" then
+		focusBone = "ValveBiped.Bip01_Neck1"
+	end
+	local boneIdx = focusBone and pl:LookupBone(focusBone) or nil
+	if boneIdx then
+		local bpos = pl:GetBonePosition(boneIdx)
+		if bpos then anchor = bpos end
+	end
+
+	local baseAng = (freelook and wep.TPIKLockViewAng) or angles
+	local targetAng = Angle(
+		math.Clamp(baseAng.p + cv_tpcam_orbit_pitch:GetFloat(), -85, 85),
+		math.NormalizeAngle(baseAng.y + cv_tpcam_orbit_yaw:GetFloat()),
+		0
+	)
+	local targetOrigin = anchor
+		- targetAng:Forward() * (dist - fwd)
+		+ targetAng:Right() * side
+		+ targetAng:Up() * up
+
+	if cv_tpcam_collision:GetBool() then
+		local tr = util.TraceHull({
+			start = anchor,
+			endpos = targetOrigin,
+			mins = TPCAM_TRACE_MINS,
+			maxs = TPCAM_TRACE_MAXS,
+			filter = pl,
+			mask = MASK_SOLID_BRUSHONLY,
+		})
+		if tr.Hit then
+			targetOrigin = tr.HitPos + tr.HitNormal * 2
+		end
+	end
+
+	local finalOrigin, finalAng = targetOrigin, targetAng
+	if cv_tpcam_smooth:GetBool() then
+		local st = wep._tpCamState
+		local dt = math.Clamp(RealFrameTime(), 0, 0.1)
+		if not st then
+			st = {
+				origin = Vector(targetOrigin.x, targetOrigin.y, targetOrigin.z),
+				ang = Angle(targetAng.p, targetAng.y, targetAng.r),
+			}
+			wep._tpCamState = st
+		else
+			local fAlpha = 1 - math.exp(-math.Clamp(cv_tpcam_follow_smooth:GetFloat(), 1, 30) * dt)
+			local rAlpha = 1 - math.exp(-math.Clamp(cv_tpcam_rot_smooth:GetFloat(), 1, 30) * dt)
+			st.origin = LerpVector(fAlpha, st.origin, targetOrigin)
+			st.ang = LerpAngle(rAlpha, st.ang, targetAng)
+		end
+		finalOrigin, finalAng = st.origin, st.ang
+	else
+		wep._tpCamState = nil
 	end
 
 	local view = {}
-	view.origin = look_pos + ((pl:GetAngles()+wep.thirdPersonAngle):Forward()*wep.thirdPersonDis)
-	view.angles = (look_pos - view.origin):Angle()
-	view.fov = fov
+	view.origin = finalOrigin
+	view.angles = finalAng
+	view.fov = (fovOverride >= 35 and fovOverride <= 120) and fovOverride or fov
 
-	wep.thirdPersonAngleView = view.angles * 1
+	wep.thirdPersonAngleView = Angle(finalAng.p, finalAng.y, finalAng.r)
 
 	return view
 end
@@ -2191,6 +2504,29 @@ end
 hook.Add("ShouldDrawLocalPlayer", "ThirdPerson", function(pl)
 	local wep = pl:GetActiveWeapon()
 	if (wep.useThirdPerson) then
+		return true
+	end
+end)
+
+-- 记录切入 SCK 前的上一把武器，并修复在 SCK 上按 lastinv（Q / 侧键）无法切回的问题
+hook.Add("PlayerSwitchWeapon", "SCK_TrackPrevWeapon", function(pl, old, new)
+	if pl ~= LocalPlayer() then return end
+	if IsValid(new) and new.IsSCK and IsValid(old) and old:IsWeapon() and old ~= new then
+		pl._sckPrevWeapon = old
+	end
+end)
+
+hook.Add("PlayerBindPress", "SCK_LastInvFix", function(pl, bind, pressed)
+	if not pressed or bind ~= "lastinv" then return end
+	local wep = pl:GetActiveWeapon()
+	if not IsValid(wep) or not wep.IsSCK then return end
+
+	local target = pl.GetPreviousWeapon and pl:GetPreviousWeapon() or NULL
+	if not IsValid(target) or not target:IsWeapon() or target == wep or target:GetOwner() ~= pl then
+		target = pl._sckPrevWeapon
+	end
+	if IsValid(target) and target:IsWeapon() and target ~= wep and target:GetOwner() == pl then
+		input.SelectWeapon(target)
 		return true
 	end
 end)

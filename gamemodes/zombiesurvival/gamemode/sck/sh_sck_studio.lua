@@ -4,8 +4,7 @@
     游戏内位置：管理员持有 SWEP Construction Kit 并打开工作台后，导入、合并与 TPIK 预设都走这里
     文件位置：
         本文件    gamemode/sck/sh_sck_studio.lua                         解析、继承合并、派生世界模、TPIK 文本
-        关联      entities/weapons/swep_construction_kit/menu/studio.lua  工作台界面，调用本文件
-                  gamemode/cl_tpik.lua                                   运行时读取 SWEP.ZSTPIKPose
+        关联      gamemode/cl_tpik.lua                                   运行时读取 SWEP.ZSTPIKPose
                   entities/weapons/weapon_zs_base/sh_elements.lua        WElementsFromView 派生规则
     常改：
         解析上限        MAX_SOURCE_BYTES     L28
@@ -802,7 +801,7 @@ function ZSSCKStudio.BuildPreset(imported, current, mode)
 	if preset.ShowWorldModel == nil then
 		preset.ShowWorldModel = current.ShowWorldModel ~= false
 	end
-	preset.IronSightsEnabled = true
+	preset.IronSightsEnabled = false
 	preset.IronSightsPos = imported.IronSightsPos or current.IronSightsPos or vec(0, 0, 0)
 	preset.IronSightsAng = imported.IronSightsAng or current.IronSightsAng or ang(0, 0, 0)
 	preset.WorldModelOffset = copy_value(imported.WorldModelOffset or current.WorldModelOffset, 1)

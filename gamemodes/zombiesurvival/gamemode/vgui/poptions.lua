@@ -806,7 +806,6 @@ function PANEL:AddShareCode(parent, data)
     label:SetText(translate.Get(data.label) or data.label)
     label:SetFont(FONT_LABEL)
     label:SetTextColor(COLOR_TEXT)
-    label:SetDark(true)
     parent:AddItem(label)
 
     local entry = vgui.Create("DTextEntry", parent)
@@ -971,7 +970,6 @@ function PANEL:AddSlider(parent, data)
     slider:SetMax(data.max or 100)
     slider:SetDecimals(data.decimals or 0)
     slider:SetConVar(data.convar)
-    slider:SetDark(true)
     slider.Label:SetFont(FONT_LABEL)
     slider.Label:SetTextColor(COLOR_TEXT)
 
@@ -991,7 +989,6 @@ function PANEL:AddColorMixer(parent, data)
     label:SetText(translate.Get(data.label) or data.label)
     label:SetFont(FONT_LABEL)
     label:SetTextColor(COLOR_TEXT)
-    label:SetDark(true)
     parent:AddItem(label)
 
     local picker = vgui.Create("DColorMixer")
@@ -1015,7 +1012,6 @@ function PANEL:AddComboBox(parent, data)
     label:SetText(translate.Get(data.label) or data.label)
     label:SetFont(FONT_LABEL)
     label:SetTextColor(COLOR_TEXT)
-    label:SetDark(true)
     parent:AddItem(label)
 
     local combo = vgui.Create("DComboBox")
@@ -1092,6 +1088,7 @@ function PANEL:OpenRealtimeFontEditor(fontID, friendlyName, defaultData)
     local previewLabel = vgui.Create("DLabel", leftPnl)
     previewLabel:Dock(FILL); previewLabel:SetContentAlignment(5)
     previewLabel:SetText("预览 Text\n1234567890\n中文测试\nWeapon Name")
+    previewLabel:SetTextColor(COLOR_TEXT)
     previewLabel:SetFont(fontID)
     previewLabel:SetWrap(true)
 
@@ -1128,7 +1125,13 @@ function PANEL:OpenRealtimeFontEditor(fontID, friendlyName, defaultData)
     end
 
     -- 创建控件 (输入框、滑块等)
-    local function AddLabel(txt) local l = vgui.Create("DLabel", rightPnl); l:SetText(txt); l:Dock(TOP); return l end
+    local function AddLabel(txt)
+        local l = vgui.Create("DLabel", rightPnl)
+        l:SetText(txt)
+        l:SetTextColor(COLOR_TEXT)
+        l:Dock(TOP)
+        return l
+    end
     
     AddLabel("自定义预览文字:")
     entryPreviewText = vgui.Create("DTextEntry", rightPnl); entryPreviewText:Dock(TOP); entryPreviewText:SetTall(30 * scale); entryPreviewText:SetText("预览 Text\nWeapon Name")

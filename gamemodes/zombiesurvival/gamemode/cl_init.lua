@@ -271,7 +271,7 @@ function GM:_InputMouseApply(cmd, x, y, ang)
 		return true
 	end
 
-	if self:UseOverTheShoulder() and P_Team(MySelf) == TEAM_HUMAN then
+	if self:UseOverTheShoulder() then
 		self:InputMouseApplyOTS(cmd, x, y, ang)
 	end
 end
@@ -2122,11 +2122,7 @@ function GM:PlayerBindPress(pl, bind, wasin)
 		RunConsoleCommand("+zoom")
 		timer.Create("ReleaseZoom", 1, 1, function() RunConsoleCommand("-zoom") end)
 	elseif bind == "+menu_context" then
-		if P_Team(pl) == TEAM_UNDEAD then
-			self.ZombieThirdPerson = not self.ZombieThirdPerson
-		elseif P_Team(pl) == TEAM_HUMAN then
-			self:ToggleOTSCamera()
-		end
+		self:ToggleOTSCamera()
 	elseif bind == "impulse 100" then
 		if P_Team(pl) == TEAM_UNDEAD and pl:Alive() then
 			self:ToggleZombieVision()
@@ -2136,8 +2132,8 @@ end
 
 -- ==================== 是否绘制本地玩家 ====================
 function GM:_ShouldDrawLocalPlayer(pl)
-	return FROM_CAMERA or P_Team(pl) == TEAM_UNDEAD and (self.ZombieThirdPerson or pl:CallZombieFunction0("ShouldDrawLocalPlayer"))
-	or P_Team(pl) == TEAM_HUMAN and self:UseOverTheShoulder()
+	return FROM_CAMERA or self:UseOverTheShoulder()
+	or P_Team(pl) == TEAM_UNDEAD and pl:CallZombieFunction0("ShouldDrawLocalPlayer")
 	or pl:IsPlayingTaunt()
 	or pl.Revive and pl.Revive:IsValid()
 	or pl.KnockedDown and pl.KnockedDown:IsValid()
@@ -2171,11 +2167,13 @@ function GM:_CalcView(pl, origin, angles, fov, znear, zfar)
 			end
 		end
 	elseif pl:ShouldDrawLocalPlayer() and pl:OldAlive() and not pl:HasWon() then
-		if P_Team(pl) == TEAM_UNDEAD then
-			origin = pl:GetThirdPersonCameraPos(origin, angles)
-		elseif self:UseOverTheShoulder() then
-			self:CalcViewOTS(pl, origin, angles, fov, znear, zfar)
+		if self:UseOverTheShoulder() then
+			fov = self:CalcViewOTS(pl, origin, angles, fov, znear, zfar) or fov
+		else
+			self:ResetOTSCameraState()
 		end
+	else
+		self:ResetOTSCameraState()
 	end
 
 	local targetroll = 0

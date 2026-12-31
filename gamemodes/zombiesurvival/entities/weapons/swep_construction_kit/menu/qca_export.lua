@@ -165,7 +165,7 @@ local function ShowQCAResult(title, snippet, posErr, angErr, warnText)
 	ta:DockMargin(6, 6, 6, 6)
 	ta:SetMultiline(true)
 	ta:SetValue(snippet)
-	ta:SetFont("DermaDefault")
+	ta:SetFont("SCK_UI_Body")
 
 	local btnrow = vgui.Create("DPanel", frame)
 	btnrow:Dock(BOTTOM)
@@ -189,6 +189,8 @@ local function ShowQCAResult(title, snippet, posErr, angErr, warnText)
 	closeBtn:SetWide(100)
 	closeBtn:SetText("关闭")
 	closeBtn.DoClick = function() frame:Remove() end
+
+	if SCKApplyUIStyle then SCKApplyUIStyle(frame) end
 end
 
 -- ---------------------------------------------------------------------------

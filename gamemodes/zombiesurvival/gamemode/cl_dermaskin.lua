@@ -26,32 +26,48 @@ end
 
 --SKIN.tooltip = Color(190, 190, 190, 230)
 
+-- 统一深色控件与高对比度文字色板（消除继承 Default 皮肤造成的白底/灰字）
+local col_text_light = Color(246, 248, 252, 255)
+local col_text_muted = Color(196, 202, 212, 255)
+local col_text_dim = Color(165, 172, 184, 255)
+local col_frame_bg = Color(34, 38, 44, 244)
+local col_frame_bar = Color(24, 27, 32, 255)
+local col_panel_bg = Color(42, 46, 53, 235)
+local col_cat_bg = Color(48, 52, 60, 255)
+local col_cat_hdr = Color(38, 42, 50, 255)
+local col_cat_hdr_hover = Color(62, 68, 80, 255)
+local col_input_bg = Color(26, 30, 36, 255)
+local col_input_focus = Color(102, 162, 232, 255)
+local col_border = Color(80, 86, 96, 255)
+local col_row_alt = Color(34, 38, 44, 255)
+local col_hover = Color(66, 72, 84, 255)
+local col_selected = Color(56, 104, 162, 255)
+
 local color_frame_background = Color(0, 0, 0, 220)
 SKIN.color_frame_background = color_frame_background
-SKIN.color_frame_border = Color(0, 80, 0, 255)
+SKIN.color_frame_border = col_border
 
-SKIN.colTextEntryText = Color(200, 200, 200)
-SKIN.colTextEntryTextHighlight = Color(30, 255, 0)
-SKIN.colTextEntryTextBorder = Color(70, 90, 70, 255)
+SKIN.colTextEntryBG = col_input_bg
+SKIN.colTextEntryBorder = col_border
+SKIN.colTextEntryText = col_text_light
+SKIN.colTextEntryTextHighlight = col_selected
+SKIN.colTextEntryTextCursor = col_text_light
+SKIN.colTextEntryTextPlaceholder = col_text_muted
 
-SKIN.colPropertySheet = Color(30, 30, 30, 255)
-SKIN.colTab = SKIN.colPropertySheet
-SKIN.colTabInactive = Color(25, 25, 25, 155)
-SKIN.colTabShadow = Color(20, 30, 20, 255)
-SKIN.colTabText	= Color(240, 255, 240, 255)
-SKIN.colTabTextInactive	= Color(240, 255, 240, 120)
-
---[[SKIN.colTextEntryBG	= Color( 240, 240, 240, 255 )
-SKIN.colTextEntryBorder	= Color( 20, 20, 20, 255 )
-SKIN.colTextEntryText = Color( 20, 20, 20, 255 )
-SKIN.colTextEntryTextHighlight = Color( 20, 200, 250, 255 )
-SKIN.colTextEntryTextCursor	= Color( 0, 0, 100, 255 )]]
+SKIN.colPropertySheet = col_panel_bg
+SKIN.colTab = col_panel_bg
+SKIN.colTabInactive = col_frame_bar
+SKIN.colTabShadow = Color(18, 20, 24, 255)
+SKIN.colTabText = col_text_light
+SKIN.colTabTextInactive = col_text_muted
 
 function SKIN:PaintPropertySheet(panel, w, h)
 	local ActiveTab = panel:GetActiveTab()
-	if ActiveTab then Offset = ActiveTab:GetTall() - 8 end
+	local Offset = ActiveTab and math.max(0, ActiveTab:GetTall() - 4) or 0
 
-	draw.RoundedBox(8, 0, 0, w, h, self.colTab)
+	draw.RoundedBox(4, 0, Offset, w, h - Offset, self.colPropertySheet)
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, Offset, w, h - Offset, 1)
 end
 
 function SKIN:PaintTab(panel, w, h)
@@ -59,11 +75,17 @@ function SKIN:PaintTab(panel, w, h)
 		return self:PaintActiveTab(panel, w, h)
 	end
 
-	draw.RoundedBox(8, 0, 0, w, h, self.colTabInactive)
+	draw.RoundedBoxEx(4, 0, 0, w, h, self.colTabInactive, true, true, false, false)
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
 end
 
 function SKIN:PaintActiveTab(panel, w, h)
-	draw.RoundedBox(8, 0, 0, w, h, self.colTab)
+	draw.RoundedBoxEx(4, 0, 0, w, h, self.colTab, true, true, false, false)
+	surface.SetDrawColor(col_input_focus)
+	surface.DrawRect(0, 0, w, 2)
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
 end
 
 --[[SKIN.color_textentry_background = Color(40, 40, 40, 255)
@@ -94,8 +116,17 @@ function PaintGenericFrame(panel, x, y, wid, hei, edgesize)
 end
 
 function SKIN:PaintFrame(panel, w, h)
-	surface.SetDrawColor(panel.ColorOverride or color_frame_background)
-	PaintGenericFrame(panel, 0, 0, w, h)
+	if panel.ColorOverride then
+		surface.SetDrawColor(panel.ColorOverride)
+		PaintGenericFrame(panel, 0, 0, w, h)
+		return
+	end
+
+	draw.RoundedBox(4, 0, 0, w, h, col_frame_bg)
+	surface.SetDrawColor(col_frame_bar)
+	surface.DrawRect(0, 0, w, 24)
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
 end
 
 --[[function SKIN:DrawBorder(x, y, w, h, border)
@@ -138,72 +169,230 @@ end]]
 SKIN.Colours = {}
 
 SKIN.Colours.Window = {}
-SKIN.Colours.Window.TitleActive			= GWEN.TextureColor( 4 + 8 * 0, 508 );
-SKIN.Colours.Window.TitleInactive		= GWEN.TextureColor( 4 + 8 * 1, 508 );
+SKIN.Colours.Window.TitleActive			= col_text_light
+SKIN.Colours.Window.TitleInactive		= col_text_muted
 
 SKIN.Colours.Button = {}
-SKIN.Colours.Button.Normal				= Color(200, 200, 200, 220)
-SKIN.Colours.Button.Hover				= Color(255, 255, 255, 220)
+SKIN.Colours.Button.Normal				= col_text_light
+SKIN.Colours.Button.Hover				= Color(255, 255, 255, 255)
 SKIN.Colours.Button.Down				= Color(255, 255, 255, 255)
-SKIN.Colours.Button.Disabled			= Color(160, 160, 160, 220)
+SKIN.Colours.Button.Disabled			= col_text_dim
 
 SKIN.Colours.Tab = {}
 SKIN.Colours.Tab.Active = {}
-SKIN.Colours.Tab.Active.Normal			= GWEN.TextureColor( 4 + 8 * 4, 508 );
-SKIN.Colours.Tab.Active.Hover			= GWEN.TextureColor( 4 + 8 * 5, 508 );
-SKIN.Colours.Tab.Active.Down			= GWEN.TextureColor( 4 + 8 * 4, 500 );
-SKIN.Colours.Tab.Active.Disabled		= GWEN.TextureColor( 4 + 8 * 5, 500 );
+SKIN.Colours.Tab.Active.Normal			= col_text_light
+SKIN.Colours.Tab.Active.Hover			= Color(255, 255, 255, 255)
+SKIN.Colours.Tab.Active.Down			= Color(255, 255, 255, 255)
+SKIN.Colours.Tab.Active.Disabled		= col_text_dim
 
 SKIN.Colours.Tab.Inactive = {}
-SKIN.Colours.Tab.Inactive.Normal		= GWEN.TextureColor( 4 + 8 * 6, 508 );
-SKIN.Colours.Tab.Inactive.Hover			= GWEN.TextureColor( 4 + 8 * 7, 508 );
-SKIN.Colours.Tab.Inactive.Down			= GWEN.TextureColor( 4 + 8 * 6, 500 );
-SKIN.Colours.Tab.Inactive.Disabled		= GWEN.TextureColor( 4 + 8 * 7, 500 );
+SKIN.Colours.Tab.Inactive.Normal		= col_text_muted
+SKIN.Colours.Tab.Inactive.Hover			= col_text_light
+SKIN.Colours.Tab.Inactive.Down			= col_text_light
+SKIN.Colours.Tab.Inactive.Disabled		= col_text_dim
 
 SKIN.Colours.Label = {}
-SKIN.Colours.Label.Default				= GWEN.TextureColor( 4 + 8 * 8, 508 );
-SKIN.Colours.Label.Bright				= GWEN.TextureColor( 4 + 8 * 9, 508 );
-SKIN.Colours.Label.Dark					= GWEN.TextureColor( 4 + 8 * 8, 500 );
-SKIN.Colours.Label.Highlight			= GWEN.TextureColor( 4 + 8 * 9, 500 );
+SKIN.Colours.Label.Default				= col_text_light
+SKIN.Colours.Label.Bright				= Color(255, 255, 255, 255)
+SKIN.Colours.Label.Dark					= Color(224, 228, 236, 255)
+SKIN.Colours.Label.Highlight			= col_input_focus
 
 SKIN.Colours.Tree = {}
-SKIN.Colours.Tree.Lines					= GWEN.TextureColor( 4 + 8 * 10, 508 );		---- !!!
-SKIN.Colours.Tree.Normal				= GWEN.TextureColor( 4 + 8 * 11, 508 );
-SKIN.Colours.Tree.Hover					= GWEN.TextureColor( 4 + 8 * 10, 500 );
-SKIN.Colours.Tree.Selected				= GWEN.TextureColor( 4 + 8 * 11, 500 );
+SKIN.Colours.Tree.Lines					= col_border
+SKIN.Colours.Tree.Normal				= col_text_light
+SKIN.Colours.Tree.Hover					= Color(255, 255, 255, 255)
+SKIN.Colours.Tree.Selected				= Color(255, 255, 255, 255)
 
 SKIN.Colours.Properties = {}
-SKIN.Colours.Properties.Line_Normal			= GWEN.TextureColor( 4 + 8 * 12, 508 );
-SKIN.Colours.Properties.Line_Selected		= GWEN.TextureColor( 4 + 8 * 13, 508 );
-SKIN.Colours.Properties.Line_Hover			= GWEN.TextureColor( 4 + 8 * 12, 500 );
-SKIN.Colours.Properties.Title				= GWEN.TextureColor( 4 + 8 * 13, 500 );
-SKIN.Colours.Properties.Column_Normal		= GWEN.TextureColor( 4 + 8 * 14, 508 );
-SKIN.Colours.Properties.Column_Selected		= GWEN.TextureColor( 4 + 8 * 15, 508 );
-SKIN.Colours.Properties.Column_Hover		= GWEN.TextureColor( 4 + 8 * 14, 500 );
-SKIN.Colours.Properties.Border				= GWEN.TextureColor( 4 + 8 * 15, 500 );
-SKIN.Colours.Properties.Label_Normal		= GWEN.TextureColor( 4 + 8 * 16, 508 );
-SKIN.Colours.Properties.Label_Selected		= GWEN.TextureColor( 4 + 8 * 17, 508 );
-SKIN.Colours.Properties.Label_Hover			= GWEN.TextureColor( 4 + 8 * 16, 500 );
+SKIN.Colours.Properties.Line_Normal			= col_input_bg
+SKIN.Colours.Properties.Line_Selected		= col_selected
+SKIN.Colours.Properties.Line_Hover			= col_hover
+SKIN.Colours.Properties.Title				= col_text_light
+SKIN.Colours.Properties.Column_Normal		= col_cat_hdr
+SKIN.Colours.Properties.Column_Selected		= col_selected
+SKIN.Colours.Properties.Column_Hover		= col_hover
+SKIN.Colours.Properties.Border				= col_border
+SKIN.Colours.Properties.Label_Normal		= col_text_light
+SKIN.Colours.Properties.Label_Selected		= Color(255, 255, 255, 255)
+SKIN.Colours.Properties.Label_Hover			= Color(255, 255, 255, 255)
 
 SKIN.Colours.Category = {}
-SKIN.Colours.Category.Header				= GWEN.TextureColor( 4 + 8 * 18, 500 );
-SKIN.Colours.Category.Header_Closed			= GWEN.TextureColor( 4 + 8 * 19, 500 );
+SKIN.Colours.Category.Header				= col_text_light
+SKIN.Colours.Category.Header_Closed			= col_text_muted
 SKIN.Colours.Category.Line = {}
-SKIN.Colours.Category.Line.Text				= GWEN.TextureColor( 4 + 8 * 20, 508 );
-SKIN.Colours.Category.Line.Text_Hover		= GWEN.TextureColor( 4 + 8 * 21, 508 );
-SKIN.Colours.Category.Line.Text_Selected	= GWEN.TextureColor( 4 + 8 * 20, 500 );
-SKIN.Colours.Category.Line.Button			= GWEN.TextureColor( 4 + 8 * 21, 500 );
-SKIN.Colours.Category.Line.Button_Hover		= GWEN.TextureColor( 4 + 8 * 22, 508 );
-SKIN.Colours.Category.Line.Button_Selected	= GWEN.TextureColor( 4 + 8 * 23, 508 );
+SKIN.Colours.Category.Line.Text				= col_text_light
+SKIN.Colours.Category.Line.Text_Hover		= Color(255, 255, 255, 255)
+SKIN.Colours.Category.Line.Text_Selected	= Color(255, 255, 255, 255)
+SKIN.Colours.Category.Line.Button			= col_cat_bg
+SKIN.Colours.Category.Line.Button_Hover		= col_hover
+SKIN.Colours.Category.Line.Button_Selected	= col_selected
 SKIN.Colours.Category.LineAlt = {}
-SKIN.Colours.Category.LineAlt.Text				= GWEN.TextureColor( 4 + 8 * 22, 500 );
-SKIN.Colours.Category.LineAlt.Text_Hover		= GWEN.TextureColor( 4 + 8 * 23, 500 );
-SKIN.Colours.Category.LineAlt.Text_Selected		= GWEN.TextureColor( 4 + 8 * 24, 508 );
-SKIN.Colours.Category.LineAlt.Button			= GWEN.TextureColor( 4 + 8 * 25, 508 );
-SKIN.Colours.Category.LineAlt.Button_Hover		= GWEN.TextureColor( 4 + 8 * 24, 500 );
-SKIN.Colours.Category.LineAlt.Button_Selected	= GWEN.TextureColor( 4 + 8 * 25, 500 );
+SKIN.Colours.Category.LineAlt.Text				= col_text_light
+SKIN.Colours.Category.LineAlt.Text_Hover		= Color(255, 255, 255, 255)
+SKIN.Colours.Category.LineAlt.Text_Selected		= Color(255, 255, 255, 255)
+SKIN.Colours.Category.LineAlt.Button			= col_row_alt
+SKIN.Colours.Category.LineAlt.Button_Hover		= col_hover
+SKIN.Colours.Category.LineAlt.Button_Selected	= col_selected
 
-SKIN.Colours.TooltipText	= GWEN.TextureColor( 4 + 8 * 26, 500 );
+SKIN.Colours.TooltipText	= col_text_light
+
+-- 输入框统一深色底板与亮白文字（覆盖 Default 皮肤的白底）
+function SKIN:PaintTextEntry(panel, w, h)
+	if panel.GetPaintBackground and panel:GetPaintBackground() then
+		draw.RoundedBox(2, 0, 0, w, h, panel:GetDisabled() and Color(32, 36, 42, 200) or col_input_bg)
+		surface.SetDrawColor(panel:HasFocus() and col_input_focus or col_border)
+		surface.DrawOutlinedRect(0, 0, w, h, 1)
+	end
+
+	local txt = panel:GetText()
+	if (not txt or txt == "") and panel.GetPlaceholderText and panel:GetPlaceholderText() then
+		local ph = panel:GetPlaceholderText()
+		local phCol = (panel.GetPlaceholderColor and panel:GetPlaceholderColor()) or col_text_muted
+		draw.SimpleText(ph, panel:GetFont(), 4, h * 0.5, phCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+	else
+		panel:DrawTextEntryText(
+			panel:GetTextColor() or col_text_light,
+			panel.GetHighlightColor and panel:GetHighlightColor() or col_selected,
+			panel.GetCursorColor and panel:GetCursorColor() or col_text_light
+		)
+	end
+end
+
+function SKIN:PaintCheckBox(panel, w, h)
+	draw.RoundedBox(2, 0, 0, w, h, col_input_bg)
+	surface.SetDrawColor(panel.Hovered and col_input_focus or col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
+	if panel:GetChecked() then
+		draw.RoundedBox(2, 3, 3, w - 6, h - 6, col_input_focus)
+	end
+end
+
+function SKIN:PaintListView(panel, w, h)
+	surface.SetDrawColor(col_input_bg)
+	surface.DrawRect(0, 0, w, h)
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
+end
+
+function SKIN:PaintListViewLine(panel, w, h)
+	if panel:IsLineSelected() then
+		surface.SetDrawColor(col_selected)
+	elseif panel.Hovered then
+		surface.SetDrawColor(col_hover)
+	elseif panel.m_bAlt then
+		surface.SetDrawColor(col_row_alt)
+	else
+		surface.SetDrawColor(col_input_bg)
+	end
+	surface.DrawRect(0, 0, w, h)
+end
+
+function SKIN:PaintTree(panel, w, h)
+	surface.SetDrawColor(col_input_bg)
+	surface.DrawRect(0, 0, w, h)
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
+end
+
+function SKIN:PaintTreeNodeButton(panel, w, h)
+	local rx = 38
+	local rw = math.max(0, w - rx)
+	if panel.m_bSelected then
+		surface.SetDrawColor(col_selected)
+		surface.DrawRect(rx, 0, rw, h)
+	elseif panel.Hovered then
+		surface.SetDrawColor(col_hover)
+		surface.DrawRect(rx, 0, rw, h)
+	end
+end
+
+function SKIN:PaintCollapsibleCategory(panel, w, h)
+	draw.RoundedBox(3, 0, 0, w, h, col_cat_bg)
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
+end
+
+function SKIN:PaintCategoryHeader(panel, w, h)
+	surface.SetDrawColor(panel.Hovered and col_cat_hdr_hover or col_cat_hdr)
+	surface.DrawRect(0, 0, w, h)
+end
+
+function SKIN:PaintCategoryList(panel, w, h)
+	surface.SetDrawColor(col_panel_bg)
+	surface.DrawRect(0, 0, w, h)
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
+end
+
+function SKIN:PaintVScrollBar(panel, w, h)
+	surface.SetDrawColor(col_input_bg)
+	surface.DrawRect(0, 0, w, h)
+end
+
+function SKIN:PaintScrollBarGrip(panel, w, h)
+	local col = panel.Depressed and col_input_focus or (panel.Hovered and col_hover or col_border)
+	draw.RoundedBox(2, 2, 0, w - 4, h, col)
+end
+
+local function draw_tri(x, y, size, dir, color)
+	draw.NoTexture()
+	surface.SetDrawColor(color)
+	if dir == "up" then
+		surface.DrawPoly({
+			{ x = x, y = y - size },
+			{ x = x + size, y = y + size * 0.6 },
+			{ x = x - size, y = y + size * 0.6 }
+		})
+	else
+		surface.DrawPoly({
+			{ x = x - size, y = y - size * 0.6 },
+			{ x = x + size, y = y - size * 0.6 },
+			{ x = x, y = y + size }
+		})
+	end
+end
+
+function SKIN:PaintButtonUp(panel, w, h)
+	surface.SetDrawColor(panel.Hovered and col_hover or col_cat_hdr)
+	surface.DrawRect(0, 0, w, h)
+	draw_tri(w * 0.5, h * 0.5, 3, "up", col_text_light)
+end
+
+function SKIN:PaintButtonDown(panel, w, h)
+	surface.SetDrawColor(panel.Hovered and col_hover or col_cat_hdr)
+	surface.DrawRect(0, 0, w, h)
+	draw_tri(w * 0.5, h * 0.5, 3, "down", col_text_light)
+end
+
+function SKIN:PaintNumberUp(panel, w, h)
+	surface.SetDrawColor(panel.Hovered and col_hover or col_cat_hdr)
+	surface.DrawRect(0, 0, w, h)
+	draw_tri(w * 0.5, h * 0.5, 2.5, "up", col_text_light)
+end
+
+function SKIN:PaintNumberDown(panel, w, h)
+	surface.SetDrawColor(panel.Hovered and col_hover or col_cat_hdr)
+	surface.DrawRect(0, 0, w, h)
+	draw_tri(w * 0.5, h * 0.5, 2.5, "down", col_text_light)
+end
+
+function SKIN:PaintTooltip(panel, w, h)
+	draw.RoundedBox(3, 0, 0, w, h, Color(24, 28, 34, 248))
+	surface.SetDrawColor(col_border)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
+end
+
+function SKIN:PaintSliderKnob(panel, w, h)
+	local col = panel.Depressed and col_input_focus or (panel.Hovered and col_text_light or Color(190, 200, 214, 255))
+	draw.RoundedBox(4, 1, 1, w - 2, h - 2, col)
+end
+
+function SKIN:PaintSelection(panel, w, h)
+	surface.SetDrawColor(56, 104, 162, 120)
+	surface.DrawRect(0, 0, w, h)
+	surface.SetDrawColor(col_input_focus)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
+end
 
 local texZoom = Material("vgui/zoom")
 
@@ -275,28 +464,25 @@ function SKIN:PaintComboDownArrowClassSel(panel, w, h)
 end
 
 -- ============================================================================
--- ComboBox样式 - 白背景+黑字
+-- ComboBox样式 - 深色背景 + 亮白文字
 -- ============================================================================
 function SKIN:PaintComboBox(panel, w, h)
-    -- 绘制深灰色背景
-    draw.RoundedBox(4, 0, 0, w, h, Color(65, 65, 65, 255))
-    local textColor = Color(220, 220, 220,255) -- 默认状态的文本颜色
-	if (panel:GetDisabled()) then
-		-- 禁用状态：更暗的颜色
-		bgColor = Color(50, 50, 50, 150)
-		textColor = Color(220, 220, 220) -- 禁用状态的文本颜色
-
-	elseif (panel.Hovered or panel:IsMenuOpen()) then
-		-- 鼠标悬停或菜单已打开：亮色背景和白字
-		bgColor = SKIN.bg_color_bright or Color(65, 65, 65, 255)
-		textColor = Color(255, 255, 255, 255) -- 悬停状态的文本颜色
+	local bgColor = col_input_bg
+	local textColor = col_text_light
+	local borderColor = col_border
+	if panel:GetDisabled() then
+		bgColor = Color(32, 36, 42, 180)
+		textColor = col_text_dim
+	elseif panel.Hovered or panel:IsMenuOpen() then
+		bgColor = col_hover
+		borderColor = col_input_focus
+		textColor = Color(255, 255, 255, 255)
 	end
 
-    -- 绘制边框
-    --surface.SetDrawColor(100, 100, 100, 255)
-    --surface.DrawOutlinedRect(0, 0, w, h)
+	draw.RoundedBox(3, 0, 0, w, h, bgColor)
+	surface.SetDrawColor(borderColor)
+	surface.DrawOutlinedRect(0, 0, w, h, 1)
 	panel:SetTextColor(textColor)
-
 end
 
 
@@ -319,6 +505,7 @@ function SKIN:PaintComboBoxDownArrow(panel, w, h)
 	}
 
 	-- 绘制向下的三角形箭头
+	draw.NoTexture()
 	surface.SetDrawColor(color)
 	surface.DrawPoly(vertices)
 end

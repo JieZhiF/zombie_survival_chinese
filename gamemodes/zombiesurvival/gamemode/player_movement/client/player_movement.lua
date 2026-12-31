@@ -110,6 +110,10 @@ function GM:_CreateMove(cmd)
 			cmd:SetButtons(buttons - IN_ZOOM)
 		end
 
+		if self:UseOverTheShoulder() and not (MySelf.Revive and MySelf.Revive:IsValid()) then
+			self:CreateMoveOTS(cmd)
+		end
+
 		MySelf:CallZombieFunction1("CreateMove", cmd)
 	end
 end

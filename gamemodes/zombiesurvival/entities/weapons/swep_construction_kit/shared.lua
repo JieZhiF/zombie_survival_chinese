@@ -13,7 +13,8 @@ if SERVER then
 	AddCSLuaFile("menu/models.lua")
 	AddCSLuaFile("menu/player.lua")
 	AddCSLuaFile("menu/qca_export.lua")
-	AddCSLuaFile("menu/studio.lua")
+	AddCSLuaFile("menu/model_browser.lua")
+	AddCSLuaFile("menu/tpik.lua")
 	AddCSLuaFile("base_code.lua")
 end
 

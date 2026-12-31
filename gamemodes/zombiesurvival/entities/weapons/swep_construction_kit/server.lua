@@ -15,6 +15,7 @@ hook.Add("PlayerCanPickupWeapon","SCKPickup",CanPickup)
 -- ==== Deploy - 部署时记录持有者 ====
 function SWEP:Deploy()
 	self.LastOwner = self:GetOwner()
+	return true
 end
 
 -- ==== Holster - 收起时退出第三人称 ====
@@ -162,20 +163,9 @@ local function Cmd_ViewModel( pl, cmd, args )
 	--pl:SendLua([[LocalPlayer():GetViewModel():SetModel("]]..newmod..[[")]])
 	pl:SendLua("local vm = LocalPlayer():GetViewModel() if IsValid(vm) then vm:SetWeaponModel(Model(" .. quotedMod .. "), Entity(" .. wep:EntIndex() .. ")) end")
 
-	local quickswitch = nil
-	for k, v in pairs( pl:GetWeapons() ) do
-		if (v:GetClass() ~= wep:GetClass()) then
-			quickswitch = v:GetClass()
-			break
-		end
-	end
-
-	if (quickswitch) then
-		pl:SelectWeapon( quickswitch )
-		pl:SelectWeapon( wep:GetClass() )
-	else
-		pl:ChatPrint("Switch weapons to make the new viewmodel show up")
-	end
+	-- 不再同帧双切 SelectWeapon（会破坏 GMod lastinv / m_hLastWeapon 记录）；
+	-- vm:SetWeaponModel 已在服务端与客户端直接刷新视图模型。
+	wep:SendWeaponAnim(ACT_VM_DRAW)
 
 	--print("Changed viewmodel to \""..wep.ViewModel.."\"")
 

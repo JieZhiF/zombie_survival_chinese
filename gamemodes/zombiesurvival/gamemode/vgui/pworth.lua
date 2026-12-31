@@ -278,7 +278,7 @@ local function SaveDoClick(self)
         translate.Get("Worth_Cancel")
     )
 
-    frame:GetChildren()[5]:GetChildren()[2]:SetTextColor(Color(30, 30, 30))
+    frame:GetChildren()[5]:GetChildren()[2]:SetTextColor(Color(246, 248, 252))
 end
 
 -- ============================================================================

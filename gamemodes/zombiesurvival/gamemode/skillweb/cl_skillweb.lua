@@ -497,7 +497,7 @@ function PANEL:Init()
 	local dropdown = vgui.Create("DComboBox", bottomleft)
 	dropdown:Dock(TOP)
 	dropdown:SetMouseInputEnabled(true)
-	dropdown:SetTextColor(color_black)
+	dropdown:SetTextColor(Color(246, 248, 252))
 	
 	-- 删除配装按钮
 	local delbtn = vgui.Create("DButton", bottomleft)
@@ -550,7 +550,7 @@ function PANEL:Init()
 		function(strTextOut) end,
 		translate.Get("Skill_ui_ok"), translate.Get("Skill_ui_cancel"))
 	
-		frame:GetChildren()[5]:GetChildren()[2]:SetTextColor(Color(30, 30, 30))
+		frame:GetChildren()[5]:GetChildren()[2]:SetTextColor(Color(246, 248, 252))
 	end
 	
 	UpdateDropDown(dropdown)

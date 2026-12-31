@@ -124,7 +124,8 @@ local next_v_model = ""
 local pweapon_vmodel = SimplePanel( pweapon )
 	local vlabel = vgui.Create( "DLabel", pweapon_vmodel )
 		vlabel:SetTall( 20 )
-		vlabel:SetText( "View model:" )
+		vlabel:SetWide( 72 )
+		vlabel:SetText( "视模模型:" )
 	vlabel:Dock(LEFT)
 
 	local vtext = vgui.Create( "DTextEntry", pweapon_vmodel)
@@ -161,7 +162,8 @@ local pweapon_wmodel = SimplePanel( pweapon )
 
 	local wlabel = vgui.Create( "DLabel", pweapon_wmodel )
 		wlabel:SetTall( 20 )
-		wlabel:SetText( "World model:" )
+		wlabel:SetWide( 72 )
+		wlabel:SetText( "世界模型:" )
 	wlabel:Dock(LEFT)
 
 	local wtext = vgui.Create( "DTextEntry", pweapon_wmodel)
@@ -196,8 +198,8 @@ local pweapon_holdtype = SimplePanel( pweapon )
 
 	-- Weapon hold type
 	local hlabel = vgui.Create( "DLabel", pweapon_holdtype )
-		hlabel:SetSize( 150, 20 )
-		hlabel:SetText( "Hold type (3rd person):" )
+		hlabel:SetSize( 72, 20 )
+		hlabel:SetText( "持枪姿势:" )
 	hlabel:Dock(LEFT)
 
 	local hbox = vgui.Create( "DComboBox", pweapon_holdtype )
@@ -222,7 +224,7 @@ pweapon_holdtype:Dock(TOP)
 -- Show viewmodel
 local vhbox = vgui.Create( "DCheckBoxLabel", pweapon )
 	vhbox:SetTall( 20 )
-	vhbox:SetText( "Show view model" )
+	vhbox:SetText( "显示视模" )
 	vhbox.OnChange = function()
 		wep.ShowViewModel = vhbox:GetChecked()
 		if (wep.ShowViewModel) then
@@ -261,7 +263,7 @@ vhbox:Dock(TOP)
 -- Show worldmodel
 local whbox = vgui.Create( "DCheckBoxLabel", pweapon )
 	whbox:SetTall( 20 )
-	whbox:SetText( "Show world model" )
+	whbox:SetText( "显示世界模" )
 	whbox.OnChange = function()
 		wep.ShowWorldModel = whbox:GetChecked()
 	end
@@ -273,7 +275,7 @@ whbox:Dock(TOP)
 -- Flip viewmodel
 local fcbox = vgui.Create( "DCheckBoxLabel", pweapon )
 	fcbox:SetTall( 20 )
-	fcbox:SetText( "Flip viewmodel" )
+	fcbox:SetText( "翻转视模 (Flip)" )
 	fcbox.OnChange = function()
 		wep.ViewModelFlip = fcbox:GetChecked()
 	end
@@ -285,7 +287,7 @@ fcbox:Dock(TOP)
 -- Use hands
 local usehands = vgui.Create( "DCheckBoxLabel", pweapon )
 	usehands:SetTall( 20 )
-	usehands:SetText( "Use hands" )
+	usehands:SetText( "使用手模 (Use hands)" )
 	usehands.OnChange = function()
 		wep.UseHands = usehands:GetChecked()
 	end
@@ -299,7 +301,7 @@ usehands:Dock(TOP)
 
 -- View model FOV slider
 local fovslider = vgui.Create( "DNumSlider", pweapon )
-	fovslider:SetText( "View model FOV" )
+	fovslider:SetText( "视模 FOV" )
 	fovslider:SetTall( 20 )
 	fovslider:SetMin( 20 )
 	fovslider:SetMax( 140 )
@@ -320,7 +322,7 @@ local pweapon_bone = SimplePanel( pweapon )
 
 		-- View model bone scaling
 		local vsbonelabel = vgui.Create( "DLabel", pbone_left )
-			vsbonelabel:SetText( "Viewmodel bone mods:" )
+			vsbonelabel:SetText( "视模骨骼修改:" )
 			vsbonelabel:SizeToContentsX()
 			vsbonelabel:SetTall( 20 )
 		vsbonelabel:Dock(TOP)
@@ -335,13 +337,13 @@ local pweapon_bone = SimplePanel( pweapon )
 
 		local resbtn = vgui.Create( "DButton", pbone_right )
 			resbtn:SetTall( 20 )
-			resbtn:SetText("Reset all bone mods")
+			resbtn:SetText("重置全部骨骼修改")
 		resbtn:DockMargin(10,0,0,0)
 		resbtn:Dock(TOP)
 
 		local resselbtn = vgui.Create( "DButton", pbone_right )
 			resselbtn:SetTall( 20 )
-			resselbtn:SetText("Reset selected bone mod")
+			resselbtn:SetText("重置选中骨骼修改")
 		resselbtn:DockMargin(10,0,0,0)
 		resselbtn:Dock(BOTTOM)
 
@@ -374,7 +376,12 @@ end
 local bonepanel = vgui.Create( "DPanel", pweapon )
 	bonepanel:SetVisible( true )
 	bonepanel:SetPaintBackground( true )
-	bonepanel.Paint = function() surface.SetDrawColor( 80, 80, 80, 255 ) surface.DrawRect( 0, 0, bonepanel:GetWide(), bonepanel:GetTall() ) end
+	bonepanel.Paint = function(self, w, h)
+		surface.SetDrawColor(38, 42, 49, 255)
+		surface.DrawRect(0, 0, w, h)
+		surface.SetDrawColor(86, 92, 102, 255)
+		surface.DrawOutlinedRect(0, 0, w, h, 1)
+	end
 --bonepanel:SetTall(32*3*3)
 bonepanel:DockMargin( 0, 5, 0, 5 )
 bonepanel:DockPadding( 5, 5, 5, 5 )
@@ -395,7 +402,7 @@ local function CreateBoneMod( selbone, preset_data )
 	pscale:SetTall(32*3)
 
 		local vslabel = vgui.Create( "DLabel", pscale )
-			vslabel:SetText( "Scale" )
+			vslabel:SetText( "缩放" )
 			vslabel:SizeToContents()
 			vslabel:SetWide(45)
 			vslabel:SetMouseInputEnabled( true )
@@ -465,7 +472,7 @@ local function CreateBoneMod( selbone, preset_data )
 	ppos:SetTall(32*3)
 
 		local vposlabel = vgui.Create( "DLabel", ppos )
-			vposlabel:SetText( "Pos" )
+			vposlabel:SetText( "位置" )
 			vposlabel:SizeToContents()
 			vposlabel:SetWide(45)
 			vposlabel:SetMouseInputEnabled( true )
@@ -530,7 +537,7 @@ local function CreateBoneMod( selbone, preset_data )
 	pang:SetTall(32*3)
 
 		local vanglabel = vgui.Create( "DLabel", pang )
-			vanglabel:SetText( "Angle" )
+			vanglabel:SetText( "角度" )
 			vanglabel:SizeToContents()
 			vanglabel:SetWide(45)
 			vanglabel:SetMouseInputEnabled( true )
@@ -678,7 +685,7 @@ wep.v_modelbonebox = vsbonebox
 
 local wpdbtn = vgui.Create( "DButton", pweapon )
 	wpdbtn:SetTall( 30 )
-	wpdbtn:SetText( "Drop weapon (hold reload key to pick back up)" )
+	wpdbtn:SetText( "丢弃武器（长按换弹键拾回）" )
 	wpdbtn.DoClick = function()
 		RunConsoleCommand("swepck_dropwep")
 	end

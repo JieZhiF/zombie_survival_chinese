@@ -19,7 +19,7 @@ local pironsight_enable = SimplePanel( pironsight )
 	-- 机瞄开关复选框：切换时通过控制台命令同步
 	local icbox = vgui.Create( "DCheckBoxLabel", pironsight_enable )
 		icbox:SetSize( 150, 20 )
-		icbox:SetText( "Enable ironsights" )
+		icbox:SetText( "启用机瞄" )
 		icbox.OnChange = function()
 			if (wep:GetIronSights() ~= icbox:GetChecked()) then
 				RunConsoleCommand("swepck_toggleironsights")
@@ -32,7 +32,7 @@ local pironsight_enable = SimplePanel( pironsight )
 	-- 重置机瞄偏移按钮
 	local ribtn = vgui.Create( "DButton", pironsight_enable )
 		ribtn:SetTall( 20 )
-		ribtn:SetText( "Reset ironsights" )
+		ribtn:SetText( "重置机瞄" )
 		ribtn.DoClick = function()
 			wep:ResetIronSights()
 		end
@@ -45,7 +45,7 @@ local pironsight_drag = SimplePanel( pironsight )
 
 	local modlabel = vgui.Create( "DLabel", pironsight_drag )
 		modlabel:SetSize( 150, 20 )
-		modlabel:SetText( "Drag mode:" )
+		modlabel:SetText( "拖拽模式:" )
 	modlabel:Dock(LEFT)
 
 	-- 拖拽模式选择框：切换后更新对应轴的拖拽启用状态
@@ -69,7 +69,7 @@ pironsight_drag:Dock(TOP)
 
 -- 位置 X 滑条（绑定 _sp_ironsight_x 控制台变量）
 local ixslider = vgui.Create( "DNumSlider", pironsight )
-	ixslider:SetText( "Translate x" )
+	ixslider:SetText( "平移 X" )
 	ixslider:SetMinMax( -50, 50 )
 	ixslider:SetDecimals( 3 )
 	ixslider:SetConVar( "_sp_ironsight_x" )
@@ -82,7 +82,7 @@ ixslider:Dock(TOP)
 
 -- 位置 Y 滑条
 local iyslider = vgui.Create( "DNumSlider", pironsight )
-	iyslider:SetText( "Translate y" )
+	iyslider:SetText( "平移 Y" )
 	iyslider:SetMinMax( -50, 50 )
 	iyslider:SetDecimals( 3 )
 	iyslider:SetConVar( "_sp_ironsight_y" )
@@ -95,7 +95,7 @@ iyslider:Dock(TOP)
 
 -- 位置 Z 滑条
 local izslider = vgui.Create( "DNumSlider", pironsight )
-	izslider:SetText( "Translate z" )
+	izslider:SetText( "平移 Z" )
 	izslider:SetMinMax( -50, 50 )
 	izslider:SetDecimals( 3 )
 	izslider:SetConVar( "_sp_ironsight_z" )
@@ -108,7 +108,7 @@ izslider:Dock(TOP)
 
 -- 旋转 pitch 滑条
 local ipslider = vgui.Create( "DNumSlider", pironsight )
-	ipslider:SetText( "Rotate pitch" )
+	ipslider:SetText( "旋转 Pitch" )
 	ipslider:SetMinMax( -100, 100 )
 	ipslider:SetDecimals( 3 )
 	ipslider:SetConVar( "_sp_ironsight_pitch" )
@@ -121,7 +121,7 @@ ipslider:Dock(TOP)
 
 -- 旋转 yaw 滑条
 local iyaslider = vgui.Create( "DNumSlider", pironsight )
-	iyaslider:SetText( "Rotate yaw" )
+	iyaslider:SetText( "旋转 Yaw" )
 	iyaslider:SetMinMax( -100, 100 )
 	iyaslider:SetDecimals( 3 )
 	iyaslider:SetConVar( "_sp_ironsight_yaw" )
@@ -134,7 +134,7 @@ iyaslider:Dock(TOP)
 
 -- 旋转 roll 滑条
 local irslider = vgui.Create( "DNumSlider", pironsight )
-	irslider:SetText( "Rotate roll" )
+	irslider:SetText( "旋转 Roll" )
 	irslider:SetMinMax( -100, 100 )
 	irslider:SetDecimals( 3 )
 	irslider:SetConVar( "_sp_ironsight_roll" )

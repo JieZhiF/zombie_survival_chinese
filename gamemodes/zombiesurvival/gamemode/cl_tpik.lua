@@ -418,34 +418,116 @@ local function WorldModelHasGrip(wep)
 	return cached
 end
 
--- 工作台写入的 ZSTPIKPose 也能单独驱动手动锚定；旧武器只写 WorldModelOffset 时行为不变
+local function IsZeroVec(v)
+	return not v or (math.abs(v.x or 0) < 0.0005 and math.abs(v.y or 0) < 0.0005 and math.abs(v.z or 0) < 0.0005)
+end
+
+local function IsZeroAng(a)
+	return not a or (math.abs(a.p or 0) < 0.0005 and math.abs(a.y or 0) < 0.0005 and math.abs(a.r or 0) < 0.0005)
+end
+
+-- 全零 ZSTPIKPose 不强制切进手动锚定，避免覆盖原版 EF_BONEMERGE 持枪姿态
+local function PoseHasManualOffset(pose)
+	if not pose then return false end
+	if pose.parentSpine then return true end
+	if math.abs((pose.scale or 1) - 1) > 0.0005 then return true end
+	if not IsZeroVec(pose.sightOffset) then return true end
+	if pose.states then
+		for _, st in pairs(pose.states) do
+			if st and (not IsZeroVec(st.pos) or not IsZeroAng(st.ang)) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function GetSightDelta(wep)
+	if wep.ZS_TPIK_PreviewState == "ironsights" then
+		return 1
+	elseif wep.ZS_TPIK_PreviewState == "idle" or wep.ZS_TPIK_PreviewState == "reload" then
+		return 0
+	end
+	if wep.GetIronsightDelta then
+		return math_Clamp(wep:GetIronsightDelta() or 0, 0, 1)
+	end
+	if wep.GetIronSights then
+		return wep:GetIronSights() and 1 or 0
+	end
+	return 0
+end
+
+-- 仅在武器自带 WorldModelOffset 或显式锚定 Spine4 时切进手动锚定模式；
+-- 普通 bonemerge 武器调节 ZSTPIKPose 时走 BuildBonePositions 增量微调，避免 0→0.001 突变旋转
 local function EffectiveWorldOffset(wep)
 	if wep.WorldModelOffset then
 		return wep.WorldModelOffset
 	end
 	local pose = wep.ZSTPIKPose
-	if pose and ZSSCKStudio and ZSSCKStudio.PoseToWorldModelOffset then
+	if pose and pose.parentSpine and ZSSCKStudio and ZSSCKStudio.PoseToWorldModelOffset then
 		wep.ZS_TPIK_EffectiveOffset = ZSSCKStudio.PoseToWorldModelOffset(pose)
 		return wep.ZS_TPIK_EffectiveOffset
 	end
+	wep.ZS_TPIK_EffectiveOffset = nil
 	return nil
 end
 
 local function PoseStateName(wep)
+	local preview = wep.ZS_TPIK_PreviewState
+	if preview and wep.ZSTPIKPose and wep.ZSTPIKPose.states and wep.ZSTPIKPose.states[preview] then
+		return preview
+	end
 	if wep.GetReloading and wep:GetReloading() then
 		return "reload"
 	end
 	if wep.GetReloadFinish and wep:GetReloadFinish() > CurTime() then
 		return "reload"
 	end
-	local sd = 0
-	if wep.GetIronsightDelta then
-		sd = wep:GetIronsightDelta() or 0
-	end
-	if sd > 0.5 then
+	if GetSightDelta(wep) > 0.5 then
 		return "ironsights"
 	end
 	return "idle"
+end
+
+-- 为 bonemerge 镜像同步 ZSTPIKPose 增量变换（零偏移时完全跳过，保持 100% 原版姿态）
+local function SyncBonemergeDelta(wep, mirror)
+	local pose = wep.ZSTPIKPose
+	if not pose or not IsValid(mirror) or mirror.ZS_Manual then
+		if IsValid(mirror) then
+			mirror.ZS_HasBonemergeDelta = false
+		end
+		return false
+	end
+
+	local state = pose.states and pose.states[PoseStateName(wep)]
+	local pos = (state and state.pos) or vector_origin
+	local ang = (state and state.ang) or angle_zero
+	local scale = tonumber(pose.scale) or 1
+
+	local sd = GetSightDelta(wep)
+	if sd > 0 and pose.sightOffset and not IsZeroVec(pose.sightOffset) then
+		pos = pos + pose.sightOffset * math.ease.InOutCubic(sd)
+	end
+
+	if (pose.smoothing or 0) > 0 and (not IsZeroVec(pos) or not IsZeroAng(ang) or wep.ZS_TPIK_PoseSmooth) then
+		local cache = wep.ZS_TPIK_PoseSmooth
+		if not cache then
+			cache = { pos = Vector(0, 0, 0), ang = Angle(0, 0, 0) }
+			wep.ZS_TPIK_PoseSmooth = cache
+		end
+		local rate = math_Clamp(1 - (pose.smoothing or 0), 0.05, 1)
+		local alpha = 1 - math_Exp(-rate * 18 * RealFrameTime())
+		cache.pos = LerpVector(alpha, cache.pos, pos)
+		cache.ang = LerpAngle(alpha, cache.ang, ang)
+		pos, ang = cache.pos, cache.ang
+	end
+
+	local active = (not IsZeroVec(pos)) or (not IsZeroAng(ang)) or math.abs(scale - 1) > 0.0005
+	mirror.ZS_HasBonemergeDelta = active
+	mirror.ZS_DeltaPos = pos
+	mirror.ZS_DeltaAng = ang
+	mirror.ZS_DeltaScale = scale
+	return active
 end
 
 -- 取或建镜像：默认与引擎世界模型同模型 bonemerge 到玩家身上；
@@ -475,6 +557,43 @@ local function GetMirror(wep, ply)
 		mirror:SetAngles(ply:GetAngles())
 		mirror:SetParent(ply)
 		mirror:AddEffects(EF_BONEMERGE)
+		-- 在 EF_BONEMERGE 完成骨合并后，绕 R_Hand 叠加 ZSTPIKPose 局部增量，保证 0→0.001 连续无跳变
+		mirror:AddCallback("BuildBonePositions", function(ent, numbones)
+			if not ent.ZS_HasBonemergeDelta then return end
+			local anchorIdx = GetCachedBoneIndex(ent, "ValveBiped.Bip01_R_Hand") or 0
+			local anchorMat = Entity_GetBoneMatrix(ent, anchorIdx)
+			if not anchorMat then return end
+
+			local apos = anchorMat:GetTranslation()
+			local aang = anchorMat:GetAngles()
+			local dpos = ent.ZS_DeltaPos or vector_origin
+			local dang = ent.ZS_DeltaAng or angle_zero
+			local dscale = ent.ZS_DeltaScale or 1
+
+			local npos = LocalToWorld(Vector(dpos.x, -dpos.y, dpos.z) * dscale, aang, apos, aang)
+			local nang = Angle(aang.p, aang.y, aang.r)
+			nang:RotateAroundAxis(nang:Forward(), dang.r)
+			nang:RotateAroundAxis(nang:Right(), dang.p)
+			nang:RotateAroundAxis(nang:Up(), dang.y)
+
+			local newAnchorMat = Matrix()
+			newAnchorMat:SetTranslation(npos)
+			newAnchorMat:SetAngles(nang)
+			if math.abs(dscale - 1) > 0.0005 then
+				newAnchorMat:Scale(Vector(dscale, dscale, dscale))
+			end
+
+			local invAnchor = anchorMat:GetInverse()
+			if not invAnchor then return end
+			local delta = newAnchorMat * invAnchor
+
+			for i = 0, numbones - 1 do
+				local m = Entity_GetBoneMatrix(ent, i)
+				if m then
+					Entity_SetBoneMatrix(ent, i, delta * m)
+				end
+			end
+		end)
 	else
 		-- 手动锚定模式不能挂父级：SetParent 会把 SetPos 改写为局部坐标语义
 	end
@@ -535,10 +654,7 @@ local function ComputeManualPlacement(wep, ply)
 	if state and state.pos then
 		pos = state.pos
 		ang = state.ang or angle_zero
-		local sd = 0
-		if wep.GetIronsightDelta then
-			sd = math_Clamp(wep:GetIronsightDelta() or 0, 0, 1)
-		end
+		local sd = GetSightDelta(wep)
 		if sd > 0 and pose.sightOffset then
 			pos = pos + pose.sightOffset * math.ease.InOutCubic(sd)
 		end
@@ -547,10 +663,7 @@ local function ComputeManualPlacement(wep, ply)
 		ang = wo.TPIKAng or wo.Ang or angle_zero
 
 		if wo.TPIKPosSightOffset then
-			local sd = 0
-			if wep.GetIronsightDelta then
-				sd = math_Clamp(wep:GetIronsightDelta() or 0, 0, 1)
-			end
+			local sd = GetSightDelta(wep)
 			if sd > 0 then
 				pos = pos + wo.TPIKPosSightOffset * math.ease.InOutCubic(sd)
 			end
@@ -592,6 +705,7 @@ end
 local function CheckTPIKGates(wep, ply)
 	if not IsValid(wep) then return false, "武器无效" end
 	if wep.NoTPIK then return false, "SWEP.NoTPIK" end
+	if wep.IsSCK and not wep.TPIKPreview then return false, "SCK TPIK 预览未开启" end
 	if not IsValid(ply) or not ply:IsPlayer() then return false, "非玩家" end
 	if not ply:Alive() then return false, "未存活" end
 	if ply:Team() ~= TEAM_HUMAN then return false, "非人类阵营" end
@@ -618,6 +732,7 @@ end
 -- 手动锚定模式（定义了 WorldModelOffset）只要 TPIK 总开关开启就接管，
 -- 非 TPIK 状态用 Pos/Ang 摆位——与 ARC9 MirrorVMWM 行为一致。
 function ZSTPIK.DrawMirror(wep, ply)
+	if wep.IsSCK and not wep.TPIKPreview then return false end
 	if wep.ShowWorldModel == false then return false end -- SCK 全挂件武器不接管
 	if not cv_TPIK:GetBool() then return false end
 
@@ -637,12 +752,167 @@ function ZSTPIK.DrawMirror(wep, ply)
 		mirror:SetAngles(aang)
 		mirror:SetRenderOrigin(apos) -- ARC9 同款：渲染变换与骨骼变换双写
 		mirror:SetRenderAngles(aang)
+	else
+		if SyncBonemergeDelta(wep, mirror) then
+			mirror:InvalidateBoneCache()
+		end
 	end
 
 	mirror:SetupBones()
 	mirror:DrawModel()
 
 	return true
+end
+
+-- 缓存玩家模型的骨骼层级树，用于 ApplyPoseExtras 父骨联动子骨传播
+local BoneTreeCache = setmetatable({}, { __mode = "k" })
+
+local function GetModelBoneTree(ply)
+	local mdl = ply:GetModel() or ""
+	local cached = BoneTreeCache[ply]
+	if cached and cached.model == mdl then return cached end
+
+	local count = ply:GetBoneCount() or 0
+	local children = {}
+	local depth = {}
+	for i = 0, count - 1 do
+		local p = ply:GetBoneParent(i)
+		if p and p >= 0 then
+			children[p] = children[p] or {}
+			children[p][#children[p] + 1] = i
+		end
+	end
+
+	-- 计算每根骨骼深度（用于父先于子排序）
+	local function calcDepth(i)
+		if depth[i] ~= nil then return depth[i] end
+		local p = ply:GetBoneParent(i)
+		if not p or p < 0 then
+			depth[i] = 0
+		else
+			depth[i] = calcDepth(p) + 1
+		end
+		return depth[i]
+	end
+	for i = 0, count - 1 do calcDepth(i) end
+
+	cached = { model = mdl, children = children, depth = depth, descendants = {} }
+	BoneTreeCache[ply] = cached
+	return cached
+end
+
+local function GetBoneDescendants(tree, rootIdx)
+	local desc = tree.descendants[rootIdx]
+	if desc then return desc end
+
+	desc = {}
+	local seen = { [rootIdx] = true }
+	local queue = { rootIdx }
+	local qi = 1
+	while qi <= #queue do
+		local cur = queue[qi]
+		qi = qi + 1
+		local kids = tree.children[cur]
+		if kids then
+			for _, k in ipairs(kids) do
+				if not seen[k] then
+					seen[k] = true
+					desc[#desc + 1] = k
+					queue[#queue + 1] = k
+				end
+			end
+		end
+	end
+
+	tree.descendants[rootIdx] = desc
+	return desc
+end
+
+-- 应用 ZSTPIKPose 的辅助骨回拷与每状态骨骼偏移（父骨旋转/平移会真实级联到全部子骨）
+local function ApplyPoseExtras(wep, ply, mirror, includeLeftHelpers)
+	local pose = wep.ZSTPIKPose
+	if not pose then return end
+
+	if pose.fixHelpers then
+		local helpers = includeLeftHelpers and {
+			"ValveBiped.Bip01_R_Wrist", "ValveBiped.Bip01_R_Ulna",
+			"ValveBiped.Bip01_L_Wrist", "ValveBiped.Bip01_L_Ulna",
+		} or {
+			"ValveBiped.Bip01_R_Wrist", "ValveBiped.Bip01_R_Ulna",
+		}
+		for _, bonename in ipairs(helpers) do
+			local wmbone = GetCachedBoneIndex(mirror, bonename)
+			local plybone = GetCachedBoneIndex(ply, bonename)
+			if wmbone and plybone then
+				local wmmat = Entity_GetBoneMatrix(mirror, wmbone)
+				if wmmat then
+					Entity_SetBoneMatrix(ply, plybone, wmmat)
+				end
+			end
+		end
+	end
+
+	local state = pose.states and pose.states[PoseStateName(wep)]
+	if not (state and state.bones) then return end
+
+	-- 先收集非零修改，无任何偏移时零开销直接返回
+	local edits
+	local tree
+	for bonename, mod in pairs(state.bones) do
+		if mod then
+			local hasPos = not IsZeroVec(mod.pos)
+			local hasAng = not IsZeroAng(mod.ang)
+			if hasPos or hasAng then
+				local idx = GetCachedBoneIndex(ply, bonename)
+				if idx then
+					if not edits then
+						edits = {}
+						tree = GetModelBoneTree(ply)
+					end
+					edits[#edits + 1] = {
+						idx = idx,
+						depth = tree.depth[idx] or 0,
+						mod = mod,
+						hasPos = hasPos,
+						hasAng = hasAng,
+					}
+				end
+			end
+		end
+	end
+	if not edits then return end
+
+	-- 按层级深度从父到子应用，并用 delta = newMat * oldMat^-1 级联带动子骨骼
+	if #edits > 1 then
+		table.sort(edits, function(a, b) return a.depth < b.depth end)
+	end
+
+	for _, e in ipairs(edits) do
+		local oldMat = Entity_GetBoneMatrix(ply, e.idx)
+		if oldMat then
+			local inv = oldMat:GetInverse()
+			local newMat = Matrix(oldMat)
+			if e.hasAng then
+				local aang = newMat:GetAngles()
+				aang:Add(e.mod.ang)
+				newMat:SetAngles(aang)
+			end
+			if e.hasPos then
+				newMat:SetTranslation(newMat:GetTranslation() + e.mod.pos)
+			end
+			Entity_SetBoneMatrix(ply, e.idx, newMat)
+			if inv then
+				local delta = newMat * inv
+				local desc = GetBoneDescendants(tree, e.idx)
+				for _, childIdx in ipairs(desc) do
+					local cmat = Entity_GetBoneMatrix(ply, childIdx)
+					if cmat then
+						Entity_SetBoneMatrix(ply, childIdx, delta * cmat)
+					end
+				end
+			end
+		end
+	end
 end
 
 -- ------------------------------------------------------------
@@ -674,23 +944,48 @@ function ZSTPIK.DoTPIK(wep, ply, isdepth)
 
 	-- 完整更新：镜像按武器实体的网络化序列/循环同步动画，随后重建骨骼
 	if fullupdate then
-		mirror:SetupBones()
 		SyncMirrorAppearance(wep, mirror)
-		local seq = wep:GetSequence()
-		if seq and seq >= 0 then
-			mirror:SetSequence(seq)
-			mirror:SetCycle(wep:GetCycle())
+		-- 仅在武器实体与镜像同模型时同步序列，避免 SCK 把手枪序列号套到导入武器上
+		if wep:GetModel() == mirror:GetModel() then
+			local seq = wep:GetSequence()
+			if seq and seq >= 0 then
+				mirror:SetSequence(seq)
+				mirror:SetCycle(wep:GetCycle())
+			end
 		end
-		mirror:InvalidateBoneCache()
 	end
 
 	ply:SetupBones()
 
-	-- 开镜进度：本函数内头部微调与上身俯仰追踪共用
-	local sightdelta = 0
-	if wep.GetIronsightDelta then
-		sightdelta = math_Clamp(wep:GetIronsightDelta() or 0, 0, 1)
+	-- 手动锚定模式必须在读取 mirror 骨骼前先按当前玩家基础骨骼定位，
+	-- 避免首帧或 DrawMirror 未运行前 mirror 留在原点 (0,0,0) 拉扯手臂
+	local pose = wep.ZSTPIKPose
+	local parent_spine = wep.TPIKParentToSpine4 or (pose and pose.parentSpine)
+	local hasDelta = false
+	if mirror.ZS_Manual then
+		local apos, aang = ComputeManualPlacement(wep, ply)
+		if not apos then return end
+		mirror:SetPos(apos)
+		mirror:SetAngles(aang)
+		mirror:SetRenderOrigin(apos)
+		mirror:SetRenderAngles(aang)
+	else
+		hasDelta = SyncBonemergeDelta(wep, mirror)
 	end
+
+	if fullupdate or mirror.ZS_Manual or hasDelta then
+		mirror:InvalidateBoneCache()
+		mirror:SetupBones()
+	end
+
+	-- 若当前镜像模型本身没有 ValveBiped 右手骨骼，则只叠加姿态偏移，不做手臂 IK
+	if not GetCachedBoneIndex(mirror, "ValveBiped.Bip01_R_Hand") then
+		ApplyPoseExtras(wep, ply, mirror, not nolefthand)
+		return
+	end
+
+	-- 开镜进度：本函数内头部微调与上身俯仰追踪共用（SCK 预览姿态优先）
+	local sightdelta = GetSightDelta(wep)
 
 	-- 上身俯仰追踪：HL2 活动动画（ACT_HL2MP_* 系列）几乎不表现俯仰，
 	-- 开镜时按视线俯仰角偏转 Spine2 并传播到全部子骨骼（手臂/头/枪），
@@ -732,9 +1027,11 @@ function ZSTPIK.DoTPIK(wep, ply, isdepth)
 	local spinepos = spinemat:GetTranslation()
 
 	-- 直拷循环：镜像手部/手指骨骼矩阵写回玩家骨骼（双手真正贴合握把的关键）
+	-- 跳过把偏移后的 R_Hand 回写给玩家自身，避免“镜像跟随 R_Hand → 回写 R_Hand”逐帧自激漂移
+	local skipAnchorHand = (mirror.ZS_Manual and not parent_spine) or mirror.ZS_HasBonemergeDelta
 	local bonelist = nolefthand and TPIKBONES_NOLEFT or TPIKBONES
 	for _, bonename in ipairs(bonelist) do
-		local wmbone = GetCachedBoneIndex(mirror, bonename)
+		local wmbone = (not (skipAnchorHand and bonename == "ValveBiped.Bip01_R_Hand")) and GetCachedBoneIndex(mirror, bonename) or nil
 		if wmbone then
 			local wmmat = Entity_GetBoneMatrix(mirror, wmbone)
 			if wmmat then
@@ -810,22 +1107,27 @@ function ZSTPIK.DoTPIK(wep, ply, isdepth)
 		local rfore_pos, rfore_ang = LocalToWorld(t_fore_pos, t_fore_ang,
 			mat_r_upper:GetTranslation(), mat_r_upper:GetAngles())
 
-		mat_r_upper:SetAngles(rup_ang)
-		mat_r_fore:SetTranslation(rup_pos)
-		mat_r_fore:SetAngles(rfore_ang)
-		mat_r_hand:SetTranslation(rfore_pos) -- ARC9 原注：左手怪问题查不出来，这里是创可贴
+		if rup_pos:DistToSqr(mat_r_upper:GetTranslation()) <= 3600 and rfore_pos:DistToSqr(mat_r_upper:GetTranslation()) <= 3600 then
+			mat_r_upper:SetAngles(rup_ang)
+			mat_r_fore:SetTranslation(rup_pos)
+			mat_r_fore:SetAngles(rfore_ang)
+			mat_r_hand:SetTranslation(rfore_pos) -- ARC9 原注：左手怪问题查不出来，这里是创可贴
 
-		ApplyBoneMatrix(ply, idx_r_upper, mat_r_upper, idx_r_fore)
-		ApplyBoneMatrix(ply, idx_r_fore, mat_r_fore, idx_r_hand)
-		ApplyBoneMatrix(ply, idx_r_hand, mat_r_hand)
+			ApplyBoneMatrix(ply, idx_r_upper, mat_r_upper, idx_r_fore)
+			ApplyBoneMatrix(ply, idx_r_fore, mat_r_fore, idx_r_hand)
+			ApplyBoneMatrix(ply, idx_r_hand, mat_r_hand)
 
-		if cv_Debug:GetBool() then -- 调试链：肩→肘→手（红），需 developer 1 可见
-			debugoverlay.Line(mat_r_upper:GetTranslation(), rup_pos, 0.05, DEBUG_COLOR_RIGHT, true)
-			debugoverlay.Line(rup_pos, rfore_pos, 0.05, DEBUG_COLOR_RIGHT, true)
+			if cv_Debug:GetBool() then -- 调试链：肩→肘→手（红），需 developer 1 可见
+				debugoverlay.Line(mat_r_upper:GetTranslation(), rup_pos, 0.05, DEBUG_COLOR_RIGHT, true)
+				debugoverlay.Line(rup_pos, rfore_pos, 0.05, DEBUG_COLOR_RIGHT, true)
+			end
 		end
 	end
 
-	if nolefthand then return end
+	if nolefthand then
+		ApplyPoseExtras(wep, ply, mirror, false)
+		return
+	end
 
 	-- 左臂同流程（sign 反向）；pistol/近战等姿势已在前面豁免
 	local mat_l_upper = Entity_GetBoneMatrix(ply, idx_l_upper)
@@ -873,45 +1175,7 @@ function ZSTPIK.DoTPIK(wep, ply, isdepth)
 		end
 	end
 
-	-- 工作台姿态：辅助骨从镜像回拷，再叠加每状态骨骼偏移
-	local pose = wep.ZSTPIKPose
-	if pose then
-		if pose.fixHelpers then
-			local helpers = {
-				"ValveBiped.Bip01_R_Wrist", "ValveBiped.Bip01_R_Ulna",
-				"ValveBiped.Bip01_L_Wrist", "ValveBiped.Bip01_L_Ulna",
-			}
-			for _, bonename in ipairs(helpers) do
-				local wmbone = GetCachedBoneIndex(mirror, bonename)
-				local plybone = GetCachedBoneIndex(ply, bonename)
-				if wmbone and plybone then
-					local wmmat = Entity_GetBoneMatrix(mirror, wmbone)
-					if wmmat then
-						Entity_SetBoneMatrix(ply, plybone, wmmat)
-					end
-				end
-			end
-		end
-
-		local state = pose.states and pose.states[PoseStateName(wep)]
-		if state and state.bones then
-			for bonename, mod in pairs(state.bones) do
-				local idx = GetCachedBoneIndex(ply, bonename)
-				local mat = idx and Entity_GetBoneMatrix(ply, idx)
-				if mat and mod then
-					if mod.ang then
-						local aang = mat:GetAngles()
-						aang:Add(mod.ang)
-						mat:SetAngles(aang)
-					end
-					if mod.pos then
-						mat:SetTranslation(mat:GetTranslation() + mod.pos)
-					end
-					Entity_SetBoneMatrix(ply, idx, mat)
-				end
-			end
-		end
-	end
+	ApplyPoseExtras(wep, ply, mirror, true)
 end
 
 -- ------------------------------------------------------------

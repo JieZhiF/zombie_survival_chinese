@@ -512,6 +512,11 @@ ZSFont.LocalFonts = {
         file = "gamemode/vgui/parsenal.lua",
         desc = "物品面板击杀图标字，按图标框高度适配字号；N 是像素，按名字缓存避免重复重建。",
     },
+    {
+        ids = {"12ptFont", "24ptFont", "SCK_UI_Body", "SCK_UI_Bold", "SCK_UI_Title"},
+        file = "entities/weapons/swep_construction_kit/client.lua",
+        desc = "SCK 经典界面与辅助文字统一使用鸿蒙字体（HarmonyOS Sans SC，extended = true）。",
+    },
 }
 
 -- ============================================================================

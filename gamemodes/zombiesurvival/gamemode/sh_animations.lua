@@ -35,6 +35,9 @@ local P_GetZombieClassTable = M_Player.GetZombieClassTable
 local P_AnimRestartGesture = M_Player.AnimRestartGesture
 local P_AnimRestartMainSequence = M_Player.AnimRestartMainSequence
 local P_Crouching = M_Player.Crouching
+local P_KeyDown = M_Player.KeyDown
+local P_InVehicle = M_Player.InVehicle
+local IN_DUCK = IN_DUCK
 local P_DoFlinchAnim = M_Player.DoFlinchAnim
 local P_IsCarrying = M_Player.IsCarrying
 local P_CallZombieFunction = M_Player.CallZombieFunction
@@ -124,8 +127,8 @@ function GM:CalcMainActivity(pl, velocity)
 		end
 	end
 
-	-- 蹲伏处理
-	if P_Crouching(pl) then
+	-- 蹲伏处理（本地玩家按下 IN_DUCK 时立刻切到蹲伏动作，避免等 FL_DUCKING 完成导致动作滞后）
+	if P_Crouching(pl) or (CLIENT and pl == MySelf and onground and not P_InVehicle(pl) and P_KeyDown(pl, IN_DUCK)) then
 		if V_Length2DSqr(velocity) >= 1 then
 			return ACT_MP_CROUCHWALK, -1
 		end
