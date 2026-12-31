@@ -29,7 +29,7 @@ function buildMemorySidebar() {
  * 仓库信息：本地开发时用默认值，CI 里自动读 GITHUB_REPOSITORY，
  * fork 到别的仓库不用改代码。
  */
-const GH_REPO = process.env.GITHUB_REPOSITORY || 'JieZhiF/zombie_survival_chinese'
+const GH_REPO = process.env.GITHUB_REPOSITORY || 'JieZhiF/zombie_survival_modified_edition'
 const [GH_OWNER, GH_NAME] = GH_REPO.split('/')
 
 /** GitHub Pages：用户主页仓库 base 为 /，项目仓库为 /<repo>/。 */

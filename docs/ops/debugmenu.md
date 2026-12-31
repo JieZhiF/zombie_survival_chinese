@@ -75,11 +75,11 @@ sequenceDiagram
 5. **延迟回调里没有全局 `GM`**。注册表是纯数据，面板与服务端逻辑用 `GAMEMODE`。
 6. **`zs_debug_dump` 只打印，不改值**。它读的是注册表 + 当前缓存，不会触发任何设置。
 
-[registry]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_debugregistry.lua
-[cl_debug]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_debugmenu.lua
-[sv_debug]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sv_debugmenu.lua
-[panel]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/vgui/pdebugmenu.lua
-[netmsg]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/net_messages.lua
-[shared]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/shared.lua#L223
-[init]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/init.lua#L303
-[cl_init]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_init.lua#L35
+[registry]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_debugregistry.lua
+[cl_debug]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_debugmenu.lua
+[sv_debug]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sv_debugmenu.lua
+[panel]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/vgui/pdebugmenu.lua
+[netmsg]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/net_messages.lua
+[shared]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/shared.lua#L223
+[init]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/init.lua#L303
+[cl_init]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_init.lua#L35

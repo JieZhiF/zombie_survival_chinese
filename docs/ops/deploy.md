@@ -41,9 +41,9 @@ tools/deploy-docs.sh               # 构建 + 上传 + 容器解包 + HTTP 200 �
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `DOCS_BASE` | 按环境推导 | GitHub Actions 下用户主页仓为 `/`、项目仓为 `/<repo>/`；本地默认 `/` |
-| `DOCS_REPO` | 回退 `GITHUB_REPOSITORY` 或 `JieZhiF/zombie_survival_chinese` | 源码外链（文件地图与开发者版数据索引）目标仓库 |
+| `DOCS_REPO` | 回退 `GITHUB_REPOSITORY` 或 `JieZhiF/zombie_survival_modified_edition` | 源码外链（文件地图与开发者版数据索引）目标仓库 |
 | `DOCS_BRANCH` | `main` | 源码外链目标分支 |
-| `GITHUB_REPOSITORY` | `JieZhiF/zombie_survival_chinese` | CI 自动注入，fork 后无需改代码 |
+| `GITHUB_REPOSITORY` | `JieZhiF/zombie_survival_modified_edition` | CI 自动注入，fork 后无需改代码 |
 | `GAMEDATA_SCAN_INTERVAL_MS` | 72h | `gen-gamedata.mjs` 守护模式定时重扫间隔 |
 
 ### 自托管部署脚本（`tools/deploy-docs.sh`）
@@ -64,7 +64,7 @@ tools/deploy-docs.sh               # 构建 + 上传 + 容器解包 + HTTP 200 �
 - **清理旧资源且保护校验文件**：解包前仅保留 `.well-known`（ACME 证书续期）、`.user.ini` 与 `.htaccess`，其余旧文件全部删除（避免 VitePress 每次 hash 变化残留陈旧 `assets/`），随后执行 `chmod -R a+rX .` 确保 OpenResty  worker 可读。
 - **`scp` / `ssh` 失败**：脚本默认启用 `BatchMode=yes` 与 `ConnectTimeout=10`；确认 `~/.ssh/id_rsa` 存在且公钥已写入目标账号 `authorized_keys`。
 - **探测非 `200`**：检查 OpenResty 容器名（`DOCS_CONTAINER`）与站点根目录（`DOCS_SITE_DIR`）是否因 1Panel 面板重建而变更，以及 `DOCS_PROBE_PATH` 对应页面是否存在。
-- **GitHub Pages 子路径异常**：在 `config.mts` 中已设 `cleanUrls: false`，所有自定义组件判断路径前须先剥离 `useData().site.value.base` 前缀，并同时用 `DOCS_BASE=/` 与 `DOCS_BASE=/zombie_survival_chinese/` 验证双构建。
+- **GitHub Pages 子路径异常**：在 `config.mts` 中已设 `cleanUrls: false`，所有自定义组件判断路径前须先剥离 `useData().site.value.base` 前缀，并同时用 `DOCS_BASE=/` 与 `DOCS_BASE=/zombie_survival_modified_edition/` 验证双构建。
 - **`npm run build` 仅刷新 `gamedata.json` 时间戳**：未改 Lua 源码时可检查 `git diff` 后用 `git checkout -- docs/.vitepress/data/gamedata.json docs/public/data/gamedata.json` 还原。
 
 ## 相关记忆
@@ -72,9 +72,9 @@ tools/deploy-docs.sh               # 构建 + 上传 + 容器解包 + HTTP 200 �
 - [VitePress 文档站双受众架构与全量游戏数据自动扫描契约](/memory/2026-12-21#docs-dual-audience-and-gamedata-scanner)
 - [VitePress / Vue 3 静默陷阱：Mermaid 换行折叠、scoped CSS 覆写 `.dark`、非根 `base` 前缀与 `history.state`](/memory/2026-12-21#vitepress-vue-mermaid-dark-base-pitfalls)
 
-[cfg]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/docs/.vitepress/config.mts
-[plugin]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/docs/.vitepress/plugins/gamedata-scanner.ts
-[gen_gd]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/docs/scripts/gen-gamedata.mjs
-[gen_fm]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/docs/scripts/gen-filemap.mjs
-[deploy_sh]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/tools/deploy-docs.sh
-[ci_yml]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/.github/workflows/docs.yml
+[cfg]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/docs/.vitepress/config.mts
+[plugin]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/docs/.vitepress/plugins/gamedata-scanner.ts
+[gen_gd]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/docs/scripts/gen-gamedata.mjs
+[gen_fm]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/docs/scripts/gen-filemap.mjs
+[deploy_sh]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/tools/deploy-docs.sh
+[ci_yml]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/.github/workflows/docs.yml

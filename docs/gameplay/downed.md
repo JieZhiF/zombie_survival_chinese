@@ -82,10 +82,10 @@ flowchart LR
 5. **HUD 文案是硬编码中文**，没有走 `translate`。要支持多语言得先给这些字符串补键（见[翻译与文案](/ui/translate)）。
 6. **延迟回调里没有全局 `GM`**。module 内部用 `GAMEMODE` 或加载期捕获的 `gm`，新增回调照此办理。
 
-[sh_downed]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_downed.lua
-[sv_downed]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sv_downed.lua
-[init]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/init.lua#L4418
-[downed_entity]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/entities/status_zsdowned
-[cl_init]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_init.lua#L1059
-[netmsg]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/net_messages.lua#L136
-[options]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_options.lua#L932
+[sh_downed]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_downed.lua
+[sv_downed]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sv_downed.lua
+[init]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/init.lua#L4418
+[downed_entity]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/entities/status_zsdowned
+[cl_init]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_init.lua#L1059
+[netmsg]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/net_messages.lua#L136
+[options]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_options.lua#L932

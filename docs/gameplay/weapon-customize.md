@@ -78,9 +78,9 @@ flowchart LR
 - [`vgui/` 自动装载早于 `cl_util`、`cl_font` 与 legacy-wired 旧控件](/memory/2026-12-15#vgui-load-order-before-cl-util)
 - 关联：[武器基础类](/gameplay/weapons)、[背包界面](/ui/inventory)
 
-[premantle]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/vgui/premantle.lua
-[p_wc]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/vgui/pweaponcustomize.lua
-[sh_wc]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_weapon_customize.lua
-[sv_wc]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sv_weapon_customize.lua
-[swap]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_weaponswap.lua
-[netmsg]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/net_messages.lua
+[premantle]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/vgui/premantle.lua
+[p_wc]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/vgui/pweaponcustomize.lua
+[sh_wc]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_weapon_customize.lua
+[sv_wc]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sv_weapon_customize.lua
+[swap]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_weaponswap.lua
+[netmsg]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/net_messages.lua

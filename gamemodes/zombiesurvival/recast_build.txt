@@ -26,8 +26,8 @@ gmsv_zsnav (Recast & Detour 3D 导航模块) 自行编译与安装说明
 三、获取源码与编译步骤
 --------------------------------------------------------------------------------
 1. 克隆仓库（如已下载完整仓库，可跳过本步）：
-   git clone https://github.com/JieZhiF/zombie_survival_chinese.git
-   cd zombie_survival_chinese/native/gmsv_zsnav
+   git clone https://github.com/JieZhiF/zombie_survival_modified_edition.git
+   cd zombie_survival_modified_edition/native/gmsv_zsnav
 
    注：仓库的 third_party/ 目录应包含 recastnavigation 与 gmod-module-base；
    请以 GitHub 仓库当前 main 分支（0356a55 及后续提交）为准。

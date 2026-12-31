@@ -78,9 +78,9 @@
 4. **渲染热路径复用**：`cl_crosshair.lua` 通过 `cvars.AddChangeCallback` 失效缓存并复用 `cachedSettings` / `drawCol` / `drawOCol`，不要在 `XH.Draw` 中每帧 `new Color`。
 5. **1080p / 1440p 缩放**：默认 `screenheight = 1080`，`1440p` 下 `sniper_width = 1` 仅约 `1.33px`，如需粗线应调至 `2`。
 
-[cl_xh]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_crosshair.lua
-[sh_xh]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_crosshaircode.lua
-[cl_opt]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_options.lua
-[wep_ext]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/obj_weapon_extend_cl.lua
-[poptions]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/vgui/poptions.lua
-[debugreg]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_debugregistry.lua
+[cl_xh]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_crosshair.lua
+[sh_xh]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_crosshaircode.lua
+[cl_opt]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_options.lua
+[wep_ext]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/obj_weapon_extend_cl.lua
+[poptions]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/vgui/poptions.lua
+[debugreg]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_debugregistry.lua

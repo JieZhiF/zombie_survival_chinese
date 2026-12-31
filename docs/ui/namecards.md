@@ -74,8 +74,8 @@ sequenceDiagram
 5. **材质按目录注册**。新增 `.png` / `.vmt` 放进 `materials/namecards/` 即可随资源下发，不需要单独 `resource.AddFile`。
 6. **换图要清缓存**。客户端材质缓存按进程存活；改图后重进服或 `lua_run` 清缓存，不要以为改错了代码。
 
-[sh]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_namecards.lua
-[cl]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_namecards.lua
-[sv]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sv_namecards.lua
-[poptions]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/vgui/poptions.lua#L386
-[scoreboard]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_scoreboard.lua#L603
+[sh]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_namecards.lua
+[cl]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_namecards.lua
+[sv]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sv_namecards.lua
+[poptions]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/vgui/poptions.lua#L386
+[scoreboard]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_scoreboard.lua#L603

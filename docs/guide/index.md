@@ -79,7 +79,7 @@ npm run filemap
 
 - 仓库设置里把 Pages 的 Source 选成 **GitHub Actions**。
 - `base` 自动按仓库名推导（用户主页仓库为 `/`，项目仓库为 `/<repo>/`），fork 后不用改代码；要自定义就设环境变量 `DOCS_BASE`。
-- 站点里的代码链接指向 `DOCS_REPO`（默认 `JieZhiF/zombie_survival_chinese`）和 `DOCS_BRANCH`（默认 `main`），生成脚本读同一组变量。
+- 站点里的代码链接指向 `DOCS_REPO`（默认 `JieZhiF/zombie_survival_modified_edition`）和 `DOCS_BRANCH`（默认 `main`），生成脚本读同一组变量。
 
 ## 搜索
 

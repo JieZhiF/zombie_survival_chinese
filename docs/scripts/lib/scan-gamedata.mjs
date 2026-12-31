@@ -31,7 +31,7 @@ function getRepoMeta() {
   const repo =
     process.env.DOCS_REPO ||
     process.env.GITHUB_REPOSITORY ||
-    'JieZhiF/zombie_survival_chinese'
+    'JieZhiF/zombie_survival_modified_edition'
   const branch = process.env.DOCS_BRANCH || 'main'
   return { repo, branch }
 }

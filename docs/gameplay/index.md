@@ -23,6 +23,6 @@
 | 网络契约 | `NET_MSG` 常量 | [`net_messages.lua`][netmsg]、`cl_net.lua`、`sv_*.lua` | 字符串统一 `zs_` 前缀；收发方见文件地图 |
 | 僵尸职业注册 | `GM:RegisterZombieClasses` | [`sh_zombieclasses.lua`][classes]、`zombieclasses/` | 职业与攻击武器是两份定义 |
 
-[init]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/init.lua
-[netmsg]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/net_messages.lua
-[classes]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_zombieclasses.lua
+[init]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/init.lua
+[netmsg]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/net_messages.lua
+[classes]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_zombieclasses.lua

@@ -21,5 +21,5 @@ VGUI 面板、HUD、准星、名片与多语言文案相关文档入口。要查
 | 字体管理 | `ZSFont` | [`gamemode/cl_font.lua`][cl_font] | 全量字体定义；玩家可编辑子集为 `ZSFont.CustomDefinitions` |
 | 缩放工具 | `BetterScreenScale` | [`gamemode/cl_util.lua`][cl_util] | 1080p 基准缩放，全 VGUI 统一口径 |
 
-[cl_font]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_font.lua
-[cl_util]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_util.lua
+[cl_font]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_font.lua
+[cl_util]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_util.lua

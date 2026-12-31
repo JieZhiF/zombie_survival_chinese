@@ -283,7 +283,7 @@ const mutations = computed(() => gameData.value.mutations ?? [])
 const meta = computed(() => gameData.value.meta ?? {})
 
 // Source index builder (supports scanner `sources[]` + fallback to `sourceFile`/`sourceFiles` + `meta.repo`/`meta.branch`)
-const repoSlug = computed(() => meta.value.repo || 'JieZhiF/zombie_survival_chinese')
+const repoSlug = computed(() => meta.value.repo || 'JieZhiF/zombie_survival_modified_edition')
 const repoBranch = computed(() => meta.value.branch || 'main')
 
 function buildGithubUrl(filePath: string, line?: number | null): string {

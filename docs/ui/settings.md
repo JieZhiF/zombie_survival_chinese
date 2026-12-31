@@ -60,7 +60,7 @@ flowchart LR
 5. **ConVar 要在客户端注册**。描述符只做读写适配，不会替你创建；服务端 ConVar 不应出现在这个面板。
 6. **F4 同时是名片入口**。名片选择在设置里，改「F4 打开什么」会同时影响名片与其他设置项。
 
-[init_spare2]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/init.lua#L889
-[poptions]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/vgui/poptions.lua
-[registry]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_debugregistry.lua#L64
-[cl_options]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/cl_options.lua#L15
+[init_spare2]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/init.lua#L889
+[poptions]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/vgui/poptions.lua
+[registry]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_debugregistry.lua#L64
+[cl_options]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/cl_options.lua#L15

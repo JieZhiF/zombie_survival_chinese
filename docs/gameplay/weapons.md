@@ -67,14 +67,14 @@ flowchart LR
 5. **延迟回调里没有全局 `GM`**。`GAMEMODE`、`self` 或加载期捕获。
 6. **基座文件命名决定 realm**。放进 `weapon_zs_base/` 但不是 `sh_`/`cl_`/`sv_` 前缀的文件永远不会被装载。
 
-[shared]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/shared.lua
-[pipeline]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_pipeline.lua
-[shoot]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_shoot.lua#L78
-[reload]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_reload.lua#L74
-[think]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_think.lua#L7
-[sighting]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_sighting.lua
-[sights]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_sights.lua#L193
-[cl_scope]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/cl_scope.lua
-[elements]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_elements.lua
-[cl_vm]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/cl_viewmodel.lua
-[sway]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/cl_sway.lua
+[shared]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/shared.lua
+[pipeline]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_pipeline.lua
+[shoot]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_shoot.lua#L78
+[reload]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_reload.lua#L74
+[think]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_think.lua#L7
+[sighting]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_sighting.lua
+[sights]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_sights.lua#L193
+[cl_scope]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/cl_scope.lua
+[elements]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/sh_elements.lua
+[cl_vm]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/cl_viewmodel.lua
+[sway]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/entities/weapons/weapon_zs_base/cl_sway.lua

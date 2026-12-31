@@ -69,5 +69,5 @@ flowchart LR
 5. **不是所有界面都走翻译**。倒地 HUD、部分调试文案是硬编码中文；改这些页面文案时别只在语言文件里找。
 6. **同名键会静默覆盖**。加键前先在本仓库 grep 一次，避免覆盖其他模块的同名条目。
 
-[translate]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_translate.lua
-[registry]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/sh_debugregistry.lua
+[translate]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_translate.lua
+[registry]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/sh_debugregistry.lua

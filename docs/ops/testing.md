@@ -100,4 +100,4 @@ AI 或 CI 判定一律读 `out/last-run.json` 与 `out/last-visual.json`，不�
 - [移除旧系统时同步清理 `tools/gmod-test/harness/` 过期 `.luatest`](/memory/2026-12-07#cleanup-stale-luatest)
 - [截图通过不等于 UI 通过：L3 必须断言](/memory/2026-11-02#l3-assertions)
 
-[gmod_test]: https://github.com/JieZhiF/zombie_survival_chinese/tree/main/tools/gmod-test
+[gmod_test]: https://github.com/JieZhiF/zombie_survival_modified_edition/tree/main/tools/gmod-test

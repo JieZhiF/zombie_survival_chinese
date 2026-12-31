@@ -27,7 +27,7 @@ const OUT_FILE = path.join(DOCS_DIR, 'reference/filemap.md')
 const REPO =
   process.env.DOCS_REPO ||
   process.env.GITHUB_REPOSITORY ||
-  'JieZhiF/zombie_survival_chinese'
+  'JieZhiF/zombie_survival_modified_edition'
 const BRANCH = process.env.DOCS_BRANCH || 'main'
 
 const toPosix = (p) => p.split(path.sep).join('/')

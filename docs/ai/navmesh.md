@@ -164,15 +164,15 @@ flowchart TD
 - [DEbot 绕墙能力一致、卡门后路障优先与低矮台阶起跳契约](/memory/2026-12-07#debot-door-barricade-and-wall-routing)
 - [导航网格按需自动释放：DATA 域不读取插件内文件](/memory/2026-11-21#navmesh-auto-release)
 
-[nm_core]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/1_navmesh.lua
-[nm_sv]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/1_navmesh_sv.lua
-[nm_cl]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/1_navmesh_cl.lua
-[navgraph]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_navgraph.lua
-[flowfield]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_flowfield.lua
-[path]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_path.lua
-[gen]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_navmesh_generate.lua
-[validate]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_navmesh_validate.lua
-[ui_sv]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/2_mapnavmeshui_sv.lua
-[ui_cl]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/2_mapnavmeshui_cl.lua
-[cl_ui]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/cl_ui.lua
-[cl_cv]: https://github.com/JieZhiF/zombie_survival_chinese/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/cl_convars.lua
+[nm_core]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/1_navmesh.lua
+[nm_sv]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/1_navmesh_sv.lua
+[nm_cl]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/1_navmesh_cl.lua
+[navgraph]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_navgraph.lua
+[flowfield]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_flowfield.lua
+[path]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_path.lua
+[gen]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_navmesh_generate.lua
+[validate]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/sv_navmesh_validate.lua
+[ui_sv]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/2_mapnavmeshui_sv.lua
+[ui_cl]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/2_mapnavmeshui_cl.lua
+[cl_ui]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/cl_ui.lua
+[cl_cv]: https://github.com/JieZhiF/zombie_survival_modified_edition/blob/main/gamemodes/zombiesurvival/gamemode/d3bot/cl_convars.lua
