@@ -2036,7 +2036,7 @@ local function CreateMenu( preset )
 	return f
 end
 
-function SWEP:OpenMenu( preset )
+function SWEP:OpenClassicMenu( preset )
 	if (not self.Frame) then
 		self.Frame = CreateMenu( preset )
 	end
@@ -2047,7 +2047,19 @@ function SWEP:OpenMenu( preset )
 	else
 		self.Frame = nil
 	end
+end
 
+function SWEP:OpenMenu( preset )
+	-- 默认进入工作台；经典多窗口仍可通过工作台按钮打开，旧存档继续可用
+	if not self.UseClassicMenu then
+		include("weapons/" .. self:GetClass() .. "/menu/studio.lua")
+		if ZSSCKStudioUI and ZSSCKStudioUI.Open then
+			ZSSCKStudioUI.Open(self, preset)
+			return
+		end
+	end
+
+	self:OpenClassicMenu(preset)
 end
 
 local cvAutosave = GetConVar("sck_autosave")
@@ -2096,6 +2108,10 @@ function SWEP:CleanMenu()
 	hook.Remove( "CalcMainActivity", "SCKOverrideActivity" )
 
 	RunConsoleCommand("swepck_playermodelscale", "1")
+
+	if ZSSCKStudioUI and ZSSCKStudioUI.Close then
+		ZSSCKStudioUI.Close()
+	end
 
 	if (not self.Frame) then return end
 

@@ -9,6 +9,7 @@
 | [倒地与救援（PvE）](/gameplay/downed) | 已上线 | `sh_downed.lua`、`sv_downed.lua`、`status_zsdowned/`、`cl_init.lua` | 状态机 + 三条复活路径 + HUD；参数收在 module |
 | [武器基础类](/gameplay/weapons) | 已上线 | `entities/weapons/weapon_zs_base/` | 开火/换弹 pipeline、瞄具 resolver、狙击镜遮罩、挂件派生 |
 | [武器配件改造](/gameplay/weapon-customize) | 骨架 / 待补 | `sh_weapon_customize.lua`、`sv_weapon_customize.lua`、`vgui/pweaponcustomize.lua` | 重组机 ARC9 风格 3D 配件改造与双端持久化 |
+| [SCK 工作台](/gameplay/sck-studio) | 已上线 | `sck/sh_sck_studio.lua`、`swep_construction_kit/menu/studio.lua`、`cl_tpik.lua` | 武器一键导入、TPIK 姿态编辑、停靠式工作台 |
 | [技能树](/gameplay/skillweb) | 已上线 | `skillweb/`、`vault/` | 拆分链顺序固定，节点分散在 7 个文件；技能点/转生 |
 | [职业选择](/gameplay/class-select) | 已上线 | `vgui/pclassselect.lua`、`zombieclasses/`、`entities/weapons/` | 面板、职业定义、攻击武器三处联动；`DeathClass` 机制 |
 

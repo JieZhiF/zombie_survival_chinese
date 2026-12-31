@@ -252,6 +252,7 @@ AddCSLuaFile("vgui/pdebugmenu.lua")  -- 调试菜单面板（!debugmenu）
 AddCSLuaFile("cl_recoil_handler.lua")
 AddCSLuaFile("sck/cl_materials.lua")
 AddCSLuaFile("sck/cl_util.lua")
+AddCSLuaFile("sck/sh_sck_studio.lua")
 
 include("sh_globals.lua")
 include("net_messages.lua")

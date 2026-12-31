@@ -80,6 +80,9 @@ function SaveAsSCKFile(overridetext, wep, satext, force)
 	save_data.IronSightsPos, save_data.IronSightsAng = wep:GetIronSightCoordination()
 	save_data.ShowViewModel = wep.ShowViewModel
 	save_data.ShowWorldModel = wep.ShowWorldModel
+	-- 工作台 TPIK 姿态与手动锚定一并写入，旧存档没有这两项时保持 nil
+	save_data.ZSTPIKPose = wep.ZSTPIKPose and table.Copy(wep.ZSTPIKPose) or save_data.ZSTPIKPose
+	save_data.WorldModelOffset = wep.WorldModelOffset and table.Copy(wep.WorldModelOffset) or save_data.WorldModelOffset
 
 	-- 用 GLON 编码整个存档表（pcall 保护，编码失败不崩溃）
 	local succ, val = pcall(glon.encode, save_data)
