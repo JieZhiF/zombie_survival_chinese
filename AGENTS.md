@@ -61,6 +61,7 @@ Nested knowledge bases (read the one that matches the directory you are editing)
 | Skill tree | `gamemode/skillweb/` | `registry.lua` is a loader only; edit the matching `skillweb_*.lua` |
 | Name cards | `sh_namecards.lua` + `cl_namecards.lua` + `sv_namecards.lua` | F4 select, TAB banner; register via `GAMEMODE:AddNameCard` |
 | Crosshair (CS2-style) | `gamemode/cl_crosshair.lua` (`ZSCrosshair`) | Styles 0–9, pixel units, outline/colour/dynamic. Settings: F4 → 武器设置 → 准星与瞄准镜（CS2）; convars `zs_xh_*` registered in `cl_options.lua`; defaults live once in `ZSCrosshairCode.DEFAULTS` (`sh_crosshaircode.lua`), which also holds share codes (`ZSXH-2…`) and 恢复默认 |
+| SCK studio | `gamemode/sck/sh_sck_studio.lua` + `entities/weapons/swep_construction_kit/menu/studio.lua` | Default SCK editor: weapon import, TPIK pose, docked layout. Classic panels remain on `OpenClassicMenu`. Doc: `docs/gameplay/sck-studio.md` |
 | Debug menu | `sh_debugregistry.lua` + `cl_debugmenu.lua` + `sv_debugmenu.lua` + `vgui/pdebugmenu.lua` | Chat `!debugmenu`; add options only in the registry |
 | Fonts | `gamemode/cl_font.lua` (`ZSFont`) | All font creation; player-editable subset is `ZSFont.CustomDefinitions`; single-file fonts are only registered in `ZSFont.LocalFonts` |
 | PvE downed / rescue | `gamemode/sh_downed.lua` + `sv_downed.lua` (module); `init.lua` keeps thin `GM:` delegates + `entities/entities/status_zsdowned/` | Not the old zombie `status_revive` |

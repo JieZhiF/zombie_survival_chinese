@@ -418,12 +418,42 @@ local function WorldModelHasGrip(wep)
 	return cached
 end
 
+-- 工作台写入的 ZSTPIKPose 也能单独驱动手动锚定；旧武器只写 WorldModelOffset 时行为不变
+local function EffectiveWorldOffset(wep)
+	if wep.WorldModelOffset then
+		return wep.WorldModelOffset
+	end
+	local pose = wep.ZSTPIKPose
+	if pose and ZSSCKStudio and ZSSCKStudio.PoseToWorldModelOffset then
+		wep.ZS_TPIK_EffectiveOffset = ZSSCKStudio.PoseToWorldModelOffset(pose)
+		return wep.ZS_TPIK_EffectiveOffset
+	end
+	return nil
+end
+
+local function PoseStateName(wep)
+	if wep.GetReloading and wep:GetReloading() then
+		return "reload"
+	end
+	if wep.GetReloadFinish and wep:GetReloadFinish() > CurTime() then
+		return "reload"
+	end
+	local sd = 0
+	if wep.GetIronsightDelta then
+		sd = wep:GetIronsightDelta() or 0
+	end
+	if sd > 0.5 then
+		return "ironsights"
+	end
+	return "idle"
+end
+
 -- 取或建镜像：默认与引擎世界模型同模型 bonemerge 到玩家身上；
 -- 定义 WorldModelOffset 的武器走手动锚定（不合并、不挂父级，逐帧绝对摆位）
 local function GetMirror(wep, ply)
 	local mirror = wep.ZS_TPIK_Mirror
 	local mdl = wep.WorldModelMirror or wep:GetModel()
-	local manual = wep.WorldModelOffset ~= nil
+	local manual = EffectiveWorldOffset(wep) ~= nil
 
 	local ownerMatch = manual and (mirror and mirror.ZS_Owner == ply) or (mirror and mirror:GetParent() == ply)
 	if IsValid(mirror) and mirror.ZS_Model == mdl and mirror.ZS_Manual == manual and ownerMatch then
@@ -483,11 +513,13 @@ end
 -- 否则回退 Pos/Ang。
 -- ------------------------------------------------------------
 local function ComputeManualPlacement(wep, ply)
-	local wo = wep.WorldModelOffset
+	local wo = EffectiveWorldOffset(wep)
 	if not wo then return nil end
 
 	local tpik = ZSTPIK.ShouldTPIK(wep, ply)
-	local bonename = (tpik and wep.TPIKParentToSpine4) and "ValveBiped.Bip01_Spine4" or "ValveBiped.Bip01_R_Hand"
+	local pose = wep.ZSTPIKPose
+	local parent_spine = wep.TPIKParentToSpine4 or (pose and pose.parentSpine)
+	local bonename = (tpik and parent_spine) and "ValveBiped.Bip01_Spine4" or "ValveBiped.Bip01_R_Hand"
 	local idx = GetCachedBoneIndex(ply, bonename)
 	if not idx then return nil end
 
@@ -499,7 +531,18 @@ local function ComputeManualPlacement(wep, ply)
 	local bpos, bang = bonemat:GetTranslation(), bonemat:GetAngles()
 
 	local pos, ang
-	if tpik then
+	local state = pose and pose.states and pose.states[PoseStateName(wep)]
+	if state and state.pos then
+		pos = state.pos
+		ang = state.ang or angle_zero
+		local sd = 0
+		if wep.GetIronsightDelta then
+			sd = math_Clamp(wep:GetIronsightDelta() or 0, 0, 1)
+		end
+		if sd > 0 and pose.sightOffset then
+			pos = pos + pose.sightOffset * math.ease.InOutCubic(sd)
+		end
+	elseif tpik then
 		pos = wo.TPIKPos or wo.Pos or vector_origin
 		ang = wo.TPIKAng or wo.Ang or angle_zero
 
@@ -517,7 +560,22 @@ local function ComputeManualPlacement(wep, ply)
 		ang = wo.Ang or angle_zero
 	end
 
-	local apos = LocalToWorld(Vector(pos.x, -pos.y, pos.z) * (wo.Scale or 1), bang, bpos, bang)
+	-- 姿态平滑：只在有 ZSTPIKPose 时插值，避免改动旧 WorldModelOffset 手感
+	if pose and (pose.smoothing or 0) > 0 then
+		local cache = wep.ZS_TPIK_PoseSmooth
+		if not cache then
+			cache = { pos = Vector(pos.x, pos.y, pos.z), ang = Angle(ang.p, ang.y, ang.r) }
+			wep.ZS_TPIK_PoseSmooth = cache
+		end
+		local rate = math_Clamp(1 - (pose.smoothing or 0), 0.05, 1)
+		local alpha = 1 - math_Exp(-rate * 18 * RealFrameTime())
+		cache.pos = LerpVector(alpha, cache.pos, pos)
+		cache.ang = LerpAngle(alpha, cache.ang, ang)
+		pos, ang = cache.pos, cache.ang
+	end
+
+	local scale = (pose and pose.scale) or wo.Scale or 1
+	local apos = LocalToWorld(Vector(pos.x, -pos.y, pos.z) * scale, bang, bpos, bang)
 
 	local aang = Angle(bang.p, bang.y, bang.r)
 	aang:RotateAroundAxis(aang:Forward(), ang.r)
@@ -540,7 +598,7 @@ local function CheckTPIKGates(wep, ply)
 	if ply:IsPlayingTaunt() then return false, "嘲讽动作中" end
 	if IsValid(ply:GetVehicle()) and not ply:GetAllowWeaponsInVehicle() then return false, "载具中" end
 	-- 手动锚定模式的武器由作者数据摆位，不强求世界模型带 ValveBiped 手部骨架
-	if not wep.WorldModelOffset and not WorldModelHasGrip(wep) then return false, "世界模型无手部骨架" end
+	if not EffectiveWorldOffset(wep) and not WorldModelHasGrip(wep) then return false, "世界模型无手部骨架" end
 
 	if ply ~= LocalPlayer() then
 		if not cv_Others:GetBool() then return false, "zs_tpik_others 已关闭" end
@@ -563,7 +621,7 @@ function ZSTPIK.DrawMirror(wep, ply)
 	if wep.ShowWorldModel == false then return false end -- SCK 全挂件武器不接管
 	if not cv_TPIK:GetBool() then return false end
 
-	local manual = wep.WorldModelOffset ~= nil
+	local manual = EffectiveWorldOffset(wep) ~= nil
 	if not manual and not ZSTPIK.ShouldTPIK(wep, ply) then return false end
 
 	local mirror = GetMirror(wep, ply)
@@ -638,7 +696,7 @@ function ZSTPIK.DoTPIK(wep, ply, isdepth)
 	-- 开镜时按视线俯仰角偏转 Spine2 并传播到全部子骨骼（手臂/头/枪），
 	-- 让合并在上面的枪随躯干抬向视轴。仅 bonemerge 模式需要——手动锚定模式
 	-- 的抬枪由 TPIKPosSightOffset 数据直接完成。
-	if not wep.WorldModelOffset and cv_SpinePitch:GetBool() and sightdelta > 0.01 then
+	if not EffectiveWorldOffset(wep) and cv_SpinePitch:GetBool() and sightdelta > 0.01 then
 		local idx_spine2 = GetCachedBoneIndex(ply, "ValveBiped.Bip01_Spine2")
 		if idx_spine2 then
 			local mat_spine2 = Entity_GetBoneMatrix(ply, idx_spine2)
@@ -814,6 +872,46 @@ function ZSTPIK.DoTPIK(wep, ply, isdepth)
 			debugoverlay.Line(lup_pos, lfore_pos, 0.05, DEBUG_COLOR_LEFT, true)
 		end
 	end
+
+	-- 工作台姿态：辅助骨从镜像回拷，再叠加每状态骨骼偏移
+	local pose = wep.ZSTPIKPose
+	if pose then
+		if pose.fixHelpers then
+			local helpers = {
+				"ValveBiped.Bip01_R_Wrist", "ValveBiped.Bip01_R_Ulna",
+				"ValveBiped.Bip01_L_Wrist", "ValveBiped.Bip01_L_Ulna",
+			}
+			for _, bonename in ipairs(helpers) do
+				local wmbone = GetCachedBoneIndex(mirror, bonename)
+				local plybone = GetCachedBoneIndex(ply, bonename)
+				if wmbone and plybone then
+					local wmmat = Entity_GetBoneMatrix(mirror, wmbone)
+					if wmmat then
+						Entity_SetBoneMatrix(ply, plybone, wmmat)
+					end
+				end
+			end
+		end
+
+		local state = pose.states and pose.states[PoseStateName(wep)]
+		if state and state.bones then
+			for bonename, mod in pairs(state.bones) do
+				local idx = GetCachedBoneIndex(ply, bonename)
+				local mat = idx and Entity_GetBoneMatrix(ply, idx)
+				if mat and mod then
+					if mod.ang then
+						local aang = mat:GetAngles()
+						aang:Add(mod.ang)
+						mat:SetAngles(aang)
+					end
+					if mod.pos then
+						mat:SetTranslation(mat:GetTranslation() + mod.pos)
+					end
+					Entity_SetBoneMatrix(ply, idx, mat)
+				end
+			end
+		end
+	end
 end
 
 -- ------------------------------------------------------------
@@ -906,7 +1004,7 @@ concommand.Add("zs_tpik_anchor", function()
 	if not IsValid(lp) or not lp:Alive() then return end
 	local wep = lp:GetActiveWeapon()
 	if not IsValid(wep) then return end
-	if wep.WorldModelOffset then print("[ZS TPIK] 该武器已是手动锚定模式，无需校准") return end
+	if EffectiveWorldOffset(wep) then print("[ZS TPIK] 该武器已是手动锚定模式，无需校准") return end
 
 	local mirror = wep.ZS_TPIK_Mirror
 	if not IsValid(mirror) then print("[ZS TPIK] 无可用镜像（需在第三人称下且该武器 TPIK 生效）") return end

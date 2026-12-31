@@ -31,6 +31,7 @@ include("cl_scoreboard.lua")  -- 计分板
 include("cl_targetid.lua")  -- 目标标识
 include("cl_postprocess.lua")  -- 后处理特效
 include("cl_voicesets.lua")  -- 语音集
+include("sck/sh_sck_studio.lua")  -- SCK 工作台：导入解析与 TPIK 预设（须早于 cl_tpik 的运行时读取）
 include("cl_tpik.lua")  -- 第三人称逆向运动学（TPIK，移植自 ARC9）
 include("cl_debugmenu.lua")  -- 调试菜单客户端（网络接收 / 取值读写 / zs_debug_dump）
 include("cl_net.lua")  -- 网络消息
